@@ -13,7 +13,7 @@
     "test": "node --test service.test.ts replay.test.ts"
   },
   "dependencies": {
-    "sharp": "0.35.5"
+    "sharp": "0.35.6"
   },
   "devDependencies": {
     "@types/node": "26.6.11",
