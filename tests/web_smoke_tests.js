@@ -1381,7 +1381,7 @@ function smokeAssertionsForScenario(scenario) {
         filterToggles.forEach((toggle, index) => { if (initialFilterStates[index]) toggle.click(); });
         expandCard("Filters");
         expandCard("Photo Display");
-        expandCard("Metadata");
+        expandCard("Display");
 
         const immichCardTitles = Array.from(document.querySelectorAll("#sp-immich .card .card-header h3"))
           .map((item) => item.textContent.trim());
@@ -1413,7 +1413,7 @@ function smokeAssertionsForScenario(scenario) {
         requireText("Pairing Range");
         requireText("Show Paired Portraits Only");
         expandCard("Photo Display");
-        expandCard("Metadata");
+        expandCard("Display");
         requireText("Display Photos");
         requireText("Display Mode");
         requireText("Transition");
@@ -1439,7 +1439,12 @@ function smokeAssertionsForScenario(scenario) {
         if (portraitPairingFields.indexOf("Show Paired Portraits Only") > portraitPairingFields.indexOf("Pairing Range")) {
           throw new Error("Portrait pairing settings are in the wrong order");
         }
-        requireText("Metadata");
+        const displayCard = cardByTitle("Display");
+        const clockToggle = toggleByText("Show Clock");
+        if (!displayCard.contains(clockToggle)) {
+          throw new Error("Show Clock should appear in the Immich Display card");
+        }
+        clockToggle.click();
 
         setSelect("Connection Timeout", "5 minutes");
         setSelect("Slideshow Interval", "24 hours");
@@ -1591,7 +1596,6 @@ function smokeAssertionsForScenario(scenario) {
         clickTab("Device");
         await waitFor(() => pageText().indexOf("Clock") !== -1, 8000, "clock settings return");
         expandCard("Clock");
-        requireText("Show Clock");
         const advancedClockSettings = disclosureByTitle("Advanced");
         const advancedClockButton = advancedClockSettings.querySelector(".inline-disclosure-button");
         if (advancedClockButton.tagName !== "BUTTON" || advancedClockButton.getAttribute("aria-expanded") !== "false") {
@@ -1600,7 +1604,6 @@ function smokeAssertionsForScenario(scenario) {
         expandDisclosure("Advanced");
         requireText("NTP Servers");
 
-        toggleByText("Show Clock").click();
         setSelect("Format", "12 Hour");
         setSelect("Timezone", "UTC (GMT+0)");
         setInputByAriaLabel("NTP Server 1", "time1.example.com");

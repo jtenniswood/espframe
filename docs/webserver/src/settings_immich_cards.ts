@@ -1345,12 +1345,11 @@
   }
 
   function makeMetadataCard() {
-    // Metadata
-    function metadataIsActive() {
-      return S.photo_metadata_date_enabled || S.photo_metadata_location_enabled;
+    function displayIsActive() {
+      return S.show_clock || S.photo_metadata_date_enabled || S.photo_metadata_location_enabled;
     }
-    var metadataBadge = makeBadge(metadataIsActive());
-    var metadataBody = el("div");
+    var displayBadge = makeBadge(displayIsActive());
+    var displayBody = el("div");
     var metadataDateDetails = el("div");
     var fMetadataDateTakenFormat = null;
 
@@ -1360,7 +1359,7 @@
         fMetadataDateTakenFormat.style.display =
           S.photo_metadata_date_enabled && S.photo_metadata_date_format === "Date Taken" ? "" : "none";
       }
-      metadataBadge.className = "on-badge" + (metadataIsActive() ? " active" : "");
+      displayBadge.className = "on-badge" + (displayIsActive() ? " active" : "");
     }
 
     var fMetadataDate = toggleSettingRow({
@@ -1401,11 +1400,20 @@
         saveSetting("photo_metadata_location_enabled", S.photo_metadata_location_enabled);
       }
     }).field;
-    metadataBody.appendChild(fMetadataLocation);
-    metadataBody.appendChild(fMetadataDate);
-    metadataBody.appendChild(metadataDateDetails);
+    displayBody.appendChild(toggleSettingRow({
+      label: "Show Clock",
+      value: S.show_clock,
+      getValue: function () { return S.show_clock; },
+      setValue: function (value) { S.show_clock = value; },
+      badge: displayBadge,
+      badgeActive: displayIsActive,
+      onChange: function () { saveSetting("show_clock", S.show_clock); }
+    }).field);
+    displayBody.appendChild(fMetadataLocation);
+    displayBody.appendChild(fMetadataDate);
+    displayBody.appendChild(metadataDateDetails);
 
     refreshMetadataDetails();
-    return makeCollapsibleCard("Metadata", metadataBody, true, metadataBadge);
+    return makeCollapsibleCard("Display", displayBody, true, displayBadge);
 
   }
