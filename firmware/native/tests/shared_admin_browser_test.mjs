@@ -70,6 +70,10 @@ const snapshot = {
     schedule_enabled: true, schedule_on_hour: 6, schedule_off_hour: 23, schedule_wake_timeout: 60,
     sunrise: '',
     sunset: '',
+    photo_metadata_date_enabled: true,
+    photo_metadata_location_enabled: true,
+    photo_metadata_date_format: 'Date Taken',
+    photo_metadata_date_taken_format: '1 January, 2026',
     show_clock: true,
     clock_format: '24 Hour',
     timezone: 'Europe/London (GMT+0)',
@@ -434,9 +438,11 @@ const browserTest = String.raw`
     setting(openCard('Developer'), 'Enable in-development features').click()
     await until(async () => await savedValue('developer_features_enabled', false) && await savedValue('screen_rotation', '0') &&
       angles() === '0,180' && rotation().value === '0', 'disabling developer mode to restore the landscape orientation')
-    const clock = openCard('Clock')
-    setting(clock, 'Show Clock').click()
+    tab('Immich').click()
+    setting(openCard('Display'), 'Show Clock').click()
     await until(() => savedValue('show_clock', false), 'showing and hiding the clock')
+    tab('Device').click()
+    const clock = openCard('Clock')
     const zone = 'Asia/Tokyo (GMT+9)'
     change(clock.querySelector('option[value="' + zone + '"]').closest('select'), zone)
     await until(() => savedValue('timezone', zone), 'the saved timezone')

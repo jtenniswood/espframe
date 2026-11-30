@@ -747,7 +747,7 @@
     },
     {
       "id": "metadata",
-      "label": "Metadata",
+      "label": "Display",
       "tab": "immich",
       "function": "makeMetadataCard",
       "settings": [
@@ -755,6 +755,9 @@
         "photo_metadata_location_enabled",
         "photo_metadata_date_format",
         "photo_metadata_date_taken_format"
+      ],
+      "static_entities": [
+        "show_clock"
       ]
     },
     {
@@ -811,7 +814,6 @@
         "clock_format"
       ],
       "static_entities": [
-        "show_clock",
         "timezone",
         "ntp_server_1",
         "ntp_server_2",
