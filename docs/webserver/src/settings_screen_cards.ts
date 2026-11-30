@@ -16,6 +16,13 @@
       valueSuffix: "%"
     }).field);
 
+    if (S.brightness_morning_transition !== undefined) {
+      dnDetails.appendChild(productSelectSettingField("Morning Transition", "brightness_morning_transition"));
+    }
+    if (S.brightness_evening_transition !== undefined) {
+      dnDetails.appendChild(productSelectSettingField("Evening Transition", "brightness_evening_transition"));
+    }
+
     var fSunInfo = el("div", "field sun-info");
     fSunInfo.id = "sun-info";
     function updateSunInfo() {

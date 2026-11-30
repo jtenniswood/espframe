@@ -11,6 +11,7 @@
 #include "playback_transition.h"
 #include "slideshow_interval.h"
 #include "slideshow_transition.h"
+#include "solar_times.h"
 #include "wireguard_helpers.h"
 
 #include "cJSON.h"
@@ -320,7 +321,10 @@ bool read_brightness(const cJSON *root, Settings &settings) {
       return false;
     settings.brightness_night = night;
   }
-  return true;
+  return read_field(root, "brightness_morning_transition", settings.brightness_morning_transition, true) &&
+         read_field(root, "brightness_evening_transition", settings.brightness_evening_transition, true) &&
+         brightness_transition_minutes(settings.brightness_morning_transition) >= 0 &&
+         brightness_transition_minutes(settings.brightness_evening_transition) >= 0;
 }
 
 bool read_display_mode(const cJSON *root, DisplayMode &mode) {
@@ -851,6 +855,7 @@ bool changes_live_presentation(std::string_view key) {
   return key == "slide_seconds" || key == "slideshow_progress_ring_enabled" || key == "clock_format" ||
          key == "transition" || key == "transition_speed" ||
          key == "conn_timeout" || key == "screen_rotation" || key == "brightness_day" || key == "brightness_night" ||
+         key == "brightness_morning_transition" || key == "brightness_evening_transition" ||
          key == "schedule_enabled" || key == "schedule_on_hour" || key == "schedule_off_hour" ||
          key == "schedule_wake_timeout" || key == "show_clock" || key == "timezone" ||
          std::ranges::find(ntp_fields, key) != std::end(ntp_fields);
@@ -1253,6 +1258,8 @@ bool Settings::add_playback_fields(cJSON *object, PhotoFilterUpdate filter_updat
          cJSON_AddStringToObject(object, "transition_speed", transition_speed.c_str()) &&
          cJSON_AddNumberToObject(object, "brightness_day", brightness_day) &&
          cJSON_AddNumberToObject(object, "brightness_night", night_brightness()) &&
+         cJSON_AddStringToObject(object, "brightness_morning_transition", brightness_morning_transition.c_str()) &&
+         cJSON_AddStringToObject(object, "brightness_evening_transition", brightness_evening_transition.c_str()) &&
          cJSON_AddBoolToObject(object, "schedule_enabled", schedule.enabled) &&
          cJSON_AddNumberToObject(object, "schedule_on_hour", schedule.on_hour) &&
          cJSON_AddNumberToObject(object, "schedule_off_hour", schedule.off_hour) &&
@@ -1321,11 +1328,17 @@ bool Settings::save_playback(const char *json, bool *restart_required) {
   return result == UpdateResult::Saved || result == UpdateResult::SavedLive || result == UpdateResult::Unchanged;
 }
 
+ScreenBrightness Settings::screen_brightness() const {
+  return {brightness_day, night_brightness(),
+          static_cast<uint8_t>(brightness_transition_minutes(brightness_morning_transition)),
+          static_cast<uint8_t>(brightness_transition_minutes(brightness_evening_transition))};
+}
+
 void Settings::publish_live_presentation() const {
   active_slideshow_interval.store(slide_seconds, std::memory_order_relaxed);
   active_slideshow_progress_ring.store(slideshow_progress_ring_enabled, std::memory_order_relaxed);
   requested_screen_rotation.store(screen_rotation, std::memory_order_relaxed);
-  active_screen_brightness.store({brightness_day, night_brightness()}, std::memory_order_relaxed);
+  active_screen_brightness.store(screen_brightness(), std::memory_order_relaxed);
   active_screen_schedule.store(schedule.packed(), std::memory_order_relaxed);
   active_clock_twelve_hour.store(clock.twelve_hour(), std::memory_order_relaxed);
   active_clock_visible.store(clock.show, std::memory_order_relaxed);

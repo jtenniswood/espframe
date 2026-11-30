@@ -18,6 +18,16 @@ for (const name of ['é'.repeat(61), 'bad\x00name', 'bad\ud800', null]) {
 }
 assert.deepEqual(createBackup({ frame_name: 'Salon été', slide_seconds: 20 }).identity, { name: 'Salon été' })
 
+const brightnessTransitions = {
+  brightness_morning_transition: '30 minutes',
+  brightness_evening_transition: '120 minutes',
+}
+assert.deepEqual(createBackup(brightnessTransitions).screen, brightnessTransitions)
+assert.deepEqual(readBackup(createBackup(brightnessTransitions)).settings, { ...brightnessTransitions, photo_source: 'all' })
+const invalidBrightnessTransition = readBackup({ version: 3, screen: { brightness_morning_transition: '45 minutes' } })
+assert.deepEqual(invalidBrightnessTransition.settings, {})
+assert.ok(invalidBrightnessTransition.notices.some(message => message.includes('morning transition')))
+
 const partial = readBackup(await fixture('v1-partial'))
 assert.deepEqual(partial.settings, {
   immich_url: 'http://192.168.1.30:2283',

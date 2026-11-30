@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <string_view>
 
 // ============================================================================
 // NOAA sunrise/sunset calculator
@@ -93,4 +94,32 @@ inline bool calc_sunrise_sunset(int year, int month, int day,
   if (!ok_set)  { set_h = 18; set_m = 0; }
 
   return ok_rise && ok_set;
+}
+
+inline constexpr int brightness_transition_minutes(std::string_view option) {
+  if (option == "Immediately") return 0;
+  if (option == "10 minutes") return 10;
+  if (option == "30 minutes") return 30;
+  if (option == "60 minutes") return 60;
+  if (option == "120 minutes") return 120;
+  return -1;
+}
+
+// Use the latest solar boundary. Cap the ramp at the next boundary when
+// daylight or darkness is shorter than the selected duration.
+inline float solar_brightness_at(int second, int sunrise, int sunset, float day, float night,
+                                 int morning_minutes, int evening_minutes) {
+  constexpr int seconds_per_day = 24 * 60 * 60;
+  const int after_rise = (second - sunrise * 60 + seconds_per_day) % seconds_per_day;
+  const int daylight = (sunset - sunrise + 24 * 60) % (24 * 60) * 60;
+  const bool is_day = after_rise < daylight;
+  const int elapsed = is_day ? after_rise : after_rise - daylight;
+  const int phase_length = is_day ? daylight : seconds_per_day - daylight;
+  const int selected = (is_day ? morning_minutes : evening_minutes) * 60;
+  const int duration = selected < phase_length ? selected : phase_length;
+  const float target = is_day ? day : night;
+  if (duration <= 0 || elapsed >= duration || daylight == 0)
+    return target;
+  const float start = is_day ? night : day;
+  return start + (target - start) * (static_cast<float>(elapsed) / duration);
 }

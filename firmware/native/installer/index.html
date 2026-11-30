@@ -188,6 +188,24 @@
           <label for="brightness_night">Nighttime brightness</label>
           <input id="brightness_night" name="brightness_night" type="range" min="10" max="100" value="70">
           <output for="brightness_night">70%</output>
+          <label>Morning Transition
+            <select name="brightness_morning_transition">
+              <option>Immediately</option>
+              <option>10 minutes</option>
+              <option>30 minutes</option>
+              <option>60 minutes</option>
+              <option>120 minutes</option>
+            </select>
+          </label>
+          <label>Evening Transition
+            <select name="brightness_evening_transition">
+              <option>Immediately</option>
+              <option>10 minutes</option>
+              <option>30 minutes</option>
+              <option>60 minutes</option>
+              <option>120 minutes</option>
+            </select>
+          </label>
           <small>Switches at estimated sunrise and sunset for your timezone.</small>
           <label><input name="show_clock" type="checkbox" class="inline-option"> Show clock</label>
           <label>Time format

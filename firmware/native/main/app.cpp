@@ -2,6 +2,7 @@
 #include "c6_firmware_update.h"
 #include "clock_overlay.h"
 #include "daylight.h"
+#include "solar_times.h"
 #include "display.h"
 #include "esphome_trial.h"
 #include "firmware_update.h"
@@ -302,8 +303,7 @@ class SlideLoader {
       return PlaybackTransition::from_settings(this->settings_.transition, this->settings_.transition_speed);
     return active_playback_transition.load(std::memory_order_relaxed);
   }
-  uint8_t brightness() const { return this->settings_.brightness_day; }
-  uint8_t night_brightness() const { return this->settings_.night_brightness(); }
+  ScreenBrightness screen_brightness() const { return this->settings_.screen_brightness(); }
   const ClockSettings &clock() const { return this->settings_.clock; }
   bool twelve_hour_clock() const {
     if constexpr (esphome_trial)
@@ -610,7 +610,7 @@ void run(void *) {
   FrameBlitter blitter;
   blitter.init();
   ClockOverlay clock;
-  ScreenBrightness brightness_levels{loader.brightness(), loader.night_brightness()};
+  auto brightness_levels = loader.screen_brightness();
   const bool solar_brightness = brightness_levels.day != brightness_levels.night;
   const bool use_local_time = loader.clock().show || loader.schedule().enabled || solar_brightness;
   const auto *clock_zone = find_clock_zone(loader.clock().timezone);
@@ -621,7 +621,7 @@ void run(void *) {
   std::optional<SolarTimes> published_solar_times;
   if (show_solar_times && local_time_configured)
     network.request_time_sync();
-  bool daytime = true;
+  uint8_t phase_target = brightness_levels.day;
   uint8_t brightness = brightness_levels.day;
   std::optional<uint8_t> manual_brightness;
   uint8_t applied_brightness = 0;
@@ -822,6 +822,8 @@ void run(void *) {
       const auto levels = active_screen_brightness.load(std::memory_order_relaxed);
       if (levels != brightness_levels) {
         brightness_levels = levels;
+        brightness = levels.day;
+        next_clock_poll = 0;
         manual_brightness.reset();
       }
       schedule.set_settings(ScreenScheduleSettings::unpack(active_screen_schedule.load(std::memory_order_relaxed)));
@@ -850,13 +852,19 @@ void run(void *) {
       clock.set_twelve_hour(loader.twelve_hour_clock());
       clock_dirty |= clock.update(local);
       local_hour = local ? std::optional<int>{local->tm_hour} : std::nullopt;
-      daytime = daylight.is_day(local);
+      const uint8_t next_target = daylight.is_day(local) ? brightness_levels.day : brightness_levels.night;
+      if (next_target != phase_target) {
+        manual_brightness.reset();
+        phase_target = next_target;
+      }
+      brightness = next_target;
+      if (const auto times = daylight.times(local)) {
+        const int second = local->tm_hour * 3600 + local->tm_min * 60 + local->tm_sec;
+        brightness = static_cast<uint8_t>(0.5f + solar_brightness_at(
+            second, times->sunrise, times->sunset, brightness_levels.day, brightness_levels.night,
+            brightness_levels.morning_minutes, brightness_levels.evening_minutes));
+      }
       next_clock_poll = now + 250'000;
-    }
-    const uint8_t scheduled_brightness = daytime ? brightness_levels.day : brightness_levels.night;
-    if (scheduled_brightness != brightness) {
-      manual_brightness.reset();
-      brightness = scheduled_brightness;
     }
     if (const auto scanout = display.poll_presented()) {
       controls.presented(*scanout);

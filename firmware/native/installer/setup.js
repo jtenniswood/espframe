@@ -44,7 +44,8 @@ const setupPreferences = new Set([
   'portrait_pairing', 'portrait_pairs_only', 'portrait_pairing_range', 'portrait_pair_framing',
   'portrait_pair_divider', 'photo_orientation', 'display_mode', 'transition', 'transition_speed',
   'photo_metadata_date_enabled', 'photo_metadata_location_enabled', 'show_clock', 'clock_format', 'timezone',
-  'brightness_day', 'brightness_night', 'base_tone_enabled', 'base_tone', 'warm_tones_enabled',
+  'brightness_day', 'brightness_night', 'brightness_morning_transition', 'brightness_evening_transition',
+  'base_tone_enabled', 'base_tone', 'warm_tones_enabled',
   'warm_tone_intensity', 'warm_tone_override',
 ])
 const specifiedSetupPreferences = new Set()

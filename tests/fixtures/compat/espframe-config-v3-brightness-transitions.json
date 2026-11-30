@@ -1,0 +1,7 @@
+{
+  "version": 3,
+  "screen": {
+    "brightness_morning_transition": "30 minutes",
+    "brightness_evening_transition": "120 minutes"
+  }
+}
