@@ -31,6 +31,9 @@ globals:
   - id: sunrise_sunset_valid
     type: bool
     initial_value: 'false'
+  - id: backlight_idle_dimmed
+    type: bool
+    initial_value: 'false'
   - id: last_solar_brightness
     type: float
     initial_value: '-1'
@@ -515,6 +518,7 @@ script:
     then:
       - lambda: |-
           if (id(backlight_paused) || id(screen_schedule_asleep) || id(backlight_manual_off)) return;
+          if (!force && id(backlight_idle_dimmed)) return;
           const auto now = id(sntp_time).now();
           float pct = id(brightness_day).state;
           if (id(sunrise_sunset_valid) && now.is_valid()) {
@@ -527,6 +531,7 @@ script:
                 brightness_transition_minutes(id(brightness_evening_transition).current_option().c_str()));
           }
           if (!force && (pct == id(last_solar_brightness) || !id(backlight).remote_values.is_on())) return;
+          id(backlight_idle_dimmed) = false;
           id(last_solar_brightness) = pct;
           auto call = id(backlight).turn_on();
           call.set_brightness(pct / 100.0f);
@@ -608,7 +613,7 @@ script:
       - if:
           condition:
             lambda: |-
-              if (id(backlight_paused) || id(screen_schedule_asleep) ||
+              if (id(backlight_idle_dimmed) || id(backlight_paused) || id(screen_schedule_asleep) ||
                   id(screensaver_display_off_active) ||
                   lv_scr_act() == id(screen_off_page)->obj ||
                   !id(backlight).current_values.is_on()) {
