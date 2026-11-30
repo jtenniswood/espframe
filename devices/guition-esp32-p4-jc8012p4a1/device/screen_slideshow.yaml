@@ -664,6 +664,9 @@ script:
                 condition:
                   lambda: 'return !id(backlight_paused);'
                 then:
+                  - globals.set:
+                      id: backlight_idle_dimmed
+                      value: 'true'
                   - light.turn_on:
                       id: backlight
                       brightness: 50%

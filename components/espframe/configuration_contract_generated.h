@@ -14,15 +14,15 @@ struct ConfigurationField {
 
 inline constexpr unsigned int CONTRACT_VERSION = 2;
 inline constexpr unsigned int API_VERSION = 1;
-inline constexpr unsigned int SETTING_COUNT = 56;
-inline constexpr unsigned int CONFIGURATION_FIELD_COUNT = 85;
+inline constexpr unsigned int SETTING_COUNT = 58;
+inline constexpr unsigned int CONFIGURATION_FIELD_COUNT = 87;
 inline constexpr float SCHEDULE_WAKE_TIMEOUT_DEFAULT = 60;
 inline constexpr float SCHEDULE_WAKE_TIMEOUT_MIN = 10;
 inline constexpr float SCHEDULE_WAKE_TIMEOUT_MAX = 3600;
 inline constexpr const char CAPABILITIES_PATH[] = "/espframe/api/v1/capabilities";
 inline constexpr const char CONFIGURATION_PATH[] = "/espframe/api/v1/configuration";
 inline constexpr const char RESET_PATH[] = "/espframe/api/v1/reset";
-inline constexpr const char CAPABILITIES_JSON[] = R"ESPFRAME_JSON({"contract_version":2,"api_version":1,"base_path":"/espframe/api/v1","capabilities_path":"/espframe/api/v1/capabilities","configuration_path":"/espframe/api/v1/configuration","reset_path":"/espframe/api/v1/reset","reset_modes":["customization","factory"],"update_mode":"atomic","configuration_available":true,"configuration_read":true,"configuration_write":true,"configuration_encoding":"application/x-www-form-urlencoded","configuration_parameter":"configuration","legacy_entity_api":true,"firmware_rotation_policy":true,"backup_versions":[1,2,3],"setting_count":56})ESPFRAME_JSON";
+inline constexpr const char CAPABILITIES_JSON[] = R"ESPFRAME_JSON({"contract_version":2,"api_version":1,"base_path":"/espframe/api/v1","capabilities_path":"/espframe/api/v1/capabilities","configuration_path":"/espframe/api/v1/configuration","reset_path":"/espframe/api/v1/reset","reset_modes":["customization","factory"],"update_mode":"atomic","configuration_available":true,"configuration_read":true,"configuration_write":true,"configuration_encoding":"application/x-www-form-urlencoded","configuration_parameter":"configuration","legacy_entity_api":true,"firmware_rotation_policy":true,"backup_versions":[1,2,3],"setting_count":58})ESPFRAME_JSON";
 inline constexpr ConfigurationField CONFIGURATION_FIELDS[] = {
     {"photo_source", "select", "Photos: Source", false},
     {"memories_window", "select", "Photos: Memories Window", false},
@@ -55,6 +55,8 @@ inline constexpr ConfigurationField CONFIGURATION_FIELDS[] = {
     {"schedule_wake_timeout", "number", "Screen: Schedule Wake Timeout", false},
     {"brightness_day", "number", "Screen: Daytime Brightness", false},
     {"brightness_night", "number", "Screen: Nighttime Brightness", false},
+    {"brightness_morning_transition", "select", "Screen: Morning Transition", false},
+    {"brightness_evening_transition", "select", "Screen: Evening Transition", false},
     {"base_tone_enabled", "switch", "Screen: Tone Adjustment", false},
     {"base_tone", "number", "Screen: Display Tone", false},
     {"warm_tones_enabled", "switch", "Screen: Night Tone Adjustment", false},

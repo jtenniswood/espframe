@@ -89,8 +89,8 @@ import {
     if (!PRODUCT_SETTINGS) return;
     Object.keys(PRODUCT_SETTINGS).forEach(function (key) {
       var spec = PRODUCT_SETTINGS[key];
-      // Keep this optional entity absent until a compatible frame reports it.
-      if (!spec || key === "slideshow_progress_ring_enabled") return;
+      // Keep optional entities absent until a compatible frame reports them.
+      if (!spec || key === "slideshow_progress_ring_enabled" || isBrightnessTransition(key)) return;
       if (S[key] === undefined) S[key] = spec.default !== undefined ? spec.default : "";
     });
   }

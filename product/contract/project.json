@@ -227,6 +227,8 @@
     "screen": [
       "brightness_day",
       "brightness_night",
+      "brightness_morning_transition",
+      "brightness_evening_transition",
       "schedule_enabled",
       "schedule_on_hour",
       "schedule_off_hour",
@@ -313,6 +315,8 @@
     "screen": {
       "brightness_day": "brightness_day",
       "brightness_night": "brightness_night",
+      "brightness_morning_transition": "brightness_morning_transition",
+      "brightness_evening_transition": "brightness_evening_transition",
       "schedule_enabled": "schedule_enabled",
       "schedule_on_hour": "schedule_on_hour",
       "schedule_off_hour": "schedule_off_hour",
@@ -349,6 +353,7 @@
       "tests/fixtures/compat/espframe-config-v1-developer-options.json",
       "tests/fixtures/compat/espframe-config-v1-future-unknown-fields.json",
       "tests/fixtures/compat/espframe-config-v3-device-language.json",
+      "tests/fixtures/compat/espframe-config-v3-brightness-transitions.json",
       "tests/fixtures/compat/espframe-config-v3-slideshow-progress-ring.json",
       "tests/fixtures/compat/espframe-config-v1-malformed-noncritical-values.json"
     ],
@@ -763,7 +768,9 @@
       "function": "makeScreenBrightnessCard",
       "settings": [
         "brightness_day",
-        "brightness_night"
+        "brightness_night",
+        "brightness_morning_transition",
+        "brightness_evening_transition"
       ],
       "static_entities": [
         "sunrise",
@@ -1247,7 +1254,9 @@
       "screen_brightness": {
         "settings": [
           "brightness_day",
-          "brightness_night"
+          "brightness_night",
+          "brightness_morning_transition",
+          "brightness_evening_transition"
         ]
       },
       "night_schedule": {
@@ -1818,6 +1827,8 @@
     "schedule_wake_timeout": {},
     "brightness_day": {},
     "brightness_night": {},
+    "brightness_morning_transition": {},
+    "brightness_evening_transition": {},
     "base_tone_enabled": {},
     "base_tone": {},
     "warm_tones_enabled": {},

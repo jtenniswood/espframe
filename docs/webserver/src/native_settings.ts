@@ -160,7 +160,8 @@ const nativeSettingGroups: [string, [string, string][]][] = [
   ["Display", [
     ["device_language", "Display language"],
     ["screen_rotation", "Mounting orientation"], ["brightness_day", "Daytime brightness (%)"],
-    ["brightness_night", "Nighttime brightness (%)"], ["base_tone_enabled", "Adjust display tone"],
+    ["brightness_night", "Nighttime brightness (%)"],
+    ["brightness_morning_transition", "Morning Transition"], ["brightness_evening_transition", "Evening Transition"], ["base_tone_enabled", "Adjust display tone"],
     ["base_tone", "Display warmth (%)"], ["warm_tones_enabled", "Use warmer tones at night"],
     ["warm_tone_intensity", "Nighttime warmth (%)"], ["warm_tone_override", "Warm tone until sunrise"],
   ]],

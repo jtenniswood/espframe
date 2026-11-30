@@ -446,6 +446,8 @@ function browserScriptForScenario(scenario) {
       "ESP32-C6: Update Available": "Update available",
       "Screen: Daytime Brightness": 100,
       "Screen: Nighttime Brightness": 75,
+      "Screen: Morning Transition": "Immediately",
+      "Screen: Evening Transition": "Immediately",
       "Screen: Schedule Enabled": false,
       "Screen: Schedule On Hour": 6,
       "Screen: Schedule Off Hour": 23,
@@ -1232,6 +1234,15 @@ function smokeAssertionsForScenario(scenario) {
         expandCard("Screen Brightness");
         setRangeByLabel("Daytime Brightness", 85);
         setRangeByLabel("Nighttime Brightness", 55);
+        const durations = ["Immediately", "10 minutes", "30 minutes", "60 minutes", "120 minutes"];
+        for (const label of ["Morning Transition", "Evening Transition"]) {
+          const options = Array.from(selectByLabel(label).options).map(option => option.value);
+          if (JSON.stringify(options) !== JSON.stringify(durations)) {
+            throw new Error("Unexpected brightness transition durations for " + label + ": " + options);
+          }
+        }
+        setSelect("Morning Transition", "30 minutes");
+        setSelect("Evening Transition", "120 minutes");
 
         expandCard("Screen Tone");
         toggleByText("Screen Tone Adjustment").click();
@@ -1250,6 +1261,8 @@ function smokeAssertionsForScenario(scenario) {
           try {
             requireLatestPostValue("Daytime brightness", "Screen: Daytime Brightness", "85");
             requireLatestPostValue("Nighttime brightness", "Screen: Nighttime Brightness", "55");
+            requireLatestPostValue("Morning transition", "Screen: Morning Transition", "30 minutes");
+            requireLatestPostValue("Evening transition", "Screen: Evening Transition", "120 minutes");
             requirePostContains("Base tone toggle", "Screen: Tone Adjustment", "turn_on");
             requireLatestPostValue("Base tone", "Screen: Display Tone", "25");
             requirePostContains("Night tone toggle", "Screen: Night Tone Adjustment", "turn_on");

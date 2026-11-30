@@ -29,6 +29,8 @@ inline std::atomic<ScreenRotation> requested_screen_rotation{};
 struct ScreenBrightness {
   uint8_t day{64};
   uint8_t night{64};
+  uint8_t morning_minutes{};
+  uint8_t evening_minutes{};
   bool operator==(const ScreenBrightness &) const = default;
 };
 inline std::atomic<ScreenBrightness> active_screen_brightness{};
@@ -131,6 +133,9 @@ struct Settings : PhotoFeedSettings, PhotoConnectionSettings {
   std::string transition_speed{"Fast"};
   uint8_t brightness_day{64};
   std::optional<uint8_t> brightness_night;
+  std::string brightness_morning_transition{"Immediately"};
+  std::string brightness_evening_transition{"Immediately"};
+  ScreenBrightness screen_brightness() const;
   ScreenRotation screen_rotation{ScreenRotation::Normal};
   bool developer_features_enabled{};
   ClockSettings clock;

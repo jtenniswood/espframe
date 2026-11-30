@@ -31,9 +31,12 @@ globals:
   - id: sunrise_sunset_valid
     type: bool
     initial_value: 'false'
-  - id: last_is_daytime
+  - id: backlight_idle_dimmed
     type: bool
-    initial_value: 'true'
+    initial_value: 'false'
+  - id: last_solar_brightness
+    type: float
+    initial_value: '-1'
 
 esphome:
   on_boot:
@@ -187,6 +190,49 @@ number:
     # ESPFRAME:SETTING_FIELDS brightness_night END
     unit_of_measurement: "%"
     icon: "mdi:brightness-4"
+    web_server:
+      sorting_group_id: sg_screen
+    on_value:
+      then:
+        - script.execute: backlight_apply_brightness
+
+select:
+  - platform: template
+    name: "Screen: Morning Transition"
+    id: brightness_morning_transition
+    internal: true
+    # ESPFRAME:SETTING_FIELDS brightness_morning_transition START
+    options:
+      - "Immediately"
+      - "10 minutes"
+      - "30 minutes"
+      - "60 minutes"
+      - "120 minutes"
+    initial_option: "Immediately"
+    optimistic: true
+    restore_value: true
+    # ESPFRAME:SETTING_FIELDS brightness_morning_transition END
+    web_server:
+      sorting_group_id: sg_screen
+    on_value:
+      then:
+        - script.execute: backlight_apply_brightness
+
+  - platform: template
+    name: "Screen: Evening Transition"
+    id: brightness_evening_transition
+    internal: true
+    # ESPFRAME:SETTING_FIELDS brightness_evening_transition START
+    options:
+      - "Immediately"
+      - "10 minutes"
+      - "30 minutes"
+      - "60 minutes"
+      - "120 minutes"
+    initial_option: "Immediately"
+    optimistic: true
+    restore_value: true
+    # ESPFRAME:SETTING_FIELDS brightness_evening_transition END
     web_server:
       sorting_group_id: sg_screen
     on_value:
@@ -452,34 +498,45 @@ script:
       - if:
           condition:
             lambda: |-
-              auto now = id(sntp_time).now();
               return id(backlight_paused) || id(screen_schedule_asleep) ||
                      id(backlight_manual_off);
           then:
             - script.execute: backlight_force_display_off
           else:
             - lvgl.resume:
+            - script.execute: screen_schedule_restore_page
             - lambda: |-
-                auto now = id(sntp_time).now();
-                float pct;
-                if (id(sunrise_sunset_valid) && now.is_valid()) {
-                  bool is_day = is_daytime(now.hour, now.minute,
-                                           id(sunrise_hour), id(sunrise_minute),
-                                           id(sunset_hour), id(sunset_minute));
-                  id(last_is_daytime) = is_day;
-                  pct = is_day ? id(brightness_day).state : id(brightness_night).state;
-                } else {
-                  pct = id(brightness_day).state;
-                }
-
-                id(screen_schedule_restore_page).execute();
                 id(backlight_paused) = false;
                 id(screensaver_display_off_active) = false;
-                float brightness = pct / 100.0f;
-                auto call = id(backlight).turn_on();
-                call.set_brightness(brightness);
-                call.set_transition_length(500);
-                call.perform();
+            - script.execute:
+                id: backlight_refresh_solar_brightness
+                force: true
+
+  - id: backlight_refresh_solar_brightness
+    parameters:
+      force: bool
+    then:
+      - lambda: |-
+          if (id(backlight_paused) || id(screen_schedule_asleep) || id(backlight_manual_off)) return;
+          if (!force && id(backlight_idle_dimmed)) return;
+          const auto now = id(sntp_time).now();
+          float pct = id(brightness_day).state;
+          if (id(sunrise_sunset_valid) && now.is_valid()) {
+            pct = solar_brightness_at(
+                now.hour * 3600 + now.minute * 60 + now.second,
+                id(sunrise_hour) * 60 + id(sunrise_minute),
+                id(sunset_hour) * 60 + id(sunset_minute),
+                id(brightness_day).state, id(brightness_night).state,
+                brightness_transition_minutes(id(brightness_morning_transition).current_option().c_str()),
+                brightness_transition_minutes(id(brightness_evening_transition).current_option().c_str()));
+          }
+          if (!force && (pct == id(last_solar_brightness) || !id(backlight).remote_values.is_on())) return;
+          id(backlight_idle_dimmed) = false;
+          id(last_solar_brightness) = pct;
+          auto call = id(backlight).turn_on();
+          call.set_brightness(pct / 100.0f);
+          call.set_transition_length(500);
+          call.perform();
 
   # Recalculate sunrise/sunset from timezone coordinates and current date.
   - id: backlight_recalc_sunrise_sunset
@@ -556,21 +613,14 @@ script:
       - if:
           condition:
             lambda: |-
-              auto now = id(sntp_time).now();
-              if (id(backlight_paused) || id(screen_schedule_asleep) ||
+              if (id(backlight_idle_dimmed) || id(backlight_paused) || id(screen_schedule_asleep) ||
                   id(screensaver_display_off_active) ||
                   lv_scr_act() == id(screen_off_page)->obj ||
                   !id(backlight).current_values.is_on()) {
                 return true;
               }
 
-              float target = id(brightness_day).state / 100.0f;
-              if (id(sunrise_sunset_valid) && now.is_valid()) {
-                bool is_day = is_daytime(now.hour, now.minute,
-                                         id(sunrise_hour), id(sunrise_minute),
-                                         id(sunset_hour), id(sunset_minute));
-                target = (is_day ? id(brightness_day).state : id(brightness_night).state) / 100.0f;
-              }
+              float target = (id(last_solar_brightness) >= 0 ? id(last_solar_brightness) : id(brightness_day).state) / 100.0f;
               float diff = id(backlight).current_values.get_brightness() - target;
               if (diff < 0) diff = -diff;
               return diff > 0.01f;
@@ -651,30 +701,19 @@ script:
       - if:
           condition:
             lambda: |-
-              if (!id(sunrise_sunset_valid) || id(backlight_paused)) return false;
-              auto now = id(sntp_time).now();
-              if (!now.is_valid()) return false;
-              bool is_day = is_daytime(now.hour, now.minute,
-                                       id(sunrise_hour), id(sunrise_minute),
-                                       id(sunset_hour), id(sunset_minute));
-              if (is_day != id(last_is_daytime)) {
-                id(last_is_daytime) = is_day;
-                return true;
-              }
-              return false;
-          then:
-            - script.execute: backlight_apply_brightness
-      - if:
-          condition:
-            lambda: |-
               auto now = id(sntp_time).now();
               return now.is_valid() && now.hour == 0 && now.minute == 0;
           then:
             - script.execute: backlight_recalc_sunrise_sunset
 
-# Keep the physical backlight off while schedule sleep or manual-off is active,
-# even if another route turns the light entity on.
 interval:
+  - interval: 1s
+    then:
+      - script.execute:
+          id: backlight_refresh_solar_brightness
+          force: false
+
+  # Keep the physical backlight off while schedule sleep or manual-off is active.
   - interval: 500ms
     then:
       - if:

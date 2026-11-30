@@ -652,6 +652,54 @@
     ]
   },
   {
+    "key": "brightness_morning_transition",
+    "entity": {
+      "domain": "select",
+      "name": "Screen: Morning Transition"
+    },
+    "default": "Immediately",
+    "options": [
+      "Immediately",
+      "10 minutes",
+      "30 minutes",
+      "60 minutes",
+      "120 minutes"
+    ],
+    "docs_label": "Morning Transition",
+    "docs_default": "Immediately",
+    "docs_description": "Time to reach the new brightness after sunrise",
+    "firmware_files": [
+      "common/addon/backlight_schedule.yaml"
+    ],
+    "docs_files": [
+      "docs/screen-settings.md"
+    ]
+  },
+  {
+    "key": "brightness_evening_transition",
+    "entity": {
+      "domain": "select",
+      "name": "Screen: Evening Transition"
+    },
+    "default": "Immediately",
+    "options": [
+      "Immediately",
+      "10 minutes",
+      "30 minutes",
+      "60 minutes",
+      "120 minutes"
+    ],
+    "docs_label": "Evening Transition",
+    "docs_default": "Immediately",
+    "docs_description": "Time to reach the new brightness after sunset",
+    "firmware_files": [
+      "common/addon/backlight_schedule.yaml"
+    ],
+    "docs_files": [
+      "docs/screen-settings.md"
+    ]
+  },
+  {
     "key": "base_tone_enabled",
     "entity": {
       "domain": "switch",

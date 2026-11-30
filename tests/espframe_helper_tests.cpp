@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "components/espframe/date_utils.h"
+#include "components/espframe/solar_times.h"
 #include "components/espframe/configuration_contract_generated.h"
 #include "components/espframe/duration_helpers.h"
 #include "components/espframe/immich_helpers.h"
@@ -1954,8 +1955,8 @@ static void test_configuration_contract_capabilities() {
   using namespace esphome::espframe::contract;
   static_assert(CONTRACT_VERSION == 2);
   static_assert(API_VERSION == 1);
-  static_assert(SETTING_COUNT == 56);
-  static_assert(CONFIGURATION_FIELD_COUNT == 85);
+  static_assert(SETTING_COUNT == 58);
+  static_assert(CONFIGURATION_FIELD_COUNT == 87);
   bool has_language = false;
   bool has_progress_ring = false;
   int wireguard_fields = 0;
@@ -2260,7 +2261,30 @@ static void test_slideshow_swipe_threshold() {
   assert(!is_slideshow_swipe(0, 200, 800));
 }
 
+static void test_solar_brightness() {
+  constexpr int sunrise = 6 * 60;
+  constexpr int sunset = 18 * 60;
+  constexpr int rise = sunrise * 60;
+  constexpr int set = sunset * 60;
+  assert(solar_brightness_at(rise - 1, sunrise, sunset, 100, 40, 0, 0) == 40);
+  assert(solar_brightness_at(rise, sunrise, sunset, 100, 40, 0, 0) == 100);
+  assert(solar_brightness_at(set, sunrise, sunset, 100, 40, 0, 0) == 40);
+  for (int minutes : {10, 30, 60, 120}) {
+    const int duration = minutes * 60;
+    assert(solar_brightness_at(rise, sunrise, sunset, 100, 40, minutes, 0) == 40);
+    assert(solar_brightness_at(rise + duration / 2, sunrise, sunset, 100, 40, minutes, 0) == 70);
+    assert(solar_brightness_at(rise + duration, sunrise, sunset, 100, 40, minutes, 0) == 100);
+    assert(solar_brightness_at(set + duration / 2, sunrise, sunset, 100, 40, 0, minutes) == 70);
+    assert(solar_brightness_at(set + duration, sunrise, sunset, 100, 40, 0, minutes) == 40);
+  }
+  assert(solar_brightness_at(0, sunrise, 23 * 60, 100, 40, 0, 120) == 70);
+  assert(solar_brightness_at(rise + 30 * 60, sunrise, sunrise + 60, 100, 40, 120, 0) == 70);
+  assert(solar_brightness_at(rise + 300, sunrise, sunset, 30, 90, 10, 0) == 60);
+  assert(brightness_transition_minutes("45 minutes") == -1);
+}
+
 int main() {
+  test_solar_brightness();
   test_slideshow_swipe_threshold();
   test_structured_companion_pagination();
   test_memory_pressure_prefetch();

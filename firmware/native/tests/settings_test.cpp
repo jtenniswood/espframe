@@ -672,6 +672,7 @@ int main() {
            R"({"values":{"brightness_day":50,"album_labels":true}})",
            R"({"values":{"brightness_day":50,"screen_rotation":"90"}})",
            R"({"values":{"brightness_day":50,"portrait_pairs_only":"true"}})",
+           R"({"values":{"brightness_day":50,"brightness_morning_transition":"45 minutes"}})",
            R"({"values":{"brightness_day":50,"transition":"Dissolve"}})",
            R"({"values":{"brightness_day":50,"transition_speed":500}})",
            R"({"values":{"brightness_day":50,"portrait_pairing_range":"Within 4 Days"}})",
@@ -687,6 +688,18 @@ int main() {
   assert(!Settings::save_playback(R"({"brightness_day":60})"));
   assert(Settings::save_playback(R"({"immich_url":"https://photos.test","brightness_day":60})"));
   assert(current.read() && current.brightness_day == 60 && current.immich_key == "new+&key");
+  assert(current.screen_brightness().morning_minutes == 0 && current.screen_brightness().evening_minutes == 0);
+  const auto brightness_update = update_configuration(
+      R"({"values":{"brightness_morning_transition":"30 minutes","brightness_evening_transition":"120 minutes"}})");
+  assert(!brightness_update.error && brightness_update.updated == 2);
+  assert(current.read() && current.screen_brightness().morning_minutes == 30 &&
+         current.screen_brightness().evening_minutes == 120);
+  const Json brightness_snapshot(configuration_snapshot(current), cJSON_Delete);
+  const auto *brightness_values = cJSON_GetObjectItemCaseSensitive(brightness_snapshot.get(), "values");
+  assert(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(brightness_values, "brightness_morning_transition")) ==
+         std::string_view("30 minutes"));
+  assert(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(brightness_values, "brightness_evening_transition")) ==
+         std::string_view("120 minutes"));
   const auto transition_update = update_configuration(R"({"values":{"transition":"Slide Down","transition_speed":"Slow"}})");
   assert(!transition_update.error && transition_update.updated == 2);
   assert(current.read() && current.transition == "Slide Down" && current.transition_speed == "Slow");

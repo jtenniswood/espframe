@@ -1,5 +1,9 @@
   // --- Import / Export ---
 
+  function isBrightnessTransition(key) {
+    return key === "brightness_morning_transition" || key === "brightness_evening_transition";
+  }
+
   if (nativeAdmin) window["espframeNativeBackupSchema"](BACKUP_SCHEMA);
 
   function backupExportFieldValue(entry) {
@@ -165,7 +169,8 @@
 
   function queueBackupImportSetting(key, value) {
     if (!backupImportValues) return false;
-    if (nativeAdmin && !nativeSettings.has(key)) return skipBackupImportField(key.replace(/_/g, " ") + " is unavailable");
+    if ((nativeAdmin && !nativeSettings.has(key)) || (isBrightnessTransition(key) && S[key] === undefined))
+      return skipBackupImportField(key.replace(/_/g, " ") + " is unavailable");
     backupImportValues[key] = value;
     return true;
   }

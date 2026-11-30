@@ -9,13 +9,15 @@ The Device settings page is divided into **Display**, **Sleep & Schedule**, and 
 
 ## Screen Brightness
 
-**Screen Brightness** sets day and night levels; the frame switches by sunrise/sunset from your timezone. Sunrise/sunset shown below the sliders. In HA: **Screen: Backlight** (on/off + brightness).
+**Screen Brightness** sets day and night levels; the frame switches by sunrise/sunset from your timezone. The morning transition starts at sunrise and the evening transition starts at sunset. Each can switch immediately or ramp over 10, 30, 60, or 120 minutes. The card shows the sunrise and sunset times below the controls. In HA: **Screen: Backlight** (on/off + brightness).
 
 <!-- ESPFRAME:SETTINGS_TABLE screen_brightness START -->
 | Setting | Default | Description |
 |---------|---------|-------------|
 | **Daytime Brightness** | 100% | Day (10-100%) |
 | **Nighttime Brightness** | 75% | Night (10-100%) |
+| **Morning Transition** | Immediately | Time to reach the new brightness after sunrise |
+| **Evening Transition** | Immediately | Time to reach the new brightness after sunset |
 <!-- ESPFRAME:SETTINGS_TABLE screen_brightness END -->
 
 ## Night Schedule

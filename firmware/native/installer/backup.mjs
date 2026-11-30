@@ -84,10 +84,13 @@ const metadataFields = {
   date_format: [value => ['Date Taken', 'Relative Date'].includes(value), 'photo_metadata_date_format'],
   date_taken_format: [value => ['1 January, 2026', 'January 1, 2026'].includes(value), 'photo_metadata_date_taken_format'],
 }
+const brightnessTransition = value => ["Immediately", "10 minutes", "30 minutes", "60 minutes", "120 minutes"].includes(value)
 const screenFields = {
   rotation: [value => ['0', '180'].includes(value), 'Choose Normal or Upside down for mounting orientation.', 'screen_rotation'],
   brightness_day: [integerIn(10, 100), 'Choose a daytime brightness from 10% to 100%.'],
   brightness_night: [integerIn(10, 100), 'Choose a nighttime brightness from 10% to 100%.'],
+  brightness_morning_transition: [brightnessTransition, 'Choose a supported morning transition duration.'],
+  brightness_evening_transition: [brightnessTransition, 'Choose a supported evening transition duration.'],
   base_tone_enabled: [value => typeof value === 'boolean', 'Review whether base tone is enabled.'],
   base_tone: [integerIn(0, 100), 'Choose a base warmth from 0% to 100%.'],
   warm_tones_enabled: [value => typeof value === 'boolean', 'Review whether night tone is enabled.'],
