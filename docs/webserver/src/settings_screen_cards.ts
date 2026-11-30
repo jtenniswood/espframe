@@ -195,17 +195,7 @@
   }
 
   function makeClockCard() {
-    // Clock
-    var clockBadge = makeBadge(S.show_clock);
     var clkBody = el("div");
-    clkBody.appendChild(toggleSettingRow({
-      label: "Show Clock",
-      value: S.show_clock,
-      getValue: function () { return S.show_clock; },
-      setValue: function (value) { S.show_clock = value; },
-      badge: clockBadge,
-      onChange: function () { saveSetting("show_clock", S.show_clock); }
-    }).field);
 
     var f6 = field("Format");
     f6.appendChild(
@@ -223,6 +213,6 @@
     );
     clkBody.appendChild(f7);
     clkBody.appendChild(makeInlineDisclosure("Advanced", ntpServersField(), false));
-    return makeCollapsibleCard("Clock", clkBody, true, clockBadge);
+    return makeCollapsibleCard("Clock", clkBody, true);
 
   }
