@@ -523,8 +523,8 @@ script:
                 id(sunrise_hour) * 60 + id(sunrise_minute),
                 id(sunset_hour) * 60 + id(sunset_minute),
                 id(brightness_day).state, id(brightness_night).state,
-                brightness_transition_minutes(id(brightness_morning_transition).current_option()),
-                brightness_transition_minutes(id(brightness_evening_transition).current_option()));
+                brightness_transition_minutes(id(brightness_morning_transition).current_option().c_str()),
+                brightness_transition_minutes(id(brightness_evening_transition).current_option().c_str()));
           }
           if (!force && (pct == id(last_solar_brightness) || !id(backlight).remote_values.is_on())) return;
           id(last_solar_brightness) = pct;
