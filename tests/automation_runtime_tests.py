@@ -95,7 +95,7 @@ def main():
         'substitutions': {'screen_rotation': '0', 'screen_rotation_0': '90', 'screen_rotation_90': '180',
                           'screen_rotation_180': '270', 'screen_rotation_270': '0'},
         'esphome': {'name': 'automation-runtime-test',
-                    'platformio_options': {'build_flags': [f'-include {ROOT / "tests/automation_runtime_fixture.h"}']},
+                    'build_flags': [f'-include {ROOT / "tests/automation_runtime_fixture.h"}'],
                     'on_boot': boot_actions + [{'priority': -200, 'then': actions}]},
         'host': {}, 'logger': {'level': 'INFO'}, 'globals': globals_, 'select': [select],
         'switch': [developer_switch, pairing_switch],
