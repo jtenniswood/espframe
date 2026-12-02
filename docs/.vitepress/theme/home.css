@@ -55,7 +55,6 @@
 }
 
 .frame-home__hero-layout,
-.frame-demo,
 .frame-home__faq {
   display: grid;
   grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
@@ -166,6 +165,11 @@
 }
 
 .frame-demo {
+  display: grid;
+  grid-template-columns: minmax(0, 58rem);
+  justify-content: center;
+  gap: clamp(1.25rem, 2.5vw, 2rem);
+  padding-block: clamp(2.75rem, 4.5vw, 4.5rem);
   border-top: 1px solid var(--home-line);
   scroll-margin-top: 5.25rem;
 }
@@ -241,7 +245,7 @@
   position: absolute;
   inset-block-start: 39%;
   inset-inline-start: 77%;
-  width: clamp(4rem, 23cqi, 9.5rem);
+  width: max(4rem, 23cqi);
   height: auto;
   opacity: 0;
   filter: drop-shadow(0 2px 3px #000b);
@@ -277,7 +281,7 @@
 
 .frame-demo__clock {
   /* Match the firmware's 150px clock and 28px captions relative to its 1280px panel. */
-  font-size: clamp(1.8rem, calc(100cqi * 150 / 1280), 4.55rem);
+  font-size: max(1.8rem, calc(100cqi * 150 / 1280));
   font-weight: 300;
   font-variant-numeric: tabular-nums;
   line-height: 1;
@@ -285,7 +289,7 @@
 
 .frame-demo__metadata {
   margin-inline-start: auto;
-  font-size: clamp(0.75rem, calc(100cqi * 28 / 1280), 1rem);
+  font-size: max(0.75rem, calc(100cqi * 28 / 1280));
   font-weight: 400;
   line-height: 1.25;
   text-align: right;
@@ -308,7 +312,6 @@
 }
 
 #frame-gestures {
-  max-width: 34ch;
   margin-top: 0.85rem;
   color: var(--home-muted);
   line-height: 1.6;
@@ -465,7 +468,6 @@
 
 @container frame-home (max-width: 760px) {
   .frame-home__hero-layout,
-  .frame-demo,
   .frame-home__faq {
     grid-template-columns: 1fr;
   }
