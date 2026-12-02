@@ -121,7 +121,6 @@
 
 .frame-home__lead a,
 .frame-home__section-heading a,
-.frame-home__feature-grid a,
 .frame-home__faq-list a,
 .frame-home__jump {
   color: var(--home-ink);
@@ -370,6 +369,10 @@
   padding-inline-start: 0;
 }
 
+.frame-home__feature-grid article:last-child {
+  padding-inline-end: 0;
+}
+
 .frame-home__feature-grid article + article {
   border-inline-start: 1px solid var(--home-line);
 }
@@ -384,16 +387,19 @@
   color: var(--home-muted);
 }
 
-.frame-home__feature-grid a {
+.frame-home__feature-grid .frame-home__button {
+  min-height: 2.75rem;
   margin-top: auto;
-  font-size: 0.9375rem;
-  font-weight: 600;
+  padding: 0.55rem 0.75rem;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  text-align: center;
 }
 
 .frame-home__feature-links {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem 1rem;
+  gap: 0.5rem;
   margin-top: auto;
 }
 

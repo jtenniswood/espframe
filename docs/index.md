@@ -41,19 +41,19 @@ import './.vitepress/theme/home.css'
         <article>
           <h3>Albums and memories</h3>
           <p>Combine albums, people, tags, favorites, ratings, locations, and exclusions with Smart Photo Filters. Use Memories to see photos from this day in years past.</p>
-          <a :href="withBase('/photo-sources')">Photo sources and filters</a>
+          <a class="frame-home__button" :href="withBase('/photo-sources')">Photo sources and filters</a>
         </article>
         <article>
           <h3>Portrait pairs</h3>
           <p>Portrait Pairing shows portrait photos taken on the same day side-by-side. Widen the date range to give EspFrame more photos to pair.</p>
-          <a :href="withBase('/photo-sources#portrait-pairing')">Portrait pairing</a>
+          <a class="frame-home__button" :href="withBase('/photo-sources#portrait-pairing')">Portrait pairing</a>
         </article>
         <article>
           <h3>Screen settings</h3>
           <p>You can set daytime and night-time brightness levels separately. Use Screen Scheduling for bedtime, Night Tone to warm the screen between sunset and sunrise, and a Clock Overlay to show the current time.</p>
           <div class="frame-home__feature-links">
-            <a :href="withBase('/screen-settings')">Screen settings</a>
-            <a :href="withBase('/screen-tone')">Display Tone Adjustment</a>
+            <a class="frame-home__button" :href="withBase('/screen-settings')">Screen settings</a>
+            <a class="frame-home__button" :href="withBase('/screen-tone')">Display Tone Adjustment</a>
           </div>
         </article>
       </div>
