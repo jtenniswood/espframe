@@ -9,10 +9,9 @@ const photos = [
     location: 'Rome, Italy',
   },
   {
-    src: '/frame-demo/cornwall-coast.webp',
-    alt: 'Grassy cliffs above a sandy beach and surf at Bedruthan Steps',
-    location: 'Cornwall, United Kingdom',
-    date: 'July 2015',
+    src: '/demo-pebble-beach.webp',
+    alt: 'A pebble beach with weathered wooden fencing beneath a cloud-dotted blue sky',
+    date: 'September 2018',
   },
   {
     src: '/demo-dog-portraits.webp',
