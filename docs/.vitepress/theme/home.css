@@ -243,7 +243,7 @@
   position: absolute;
   inset-block-start: 39%;
   inset-inline-start: 77%;
-  width: max(4rem, 23cqi);
+  width: max(3.25rem, 16cqi);
   height: auto;
   opacity: 0;
   filter: drop-shadow(0 2px 3px #000b);
