@@ -77,7 +77,7 @@ import './.vitepress/theme/home.css'
 
 ## Frequently asked questions {#faq}
 
-<p><a class="frame-home__jump" :href="withBase('/faq')">Read the full FAQ</a></p>
+<p><a class="frame-home__button" :href="withBase('/faq')">Read the full FAQ</a></p>
       </div>
       <div class="frame-home__faq-list">
         <details>
