@@ -220,7 +220,7 @@
   pointer-events: none;
 }
 
-.frame-demo__screen img {
+.frame-demo__slides img {
   position: absolute;
   inset: 0;
   display: block;
@@ -230,7 +230,7 @@
   pointer-events: none;
 }
 
-.frame-demo__screen .frame-demo__next-photo {
+.frame-demo__slides .frame-demo__next-photo {
   inset-inline-start: 100%;
 }
 
@@ -244,11 +244,11 @@
 
 .frame-demo__swipe-hand {
   position: absolute;
-  inset-block-start: 49%;
+  inset-block-start: 39%;
   inset-inline-start: 77%;
-  font-size: clamp(2.1rem, 10cqi, 3.6rem);
-  line-height: 1;
-  filter: drop-shadow(0 3px 4px #0009);
+  width: clamp(4rem, 23cqi, 7.25rem);
+  height: auto;
+  filter: drop-shadow(0 2px 3px #0007);
   pointer-events: none;
   animation: frame-demo-hand var(--swipe-duration) ease-in-out both;
 }

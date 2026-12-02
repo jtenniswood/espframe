@@ -202,12 +202,17 @@ function activateScreen(event: MouseEvent) {
               <span v-if="clockVisible && clock" class="frame-demo__clock">{{ clock }}</span>
               <span class="frame-demo__metadata">{{ photo.location }}<br>{{ photo.date }}</span>
             </span>
-            <span
+            <img
               v-if="swipePreview === 'showing'"
               class="frame-demo__swipe-hand"
+              :src="withBase('/swipe-hand.png')"
+              alt=""
+              width="220"
+              height="220"
+              draggable="false"
               aria-hidden="true"
               @animationend="finishSwipePreview"
-            >👆</span>
+            >
           </template>
           <span v-else class="frame-demo__wake">Tap to wake</span>
         </button>
