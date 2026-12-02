@@ -21,8 +21,8 @@ import './.vitepress/theme/home.css'
 # A photo frame *for Immich* {#espframe-for-immich}
 
 <p id="what-espframe-does" class="frame-home__lead">Show albums, favorites, and On This Day memories on a 10.1-inch Guition touchscreen. EspFrame gets the photos directly from your own <a href="https://immich.app/">Immich</a> server.</p>
-        <div class="frame-home__actions">
-          <a class="frame-home__button" :href="withBase('/install')">Install EspFrame</a>
+        <div id="what-you-need" class="frame-home__actions">
+          <a id="get-started" class="frame-home__button" :href="withBase('/install')">Install EspFrame</a>
           <a class="frame-home__jump" href="#demo">Try the demo</a>
         </div>
       </div>
@@ -59,19 +59,6 @@ import './.vitepress/theme/home.css'
       </div>
     </section>
     <FrameDemo />
-    <section class="frame-home__setup" aria-labelledby="get-started">
-
-## Set up your frame {#get-started}
-
-<div>
-<ol id="what-you-need">
-          <li id="where-to-buy">Get a <a :href="withBase('/screens')">supported Guition touchscreen</a>.</li>
-          <li>Install EspFrame from a desktop browser.</li>
-          <li>Connect the frame to Wi-Fi and your Immich server.</li>
-        </ol>
-        <a class="frame-home__button" :href="withBase('/install')">Open the installation guide</a>
-      </div>
-    </section>
     <section class="frame-home__faq" aria-labelledby="faq">
       <div>
 
@@ -80,7 +67,7 @@ import './.vitepress/theme/home.css'
 <p><a class="frame-home__button" :href="withBase('/faq')">Read the full FAQ</a></p>
       </div>
       <div class="frame-home__faq-list">
-        <details>
+        <details id="where-to-buy">
           <summary>Which display do I need?</summary>
           <p>EspFrame supports the 10.1-inch Guition ESP32-P4 JC8012P4A1 touchscreen. <a :href="withBase('/screens')">Check the supported revisions</a> before buying or installing firmware.</p>
         </details>

@@ -192,7 +192,7 @@ def main() -> int:
     if not home:
         errors.append("index.html: rendered homepage is missing")
     else:
-        for anchor in ("demo", "get-started", "privacy", "faq"):
+        for anchor in ("demo", "get-started", "what-you-need", "where-to-buy", "privacy", "faq"):
             if anchor not in home.ids:
                 errors.append(f"index.html: missing homepage anchor #{anchor}")
         if f"{BASE_PATH}/photo-credits" not in home.links:

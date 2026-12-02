@@ -44,6 +44,10 @@
   outline-offset: 3px;
 }
 
+.frame-home :is(#get-started, #what-you-need, #where-to-buy, #faq) {
+  scroll-margin-top: 5.25rem;
+}
+
 .frame-home__wrap {
   max-width: 1248px;
   margin-inline: auto;
@@ -52,7 +56,6 @@
 
 .frame-home__hero-layout,
 .frame-demo,
-.frame-home__setup,
 .frame-home__faq {
   display: grid;
   grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
@@ -70,7 +73,6 @@
 
 .frame-home h1,
 .frame-home__section-heading h2,
-.frame-home__setup h2,
 .frame-home__faq h2,
 .frame-demo__intro h2,
 .frame-home__feature-grid h3 {
@@ -121,7 +123,6 @@
 .frame-home__lead a,
 .frame-home__section-heading a,
 .frame-home__feature-grid a,
-.frame-home__setup li a,
 .frame-home__faq-list a,
 .frame-home__jump {
   color: var(--home-ink);
@@ -337,7 +338,6 @@
 }
 
 .frame-home__section-heading h2,
-.frame-home__setup h2,
 .frame-home__faq h2,
 .frame-demo__intro h2 {
   margin: 0;
@@ -394,37 +394,13 @@
   margin-top: auto;
 }
 
-.frame-home__setup {
+.frame-home__faq {
   align-items: start;
   border-block: 1px solid var(--home-line);
 }
 
-.frame-home__setup ol {
-  display: grid;
-  gap: 0.85rem;
-  margin-block: 0 1.5rem;
-  padding-inline-start: 1.45rem;
-  list-style: decimal;
-}
-
-.frame-home__setup li {
-  padding-inline-start: 0.25rem;
-  color: var(--home-muted);
-}
-
-.frame-home__setup li::marker {
-  color: var(--home-ink);
-  font-weight: 650;
-}
-
-.frame-home__faq {
-  align-items: start;
-  border-bottom: 1px solid var(--home-line);
-}
-
 .frame-home__faq h2 {
   margin-bottom: 0.6rem;
-  scroll-margin-top: 5.25rem;
 }
 
 .frame-home__faq-list {
@@ -490,13 +466,11 @@
 @container frame-home (max-width: 760px) {
   .frame-home__hero-layout,
   .frame-demo,
-  .frame-home__setup,
   .frame-home__faq {
     grid-template-columns: 1fr;
   }
 
   .frame-home__hero-layout,
-  .frame-home__setup,
   .frame-home__faq {
     gap: 1.5rem;
   }
