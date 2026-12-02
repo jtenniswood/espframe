@@ -187,6 +187,7 @@ def main() -> int:
                 if not local_file.is_file():
                     errors.append(f"{source}: internal link has no rendered page or asset: {href}")
 
+    guide = parsed.get("install")
     home = parsed.get("")
     if not home:
         errors.append("index.html: rendered homepage is missing")
@@ -196,7 +197,6 @@ def main() -> int:
                 errors.append(f"index.html: missing homepage anchor #{anchor}")
         if f"{BASE_PATH}/photo-credits" not in home.links:
             errors.append("index.html: missing link to the demo photo credits")
-        guide = parsed.get("install")
         nav_label = "main-nav-aria-label"
         links = home.nav_links.get(nav_label)
         if not links or guide is None or links != guide.nav_links.get(nav_label):
@@ -205,6 +205,16 @@ def main() -> int:
             errors.append("index.html: the marketing homepage should use the full page width")
         if guide is None or f"{BASE_PATH}/" not in guide.nav_links.get("sidebar-aria-label", []):
             errors.append("install.html: the docs sidebar must link back to the homepage")
+
+    if guide:
+        guide_anchors = ("buy-the-screen", "steps", "connect-to-wifi", "connect-to-immich")
+        for anchor in (*guide_anchors, "_2-connect-to-wifi", "_3-connect-to-immich"):
+            if anchor not in guide.ids:
+                errors.append(f"install.html: missing setup anchor #{anchor}")
+        how_to = next((schema for schema in guide.json_ld if schema.get("@type") == "HowTo"), {})
+        step_urls = [step.get("url") for step in how_to.get("step", [])]
+        if step_urls != [f"{guide.canonical}#{anchor}" for anchor in guide_anchors]:
+            errors.append("install.html: HowTo steps must link to the setup sections in order")
 
     faq = parsed.get("faq")
     if not faq:

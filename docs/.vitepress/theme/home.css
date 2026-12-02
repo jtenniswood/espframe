@@ -231,10 +231,7 @@
   animation: frame-demo-slide var(--swipe-duration) ease-in-out both;
 }
 
-.frame-demo__slides--swiping + .frame-demo__overlay .frame-demo__metadata {
-  animation: frame-demo-swipe-caption var(--swipe-duration) ease-out both;
-}
-
+.frame-demo__slides--swiping + .frame-demo__overlay .frame-demo__metadata,
 .frame-demo__slides--dragging + .frame-demo__overlay .frame-demo__metadata {
   opacity: 0;
 }
@@ -259,22 +256,11 @@
   74%, 100% { transform: translateX(-100%); }
 }
 
-@keyframes frame-demo-swipe-caption {
-  0%, 16% { opacity: 1; }
-  24%, 100% { opacity: 0; }
-}
-
 @keyframes frame-demo-hand {
   0% { transform: translate(-50%, 12%); opacity: 0; }
   12%, 24% { transform: translate(-50%, 0); opacity: 1; }
   74%, 83% { transform: translate(calc(-50% - 54cqi), 0); opacity: 1; }
   100% { transform: translate(calc(-50% - 54cqi), 12%); opacity: 0; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .frame-demo__screen {
-    --swipe-duration: 1ms;
-  }
 }
 
 .frame-demo__overlay {
@@ -302,6 +288,17 @@
   font-weight: 400;
   line-height: 1.25;
   text-align: right;
+  transition: opacity 140ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .frame-demo__screen {
+    --swipe-duration: 1ms;
+  }
+
+  .frame-demo__metadata {
+    transition: none;
+  }
 }
 
 .frame-demo__wake {

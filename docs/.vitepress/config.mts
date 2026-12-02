@@ -127,12 +127,15 @@ export default defineConfig({
       }
       if (isHowTo) {
         articleSchema.step = [
-          { '@type': 'HowToStep', name: 'Connect the display with a USB-C data cable' },
-          { '@type': 'HowToStep', name: 'Flash EspFrame from Chrome or Edge with the web installer' },
-          { '@type': 'HowToStep', name: 'Connect the frame to WiFi' },
-          { '@type': 'HowToStep', name: 'Enter the Immich server URL and API key' },
-          { '@type': 'HowToStep', name: 'Choose a photo source for the slideshow' },
-        ]
+          ['Buy the screen', 'buy-the-screen'],
+          ['Install the firmware', 'steps'],
+          ['Connect to WiFi', 'connect-to-wifi'],
+          ['Connect to Immich', 'connect-to-immich'],
+        ].map(([name, anchor]) => ({
+          '@type': 'HowToStep',
+          name,
+          url: `${canonicalUrl}#${anchor}`,
+        }))
       }
       pageData.frontmatter.head.push(
         ['script', { type: 'application/ld+json' }, JSON.stringify(articleSchema)],
