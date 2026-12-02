@@ -38,7 +38,7 @@ import './.vitepress/theme/home.css'
         <article>
           <h3>Albums and memories</h3>
           <p>Combine albums, people, tags, favorites, ratings, locations, and exclusions with Smart Photo Filters. Use Memories to see photos from this day in years past.</p>
-          <a class="frame-home__button" :href="withBase('/photo-sources')">Photo sources and filters</a>
+          <a class="frame-home__button" :href="withBase('/photo-sources')">Photo sources</a>
         </article>
         <article>
           <h3>Portrait pairs</h3>
