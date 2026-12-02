@@ -120,8 +120,7 @@
 }
 
 .frame-home__lead a,
-.frame-home__faq-list a,
-.frame-home__jump {
+.frame-home__faq-list a {
   color: var(--home-ink);
   text-decoration: underline;
   text-decoration-color: var(--home-muted);
@@ -129,19 +128,12 @@
 }
 
 .frame-home__actions {
+  --home-button-bg: #3e63dd;
+  --home-button-hover: #3654c3;
   display: flex;
-  align-items: center;
   flex-wrap: wrap;
-  gap: 0.5rem 1.25rem;
+  gap: 0.625rem;
   margin-top: 1.5rem;
-}
-
-.frame-home__jump {
-  display: inline-grid;
-  min-height: 2.75rem;
-  place-items: center;
-  font-size: 0.9375rem;
-  font-weight: 600;
 }
 
 .frame-home__button {
@@ -160,6 +152,24 @@
 
 .frame-home__button:hover {
   background: var(--home-button-hover);
+}
+
+.frame-home__actions .frame-home__button {
+  flex: 1 1 9.75rem;
+  min-inline-size: 0;
+  max-inline-size: 10.5rem;
+  min-height: 3.375rem;
+  padding-inline: 0.875rem;
+  border-radius: 999px;
+  font-size: 1rem;
+  text-align: center;
+  text-decoration: none;
+}
+
+.frame-home__button--secondary {
+  --home-button-bg: #343438;
+  --home-button-text: #fff;
+  --home-button-hover: #444449;
 }
 
 .frame-demo {

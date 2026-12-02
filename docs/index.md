@@ -23,7 +23,7 @@ import './.vitepress/theme/home.css'
 <p id="what-espframe-does" class="frame-home__lead">Show albums, favorites, and On This Day memories on a 10.1-inch Guition touchscreen. EspFrame gets the photos directly from your own <a href="https://immich.app/">Immich</a> server.</p>
         <div id="what-you-need" class="frame-home__actions">
           <a id="get-started" class="frame-home__button" :href="withBase('/install')">Install EspFrame</a>
-          <a class="frame-home__jump" href="#demo">Try the demo</a>
+          <a class="frame-home__button frame-home__button--secondary" href="#demo">Try the demo</a>
         </div>
       </div>
       <img class="frame-home__hardware-photo" :src="withBase('/espframe.png')" alt="EspFrame displaying Immich photos on a Guition ESP32-P4 touchscreen" width="1024" height="828" fetchpriority="high">
