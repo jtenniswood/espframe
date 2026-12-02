@@ -227,7 +227,7 @@ function activateScreen(event: MouseEvent) {
                 v-if="screenVisible"
                 class="frame-demo__swipe-hand"
                 :class="{ 'frame-demo__swipe-hand--swiping': swipePreview === 'showing' }"
-                :src="withBase('/swipe-hand.png')"
+                :src="withBase('/swipe-hand.svg')"
                 alt=""
                 width="220"
                 height="220"

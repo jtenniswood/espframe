@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="220" height="220" viewBox="0 0 220 220">
+  <path
+    d="M76 202
+       C70 176 49 151 20 109
+       C7 91 30 73 47 86
+       L74 110 V27
+       A18 18 0 0 1 110 27
+       V83 A15.5 15.5 0 0 1 141 83
+       V94 A15.5 15.5 0 0 1 172 94
+       V104 A15 15 0 0 1 202 104
+       V135 C202 160 194 181 181 202 Z"
+    fill="none"
+    stroke="#fffdf5"
+    stroke-width="10"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+</svg>
