@@ -72,6 +72,36 @@ import './.vitepress/theme/home.css'
         <a class="frame-home__button" :href="withBase('/install')">Open the installation guide</a>
       </div>
     </section>
+    <section class="frame-home__faq" aria-labelledby="faq">
+      <div>
+
+## Frequently asked questions {#faq}
+
+<p><a class="frame-home__jump" :href="withBase('/faq')">Read the full FAQ</a></p>
+      </div>
+      <div class="frame-home__faq-list">
+        <details>
+          <summary>Which display do I need?</summary>
+          <p>EspFrame supports the 10.1-inch Guition ESP32-P4 JC8012P4A1 touchscreen. <a :href="withBase('/screens')">Check the supported revisions</a> before buying or installing firmware.</p>
+        </details>
+        <details>
+          <summary>Do I need an Immich server?</summary>
+          <p>Yes. The frame needs to reach your self-hosted Immich server and use an <a :href="withBase('/api-key')">Immich API key with read-only permissions</a> to retrieve photos.</p>
+        </details>
+        <details>
+          <summary>Do I need Home Assistant?</summary>
+          <p>No. The frame connects directly to Immich. You can add <a :href="withBase('/home-assistant')">Home Assistant</a> if you want to control the frame from your dashboard.</p>
+        </details>
+        <details>
+          <summary>Can I choose which photos appear?</summary>
+          <p>Yes. Choose albums, favorites, or On This Day memories, or combine <a :href="withBase('/photo-sources')">filters</a> for people, tags, locations, and more.</p>
+        </details>
+        <details>
+          <summary>Do my photos stay on my network?</summary>
+          <p>Yes, if your Immich server is on your local network. The frame pulls thumbnails and metadata from the server URL you configure and <a href="#privacy">doesn’t upload your photos</a>.</p>
+        </details>
+      </div>
+    </section>
     <footer id="support-this-project" class="frame-home__footer">
       <a href="https://www.buymeacoffee.com/jtenniswood">Support EspFrame</a>
     </footer>

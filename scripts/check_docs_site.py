@@ -191,7 +191,7 @@ def main() -> int:
     if not home:
         errors.append("index.html: rendered homepage is missing")
     else:
-        for anchor in ("demo", "get-started", "privacy"):
+        for anchor in ("demo", "get-started", "privacy", "faq"):
             if anchor not in home.ids:
                 errors.append(f"index.html: missing homepage anchor #{anchor}")
         guide = parsed.get("install")
