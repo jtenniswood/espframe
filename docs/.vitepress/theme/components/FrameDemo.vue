@@ -160,10 +160,7 @@ function activateScreen(event: MouseEvent) {
 
 <template>
   <section id="demo" class="frame-demo" tabindex="-1" aria-labelledby="demo-heading">
-    <div class="frame-demo__heading">
-      <h2 id="demo-heading">Try the frame</h2>
-      <a :href="withBase('/photo-credits')">Photo credits</a>
-    </div>
+    <h2 id="demo-heading" class="frame-demo__sr-only">Try the frame</h2>
 
     <div class="frame-demo__stage">
       <div class="frame-demo__bezel">
@@ -236,7 +233,19 @@ function activateScreen(event: MouseEvent) {
         <button type="button" class="frame-demo__icon" aria-label="Next photo" :disabled="asleep" @click="move(1)">
           <span aria-hidden="true">›</span>
         </button>
-        <span class="frame-demo__count" aria-hidden="true">{{ index + 1 }} / {{ slideshow.length }}</span>
+      </div>
+      <div class="frame-demo__filmstrip" role="group" aria-label="Choose a sample photo">
+        <button
+          v-for="(slide, position) in slideshow"
+          :key="slide.src"
+          type="button"
+          :aria-label="slide.title"
+          :aria-pressed="index === position"
+          :disabled="asleep"
+          @click="move(position - index)"
+        >
+          <img :src="withBase('/frame-demo/thumbnails/' + slide.src)" alt="" width="192" height="120">
+        </button>
       </div>
       <div class="frame-demo__options">
         <label class="frame-demo__source">
@@ -255,8 +264,7 @@ function activateScreen(event: MouseEvent) {
         <strong>{{ caption }}</strong>
         <span v-if="!asleep" class="frame-demo__sr-only">. {{ photo.alt }}. Photo {{ index + 1 }} of {{ slideshow.length }}.</span>
       </p>
-      <div class="frame-demo__gesture-help">
-        <p id="frame-gestures">Swipe or double-tap for photos. Hold for 3 seconds to sleep.</p>
+      <div class="frame-demo__demo-actions">
         <button
           type="button"
           class="frame-demo__watch-swipe"
@@ -264,7 +272,9 @@ function activateScreen(event: MouseEvent) {
           :aria-disabled="swipePreview !== 'idle' || asleep"
           @click="watchSwipe"
         >Watch a swipe</button>
+        <a :href="withBase('/photo-credits')">Photo credits</a>
       </div>
     </div>
+    <p id="frame-gestures">Swipe or double-tap to change photos. Hold for 3 seconds to sleep.</p>
   </section>
 </template>

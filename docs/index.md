@@ -3,6 +3,7 @@ title: EspFrame for Immich – ESP32 Digital Photo Frame
 titleTemplate: :title
 description: Turn a 10.1-inch Guition touchscreen into a digital photo frame for your self-hosted Immich library. Try the slideshow demo or install EspFrame.
 layout: page
+sidebar: false
 marketingHome: true
 ---
 
@@ -13,21 +14,22 @@ import './.vitepress/theme/home.css'
 </script>
 
 <main class="frame-home">
-  <div class="frame-home__wrap">
-    <section class="frame-home__hero" aria-labelledby="espframe-for-immich">
+  <section class="frame-home__hero" aria-labelledby="espframe-for-immich">
+    <div class="frame-home__wrap frame-home__hero-layout">
       <div class="frame-home__intro">
-        <p class="frame-home__eyebrow">Your Immich photo frame</p>
 
-# See more of the photos you keep. {#espframe-for-immich}
+# Your Immich library, in the room. {#espframe-for-immich}
 
-<p id="what-espframe-does" class="frame-home__lead">Turn a 10.1-inch touchscreen into a digital frame for the albums, favorites, and memories in your own <a href="https://immich.app/">Immich</a> library.</p>
+<p id="what-espframe-does" class="frame-home__lead">Turn a 10.1-inch touchscreen into a photo frame for the albums, favorites, and memories on your own <a href="https://immich.app/">Immich</a> server.</p>
         <div class="frame-home__actions">
-          <a class="frame-home__button frame-home__button--primary" :href="withBase('/install')">Install EspFrame</a>
-          <a class="frame-home__button" href="#demo">Try the demo</a>
+          <a class="frame-home__button" :href="withBase('/install')">Install EspFrame</a>
+          <a class="frame-home__jump" href="#demo">Try the demo</a>
         </div>
       </div>
       <FrameDemo />
-    </section>
+    </div>
+  </section>
+  <div class="frame-home__wrap">
     <section class="frame-home__features" aria-labelledby="features">
       <div class="frame-home__section-heading">
 
@@ -58,7 +60,7 @@ import './.vitepress/theme/home.css'
     </section>
     <section class="frame-home__setup" aria-labelledby="get-started">
       <img :src="withBase('/espframe.png')" alt="EspFrame displaying Immich photos on a Guition ESP32-P4 touchscreen" width="1024" height="828" loading="lazy">
-      <div class="frame-home__setup-copy">
+      <div>
 
 ## Build your own frame. {#get-started}
 
@@ -67,7 +69,7 @@ import './.vitepress/theme/home.css'
           <li>Use a USB-C data cable (not a charge-only cable) and a desktop computer running Chrome or Edge with Web Serial to install the ESPHome firmware. Safari and Firefox lack Web Serial support.</li>
           <li>Connect to WiFi and enter your Immich server URL and <a :href="withBase('/api-key')">Immich API key</a>. Read-only permissions are recommended.</li>
         </ol>
-        <a class="frame-home__button frame-home__button--primary" :href="withBase('/install')">Open the installation guide</a>
+        <a class="frame-home__button" :href="withBase('/install')">Open the installation guide</a>
       </div>
     </section>
     <footer id="support-this-project" class="frame-home__footer">

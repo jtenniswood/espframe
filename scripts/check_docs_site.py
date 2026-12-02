@@ -195,10 +195,14 @@ def main() -> int:
             if anchor not in home.ids:
                 errors.append(f"index.html: missing homepage anchor #{anchor}")
         guide = parsed.get("install")
-        for nav_label in ("main-nav-aria-label", "sidebar-aria-label"):
-            links = home.nav_links.get(nav_label)
-            if not links or guide is None or links != guide.nav_links.get(nav_label):
-                errors.append(f"index.html: {nav_label} must match the docs navigation")
+        nav_label = "main-nav-aria-label"
+        links = home.nav_links.get(nav_label)
+        if not links or guide is None or links != guide.nav_links.get(nav_label):
+            errors.append("index.html: header links must match the docs navigation")
+        if home.nav_links.get("sidebar-aria-label"):
+            errors.append("index.html: the marketing homepage should use the full page width")
+        if guide is None or f"{BASE_PATH}/" not in guide.nav_links.get("sidebar-aria-label", []):
+            errors.append("install.html: the docs sidebar must link back to the homepage")
 
     faq = parsed.get("faq")
     if not faq:
