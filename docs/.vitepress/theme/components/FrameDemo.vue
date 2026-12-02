@@ -5,24 +5,24 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 const photos = {
   lake: {
     src: 'dolomites-lake.webp',
-    title: 'A morning on the lake',
+    title: 'On Lago di Braies',
     alt: 'A wooden rowboat on a turquoise lake beneath the Dolomites',
-    location: 'Dolomites, Italy',
-    date: 'October 2024',
+    location: 'Lago di Braies, Italy',
+    date: 'October 2016',
   },
   coast: {
     src: 'cornwall-coast.webp',
-    title: 'The coast path',
-    alt: 'Yellow wildflowers above the cliffs and surf of the Cornish coast',
+    title: 'Cliffs at Bedruthan',
+    alt: 'Grassy cliffs above a sandy beach and surf at Bedruthan Steps',
     location: 'Cornwall, United Kingdom',
-    date: 'August 2023',
+    date: 'July 2015',
   },
   pair: {
     src: 'dolomites-pair.webp',
     title: 'Two views from the same day',
-    alt: 'Paired portraits of a hiker on a larch-lined trail and a wooden alpine hut',
-    location: 'Dolomites, Italy',
-    date: 'October 2024',
+    alt: 'Side-by-side views of the rocky lakeshore and St. Mary’s Chapel at Lago di Braies',
+    location: 'Lago di Braies, Italy',
+    date: 'August 2005',
   },
 }
 
@@ -134,7 +134,7 @@ function activateScreen(event: MouseEvent) {
   <section id="demo" class="frame-demo" tabindex="-1" aria-labelledby="demo-heading">
     <div class="frame-demo__heading">
       <h2 id="demo-heading">Try the frame</h2>
-      <span>Sample photos</span>
+      <a :href="withBase('/photo-credits')">Photo credits</a>
     </div>
 
     <div class="frame-demo__stage">
@@ -153,7 +153,7 @@ function activateScreen(event: MouseEvent) {
           @click="activateScreen"
         >
           <template v-if="!asleep">
-            <img :src="withBase('/frame-demo/' + photo.src)" :alt="photo.alt" width="1200" height="800" draggable="false">
+            <img :src="withBase('/frame-demo/' + photo.src)" :alt="photo.alt" width="1280" height="800" draggable="false">
             <span class="frame-demo__overlay" aria-hidden="true">
               <span v-if="clockVisible && clock" class="frame-demo__clock">{{ clock }}</span>
               <span class="frame-demo__metadata">{{ photo.location }}<br>{{ photo.date }}</span>

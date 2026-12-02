@@ -141,11 +141,16 @@
   font-weight: 650;
 }
 
-.frame-demo__heading span,
+.frame-demo__heading a,
 .frame-demo__count,
 .frame-demo__details {
   color: var(--home-muted);
   font-size: 0.875rem;
+}
+
+.frame-demo__heading a {
+  text-decoration: underline;
+  text-underline-offset: 0.22em;
 }
 
 .frame-demo__stage {

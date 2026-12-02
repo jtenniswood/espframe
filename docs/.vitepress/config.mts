@@ -10,6 +10,7 @@ export default defineConfig({
   lang: 'en-US',
   cleanUrls: true,
   lastUpdated: true,
+  srcExclude: ['public/**'],
 
   sitemap: {
     hostname,
