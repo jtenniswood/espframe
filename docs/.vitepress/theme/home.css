@@ -331,11 +331,6 @@
 }
 
 .frame-home__section-heading {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 0.9rem 2rem;
-  align-items: baseline;
   margin-bottom: 1.8rem;
 }
 
@@ -348,7 +343,8 @@
 }
 
 .frame-home__section-heading p {
-  max-width: 48ch;
+  max-width: 65ch;
+  margin-top: 0.85rem;
   color: var(--home-muted);
 }
 
