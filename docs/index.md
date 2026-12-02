@@ -95,7 +95,6 @@ import './.vitepress/theme/home.css'
       </div>
     </section>
     <footer id="support-this-project" class="frame-home__footer">
-      <a :href="withBase('/photo-credits')">Demo photo credits</a>
       <a href="https://www.buymeacoffee.com/jtenniswood">Support EspFrame</a>
     </footer>
   </div>
