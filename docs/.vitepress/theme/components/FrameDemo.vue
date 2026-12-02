@@ -4,25 +4,32 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 
 const photos = [
   {
+    src: '/demo-gin-and-woodpile.webp',
+    alt: 'Gin bottles and tasting glasses on the left, a stack of cut logs on the right',
+    location: 'London, United Kingdom',
+    date: 'November 2019',
+  },
+  {
     src: '/demo-colosseum.webp',
     alt: 'Inside the Colosseum, with visitors on the arena floor below rows of stone arches',
     location: 'Rome, Italy',
-  },
-  {
-    src: '/demo-pebble-beach.webp',
-    alt: 'A pebble beach with weathered wooden fencing beneath a cloud-dotted blue sky',
-    date: 'September 2018',
+    date: 'October 2019',
   },
   {
     src: '/demo-dog-portraits.webp',
     alt: 'Two side-by-side portraits of a tan dog wearing a blue collar',
+    location: 'At home',
+    date: 'December 2026',
   },
   {
-    src: '/demo-gin-and-woodpile.webp',
-    alt: 'Gin bottles and tasting glasses on the left, a stack of cut logs on the right',
+    src: '/demo-pebble-beach.webp',
+    alt: 'A pebble beach with weathered wooden fencing beneath a cloud-dotted blue sky',
+    location: 'South Coast, United Kingdom',
+    date: 'September 2018',
   },
 ]
 
+const photoSizes = '(min-width: 1020px) 910px, calc(91vw - 14px)'
 const swipeDelay = 2000
 const dragThreshold = 8
 const swipeThreshold = 36
@@ -64,6 +71,11 @@ const clockFormat = new Intl.DateTimeFormat('en-GB', {
 
 function photoIndex(offset: number) {
   return (index.value + offset + photos.length) % photos.length
+}
+
+function photoSrcset(src: string) {
+  const smaller = src.replace(/\.webp$/, '-800.webp')
+  return `${withBase(smaller)} 800w, ${withBase(src)} 1280w`
 }
 
 function move(direction: number) {
@@ -294,6 +306,8 @@ function activateScreen(event: MouseEvent) {
                   :class="{ 'frame-demo__next-photo': slide.offset === 1 }"
                   :style="{ left: `${slide.offset * 100}%` }"
                   :src="withBase(slide.photo.src)"
+                  :srcset="photoSrcset(slide.photo.src)"
+                  :sizes="photoSizes"
                   :alt="slide.offset === 0 ? slide.photo.alt : ''"
                   width="1280"
                   height="800"
