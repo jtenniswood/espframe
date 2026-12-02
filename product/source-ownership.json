@@ -101,6 +101,15 @@
       "local_changes": "The homepage uses the same font files as EspDesktop for display headings."
     },
     {
+      "path": "docs/public/fonts/rubik",
+      "name": "Rubik web font for the frame demo",
+      "upstream": "https://github.com/google/fonts/tree/e09ebe46ba39be6077deb3fe9a866fce278bb9f8/ofl/rubik",
+      "revision": "e09ebe46ba39be6077deb3fe9a866fce278bb9f8; variable Rubik face SHA-256 1b3a7437ba2af80e465e773ed60c5036d1ba6ace492d89046dbcf18fb31e4e88",
+      "license": "OFL-1.1",
+      "license_file": "docs/public/fonts/rubik/OFL.txt",
+      "local_changes": "The same face as the native clock and photo captions, converted to WOFF2 and subset to weights 300–400 and Latin text for the demo."
+    },
+    {
       "path": "docs/public/frame-demo",
       "name": "Homepage demo photographs",
       "upstream": "https://commons.wikimedia.org/",

@@ -14,6 +14,14 @@
   font-display: swap;
 }
 
+@font-face {
+  font-family: Rubik;
+  src: url('/fonts/rubik/rubik-latin.woff2') format('woff2');
+  font-weight: 300 400;
+  font-style: normal;
+  font-display: swap;
+}
+
 .frame-home {
   --home-paper: var(--vp-c-bg);
   --home-ink: var(--vp-c-text-1);
@@ -185,6 +193,7 @@
   isolation: isolate;
   background: #0e1211;
   color: #fff;
+  font-family: Rubik, var(--vp-font-family-base);
   container-type: inline-size;
   cursor: pointer;
   touch-action: pan-y pinch-zoom;
@@ -274,16 +283,17 @@
 }
 
 .frame-demo__clock {
-  font-size: clamp(1.8rem, 12cqi, 4.55rem);
+  /* Match the firmware's 150px clock and 28px captions relative to its 1280px panel. */
+  font-size: clamp(1.8rem, calc(100cqi * 150 / 1280), 4.55rem);
   font-weight: 300;
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.05em;
   line-height: 1;
 }
 
 .frame-demo__metadata {
   margin-inline-start: auto;
-  font-size: clamp(0.75rem, 2.4cqi, 1rem);
+  font-size: clamp(0.75rem, calc(100cqi * 28 / 1280), 1rem);
+  font-weight: 400;
   line-height: 1.25;
   text-align: right;
 }
