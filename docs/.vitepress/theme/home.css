@@ -474,11 +474,12 @@
     inline-size: fit-content;
     padding-block: clamp(1.25rem, 2.5vw, 2rem);
     padding-inline-end: clamp(1.25rem, 2.25vw, 2rem);
-    background: var(--home-paper);
+    background: color-mix(in srgb, var(--home-paper) 80%, transparent);
   }
 
   .frame-home__lead {
     max-width: 33ch;
+    color: color-mix(in srgb, var(--home-muted) 55%, var(--home-ink));
   }
 
   .frame-home__hardware-photo {
