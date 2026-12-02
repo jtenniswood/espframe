@@ -165,8 +165,6 @@
 
 .frame-demo {
   display: grid;
-  grid-template-columns: minmax(0, 58rem);
-  justify-content: center;
   gap: clamp(1.25rem, 2.5vw, 2rem);
   padding-block: clamp(2.75rem, 4.5vw, 4.5rem);
   border-top: 1px solid var(--home-line);
@@ -174,7 +172,8 @@
 }
 
 .frame-demo__display {
-  min-width: 0;
+  width: min(100%, 58rem);
+  justify-self: center;
 }
 
 .frame-demo__bezel {
