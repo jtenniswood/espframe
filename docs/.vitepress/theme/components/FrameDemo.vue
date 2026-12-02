@@ -19,6 +19,10 @@ const photos = [
     src: '/demo-dog-portraits.webp',
     alt: 'Two side-by-side portraits of a tan dog wearing a blue collar',
   },
+  {
+    src: '/demo-gin-and-woodpile.webp',
+    alt: 'Gin bottles and tasting glasses on the left, a stack of cut logs on the right',
+  },
 ]
 
 const swipeDelay = 2000
