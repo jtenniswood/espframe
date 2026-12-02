@@ -382,9 +382,6 @@
 }
 
 .frame-home__feature-grid .frame-home__button {
-  --home-button-bg: #666;
-  --home-button-text: #fff;
-  --home-button-hover: #737373;
   min-height: 2.75rem;
   margin-top: auto;
   padding: 0.55rem 0.75rem;
