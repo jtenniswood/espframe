@@ -81,7 +81,7 @@ import './.vitepress/theme/home.css'
         </details>
         <details>
           <summary>Do my photos stay on my network?</summary>
-          <p>Yes, if your Immich server is on your local network. The frame pulls thumbnails and metadata from the server URL you configure and <a href="#privacy">doesn’t upload your photos</a>.</p>
+          <p>Yes. Your slideshow is <a href="#privacy">completely local</a> when EspFrame connects to Immich on your own network. Your photos and their details never leave your network.</p>
         </details>
       </div>
     </section>
