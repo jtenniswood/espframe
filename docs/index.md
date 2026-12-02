@@ -51,10 +51,7 @@ import './.vitepress/theme/home.css'
         <article>
           <h3>Screen settings</h3>
           <p>You can set daytime and night-time brightness levels separately. Use Screen Scheduling for bedtime, Night Tone to warm the screen between sunset and sunrise, and a Clock Overlay to show the current time.</p>
-          <div class="frame-home__feature-links">
-            <a class="frame-home__button" :href="withBase('/screen-settings')">Screen settings</a>
-            <a class="frame-home__button" :href="withBase('/screen-tone')">Display Tone Adjustment</a>
-          </div>
+          <a class="frame-home__button" :href="withBase('/screen-settings')">Screen settings</a>
         </article>
       </div>
     </section>

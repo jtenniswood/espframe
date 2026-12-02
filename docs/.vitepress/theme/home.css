@@ -391,13 +391,6 @@
   text-align: center;
 }
 
-.frame-home__feature-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-top: auto;
-}
-
 .frame-home__faq {
   align-items: start;
   border-block: 1px solid var(--home-line);
