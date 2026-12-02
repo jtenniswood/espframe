@@ -232,7 +232,7 @@
   position: absolute;
   inset-block-start: 39%;
   inset-inline-start: 77%;
-  width: clamp(4rem, 23cqi, 7.25rem);
+  width: clamp(4rem, 23cqi, 9.5rem);
   height: auto;
   filter: drop-shadow(0 2px 3px #0007);
   pointer-events: none;
