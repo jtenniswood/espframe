@@ -18,7 +18,7 @@ const photos = [
   {
     src: '/demo-dog-portraits.webp',
     alt: 'Two side-by-side portraits of a tan dog wearing a blue collar',
-    location: 'At home',
+    location: 'London',
     date: 'December 2026',
   },
   {
