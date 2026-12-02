@@ -61,13 +61,13 @@ import './.vitepress/theme/home.css'
     <FrameDemo />
     <section class="frame-home__setup" aria-labelledby="get-started">
 
-## Build your own frame. {#get-started}
+## Set up your frame {#get-started}
 
 <div>
 <ol id="what-you-need">
-          <li id="where-to-buy">Get a 10.1-inch Guition ESP32-P4 <strong>JC8012P4A1</strong> display. Check the <a :href="withBase('/screens')">supported revisions</a>, <a href="https://s.click.aliexpress.com/e/_c3KMTQsB">find a panel</a>, or <a href="https://makerworld.com/en/models/2490049-guition-p4-10inch-screen-stand#profileId-2736046">print a stand</a>.</li>
-          <li>Use a USB-C data cable (not a charge-only cable) and a desktop computer running Chrome or Edge with Web Serial to install the ESPHome firmware. Safari and Firefox lack Web Serial support.</li>
-          <li>Connect to WiFi and enter your Immich server URL and <a :href="withBase('/api-key')">Immich API key</a>. Read-only permissions are recommended.</li>
+          <li id="where-to-buy">Get a <a :href="withBase('/screens')">supported Guition touchscreen</a>.</li>
+          <li>Install EspFrame from a desktop browser.</li>
+          <li>Connect the frame to Wi-Fi and your Immich server.</li>
         </ol>
         <a class="frame-home__button" :href="withBase('/install')">Open the installation guide</a>
       </div>
