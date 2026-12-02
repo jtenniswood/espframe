@@ -23,7 +23,7 @@ const photos = [
   },
 ]
 
-const swipeDelay = 6000
+const swipeDelay = 2000
 const screen = ref<HTMLButtonElement | null>(null)
 const index = ref(0)
 const asleep = ref(false)
@@ -32,14 +32,14 @@ const announcement = ref('')
 const screenVisible = ref(false)
 const pageVisible = ref(false)
 const reducedMotion = ref(false)
-const screenFocused = ref(false)
+const keyboardFocused = ref(false)
 const press = ref<{ id: number; x: number; y: number; time: number } | null>(null)
 const swipePreview = ref<'idle' | 'loading' | 'showing'>('idle')
 const photo = computed(() => photos[index.value])
 const nextPhoto = computed(() => photos[(index.value + 1) % photos.length])
 const canAutoSwipe = computed(() =>
   screenVisible.value && pageVisible.value && !reducedMotion.value &&
-  !screenFocused.value && !press.value && !asleep.value
+  !keyboardFocused.value && !press.value && !asleep.value
 )
 const clockFormat = new Intl.DateTimeFormat('en-GB', {
   hour: '2-digit',
@@ -109,8 +109,8 @@ onMounted(() => {
   updateMotionPreference()
   motionPreference.addEventListener('change', updateMotionPreference)
   observer = new IntersectionObserver(([entry]) => {
-    screenVisible.value = entry.intersectionRatio >= 0.5
-  }, { threshold: 0.5 })
+    screenVisible.value = entry.isIntersecting
+  })
   if (screen.value) observer.observe(screen.value)
 })
 
@@ -123,8 +123,13 @@ onUnmounted(() => {
 
 let lastTap: { x: number; y: number; time: number } | null = null
 
+function focusScreen(event: FocusEvent) {
+  keyboardFocused.value = (event.currentTarget as HTMLButtonElement).matches(':focus-visible')
+}
+
 function startPress(event: PointerEvent) {
   if (!event.isPrimary || event.button !== 0) return
+  keyboardFocused.value = false
   press.value = { id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp }
   const screen = event.currentTarget as HTMLElement
   screen.setPointerCapture(event.pointerId)
@@ -165,6 +170,7 @@ function finishPress(event: PointerEvent) {
 function activateScreen(event: MouseEvent) {
   // Keyboard and assistive-technology clicks have no corresponding pointer gesture.
   if (event.detail !== 0) return
+  keyboardFocused.value = true
   if (asleep.value) toggleSleep()
   else moveManually(1)
 }
@@ -190,8 +196,8 @@ function activateScreen(event: MouseEvent) {
             @pointerup="finishPress"
             @pointercancel="cancelPress"
             @lostpointercapture="cancelPress"
-            @focus="screenFocused = true"
-            @blur="screenFocused = false"
+            @focus="focusScreen"
+            @blur="keyboardFocused = false"
             @contextmenu.prevent
             @click="activateScreen"
           >
@@ -218,8 +224,9 @@ function activateScreen(event: MouseEvent) {
                 <span class="frame-demo__metadata">{{ photo.location }}<br>{{ photo.date }}</span>
               </span>
               <img
-                v-if="swipePreview === 'showing'"
+                v-if="screenVisible"
                 class="frame-demo__swipe-hand"
+                :class="{ 'frame-demo__swipe-hand--swiping': swipePreview === 'showing' }"
                 :src="withBase('/swipe-hand.png')"
                 alt=""
                 width="220"

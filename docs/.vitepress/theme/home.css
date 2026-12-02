@@ -174,7 +174,7 @@
 }
 
 .frame-demo__screen {
-  --swipe-duration: 1.45s;
+  --swipe-duration: 1.7s;
   position: relative;
   display: grid;
   width: 100%;
@@ -230,8 +230,12 @@
   inset-inline-start: 77%;
   width: clamp(4rem, 23cqi, 9.5rem);
   height: auto;
-  filter: drop-shadow(0 2px 3px #0007);
+  opacity: 0;
+  filter: drop-shadow(0 2px 3px #000b);
   pointer-events: none;
+}
+
+.frame-demo__swipe-hand--swiping {
   animation: frame-demo-hand var(--swipe-duration) ease-in-out both;
 }
 
@@ -247,8 +251,8 @@
 
 @keyframes frame-demo-hand {
   0% { transform: translate(-50%, 12%); opacity: 0; }
-  24% { transform: translate(-50%, 0); opacity: 1; }
-  74% { transform: translate(calc(-50% - 54cqi), 0); opacity: 1; }
+  12%, 24% { transform: translate(-50%, 0); opacity: 1; }
+  74%, 83% { transform: translate(calc(-50% - 54cqi), 0); opacity: 1; }
   100% { transform: translate(calc(-50% - 54cqi), 12%); opacity: 0; }
 }
 
