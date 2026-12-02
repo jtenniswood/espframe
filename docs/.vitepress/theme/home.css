@@ -192,6 +192,7 @@
 }
 
 .frame-demo__screen {
+  --swipe-duration: 1.45s;
   position: relative;
   display: grid;
   width: 100%;
@@ -213,6 +214,12 @@
   background: #090a09;
 }
 
+.frame-demo__slides {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
 .frame-demo__screen img {
   position: absolute;
   inset: 0;
@@ -221,6 +228,52 @@
   height: 100%;
   object-fit: cover;
   pointer-events: none;
+}
+
+.frame-demo__screen .frame-demo__next-photo {
+  inset-inline-start: 100%;
+}
+
+.frame-demo__slides--swiping {
+  animation: frame-demo-slide var(--swipe-duration) ease-in-out both;
+}
+
+.frame-demo__slides--swiping + .frame-demo__overlay .frame-demo__metadata {
+  animation: frame-demo-swipe-caption var(--swipe-duration) ease-out both;
+}
+
+.frame-demo__swipe-hand {
+  position: absolute;
+  inset-block-start: 49%;
+  inset-inline-start: 77%;
+  font-size: clamp(2.1rem, 10cqi, 3.6rem);
+  line-height: 1;
+  filter: drop-shadow(0 3px 4px #0009);
+  pointer-events: none;
+  animation: frame-demo-hand var(--swipe-duration) ease-in-out both;
+}
+
+@keyframes frame-demo-slide {
+  0%, 24% { transform: translateX(0); }
+  74%, 100% { transform: translateX(-100%); }
+}
+
+@keyframes frame-demo-swipe-caption {
+  0%, 16% { opacity: 1; }
+  24%, 100% { opacity: 0; }
+}
+
+@keyframes frame-demo-hand {
+  0% { transform: translate(-50%, 12%); opacity: 0; }
+  24% { transform: translate(-50%, 0); opacity: 1; }
+  74% { transform: translate(calc(-50% - 54cqi), 0); opacity: 1; }
+  100% { transform: translate(calc(-50% - 54cqi), 12%); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .frame-demo__screen {
+    --swipe-duration: 1ms;
+  }
 }
 
 .frame-demo__overlay {
@@ -359,6 +412,24 @@
 .frame-demo__details strong {
   color: var(--home-ink);
   font-weight: 650;
+}
+
+.frame-demo__gesture-help {
+  display: grid;
+  justify-items: start;
+  margin-inline-start: auto;
+}
+
+.frame-demo__watch-swipe {
+  min-height: 2.75rem;
+  color: var(--home-accent);
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 0.22em;
+}
+
+.frame-demo__watch-swipe[aria-disabled="true"] {
+  opacity: 0.56;
 }
 
 .frame-demo__sr-only {

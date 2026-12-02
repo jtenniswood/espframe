@@ -38,8 +38,10 @@ const clockVisible = ref(true)
 const playing = ref(false)
 const asleep = ref(false)
 const clock = ref('')
+const swipePreview = ref<'idle' | 'loading' | 'showing'>('idle')
 const slideshow = computed(() => sources[source.value])
 const photo = computed(() => slideshow.value[index.value])
+const nextPhoto = computed(() => slideshow.value[(index.value + 1) % slideshow.value.length])
 const caption = computed(() => asleep.value ? 'Screen asleep' : photo.value.title)
 const clockFormat = new Intl.DateTimeFormat('en-GB', {
   hour: '2-digit',
@@ -48,16 +50,42 @@ const clockFormat = new Intl.DateTimeFormat('en-GB', {
 })
 
 function move(direction: number) {
+  swipePreview.value = 'idle'
   index.value = (index.value + direction + slideshow.value.length) % slideshow.value.length
 }
 
 function toggleSleep() {
+  swipePreview.value = 'idle'
   asleep.value = !asleep.value
   lastTap = null
   if (asleep.value) playing.value = false
 }
 
+function togglePlayback() {
+  swipePreview.value = 'idle'
+  playing.value = !playing.value
+}
+
+function watchSwipe() {
+  if (asleep.value || swipePreview.value !== 'idle') return
+  playing.value = false
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    move(1)
+    return
+  }
+  swipePreview.value = 'loading'
+}
+
+function startSwipePreview() {
+  if (swipePreview.value === 'loading') swipePreview.value = 'showing'
+}
+
+function finishSwipePreview() {
+  if (swipePreview.value === 'showing') move(1)
+}
+
 watch(source, () => {
+  swipePreview.value = 'idle'
   index.value = 0
   lastTap = null
 })
@@ -153,11 +181,33 @@ function activateScreen(event: MouseEvent) {
           @click="activateScreen"
         >
           <template v-if="!asleep">
-            <img :src="withBase('/frame-demo/' + photo.src)" :alt="photo.alt" width="1280" height="800" draggable="false">
+            <span
+              class="frame-demo__slides"
+              :class="{ 'frame-demo__slides--swiping': swipePreview === 'showing' }"
+            >
+              <img :src="withBase('/frame-demo/' + photo.src)" :alt="photo.alt" width="1280" height="800" draggable="false">
+              <img
+                v-if="swipePreview !== 'idle'"
+                class="frame-demo__next-photo"
+                :src="withBase('/frame-demo/' + nextPhoto.src)"
+                alt=""
+                width="1280"
+                height="800"
+                draggable="false"
+                @load="startSwipePreview"
+                @error="swipePreview = 'idle'"
+              >
+            </span>
             <span class="frame-demo__overlay" aria-hidden="true">
               <span v-if="clockVisible && clock" class="frame-demo__clock">{{ clock }}</span>
               <span class="frame-demo__metadata">{{ photo.location }}<br>{{ photo.date }}</span>
             </span>
+            <span
+              v-if="swipePreview === 'showing'"
+              class="frame-demo__swipe-hand"
+              aria-hidden="true"
+              @animationend="finishSwipePreview"
+            >👆</span>
           </template>
           <span v-else class="frame-demo__wake">Tap to wake</span>
         </button>
@@ -174,7 +224,7 @@ function activateScreen(event: MouseEvent) {
           class="frame-demo__icon"
           :aria-label="playing ? 'Pause slideshow' : 'Play slideshow'"
           :disabled="asleep"
-          @click="playing = !playing"
+          @click="togglePlayback"
         >
           <span :class="playing ? 'frame-demo__pause' : 'frame-demo__play'" aria-hidden="true"></span>
         </button>
@@ -200,7 +250,16 @@ function activateScreen(event: MouseEvent) {
         <strong>{{ caption }}</strong>
         <span v-if="!asleep" class="frame-demo__sr-only">. {{ photo.alt }}. Photo {{ index + 1 }} of {{ slideshow.length }}.</span>
       </p>
-      <p id="frame-gestures">Swipe or double-tap for photos. Hold for 3 seconds to sleep.</p>
+      <div class="frame-demo__gesture-help">
+        <p id="frame-gestures">Swipe or double-tap for photos. Hold for 3 seconds to sleep.</p>
+        <button
+          type="button"
+          class="frame-demo__watch-swipe"
+          :disabled="asleep"
+          :aria-disabled="swipePreview !== 'idle' || asleep"
+          @click="watchSwipe"
+        >Watch a swipe</button>
+      </div>
     </div>
   </section>
 </template>
