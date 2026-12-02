@@ -460,6 +460,31 @@
   text-underline-offset: 0.22em;
 }
 
+@container frame-home (min-width: 960px) {
+  .frame-home__hero-layout {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    column-gap: 0;
+    isolation: isolate;
+  }
+
+  .frame-home__intro {
+    grid-area: 1 / 1 / 2 / 7;
+    z-index: 1;
+  }
+
+  .frame-home__lead {
+    max-width: 33ch;
+  }
+
+  .frame-home__hardware-photo {
+    grid-area: 1 / 5 / 2 / -1;
+    aspect-ratio: 7 / 5;
+    object-fit: cover;
+    object-position: center 46%;
+    mask-image: linear-gradient(to right, transparent, rgb(0 0 0 / 18%) 12%, #000 26%);
+  }
+}
+
 @container frame-home (max-width: 760px) {
   .frame-home__hero-layout,
   .frame-home__faq {
