@@ -45,8 +45,9 @@ class PageParser(html.parser.HTMLParser):
             self.in_title = True
         if attrs_dict.get("id"):
             self.ids.add(attrs_dict["id"] or "")
-        if tag == "a" and attrs_dict.get("href"):
-            self.links.append(attrs_dict["href"] or "")
+        link_attribute = {"a": "href", "img": "src"}.get(tag)
+        if link_attribute and attrs_dict.get(link_attribute):
+            self.links.append(attrs_dict[link_attribute] or "")
         if tag == "meta":
             key = attrs_dict.get("name") or attrs_dict.get("property")
             if key:

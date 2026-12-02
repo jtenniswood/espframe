@@ -110,8 +110,10 @@ def check_public_site_references(product: dict, errors: list[str]) -> None:
     for label, text in (("README.md", readme), ("docs/index.md", index_docs)):
         if support_url:
             require_contains(text, support_url, label, errors)
-        if support_button_image_url:
-            require_contains(text, support_button_image_url, label, errors)
+    if support_button_image_url:
+        support_button_path = "docs/.vitepress/theme/components/SupportButton.vue"
+        require_contains(readme, support_button_image_url, "README.md", errors)
+        require_contains(read(ROOT / support_button_path, errors), support_button_image_url, support_button_path, errors)
     if social_image_alt:
         for label, text in (
             ("README.md", readme),
