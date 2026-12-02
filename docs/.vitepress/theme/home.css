@@ -474,7 +474,8 @@
     inline-size: fit-content;
     padding-block: clamp(1.25rem, 2.5vw, 2rem);
     padding-inline-end: clamp(1.25rem, 2.25vw, 2rem);
-    background: color-mix(in srgb, var(--home-paper) 80%, transparent);
+    border-radius: 0.65rem;
+    background: color-mix(in srgb, var(--home-paper) 90%, transparent);
   }
 
   .frame-home__lead {
