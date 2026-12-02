@@ -107,7 +107,7 @@
       "revision": "Original file revisions from 28 September 2019 (Bravo), 2 February 2022 (Wall), and 10 August 2024 (Blobelt). Permalinks are recorded in CREDITS.md.",
       "license": "CC0-1.0 and CC-BY-SA-4.0",
       "license_file": "docs/public/frame-demo/CREDITS.md",
-      "local_changes": "Cropped, resized, and encoded as WebP for the browser demo and its thumbnail strip. The two photos by Blobelt are arranged side by side."
+      "local_changes": "Cropped, resized, and encoded as WebP for the browser demo. The two photos by Blobelt are arranged side by side."
     },
     {
       "path": "firmware/native/assets",

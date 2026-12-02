@@ -19,7 +19,6 @@
   --home-ink: var(--vp-c-text-1);
   --home-muted: var(--vp-c-text-2);
   --home-line: var(--vp-c-divider);
-  --home-control: var(--vp-c-bg-soft);
   --home-button-bg: var(--vp-button-brand-bg);
   --home-button-text: var(--vp-button-brand-text);
   --home-button-hover: var(--vp-button-brand-hover-bg);
@@ -32,7 +31,6 @@
 
 .frame-home a:focus-visible,
 .frame-home button:focus-visible,
-.frame-home select:focus-visible,
 .frame-home summary:focus-visible {
   outline: 2px solid var(--home-focus);
   outline-offset: 3px;
@@ -117,8 +115,7 @@
 .frame-home__feature-grid a,
 .frame-home__setup li a,
 .frame-home__faq-list a,
-.frame-home__jump,
-.frame-demo__demo-actions :is(a, button) {
+.frame-home__jump {
   color: var(--home-ink);
   text-decoration: underline;
   text-decoration-color: var(--home-muted);
@@ -166,11 +163,6 @@
 
 .frame-demo__display {
   min-width: 0;
-}
-
-.frame-demo__details {
-  color: var(--home-muted);
-  font-size: 0.875rem;
 }
 
 .frame-demo__bezel {
@@ -297,143 +289,11 @@
   font-size: 0.875rem;
 }
 
-.frame-demo__toolbar,
-.frame-demo__playback,
-.frame-demo__filmstrip,
-.frame-demo__options {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.375rem;
-}
-
-.frame-demo__toolbar {
-  justify-content: space-between;
-  gap: 0.25rem 0.55rem;
-  margin-top: 0.9rem;
-}
-
-.frame-demo__toolbar button,
-.frame-demo__source select {
-  display: inline-grid;
-  min-height: 2.75rem;
-  place-items: center;
-  padding: 0 0.7rem;
-  border-radius: 0.25rem;
-  background: transparent;
-  color: var(--home-ink);
-  font-size: 0.875rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.frame-demo__toolbar :is(button, select):hover:not(:disabled),
-.frame-demo__toolbar button[aria-pressed="true"] {
-  background: var(--home-control);
-}
-
-.frame-demo__toolbar :is(button, select):disabled {
-  opacity: 0.56;
-  cursor: default;
-}
-
-.frame-demo__toolbar .frame-demo__icon {
-  width: 2.75rem;
-  padding: 0;
-  font-size: 1.5rem;
-  line-height: 1;
-}
-
-.frame-demo__play {
-  width: 0;
-  height: 0;
-  margin-left: 2px;
-  border-block: 0.38rem solid transparent;
-  border-left: 0.58rem solid currentColor;
-}
-
-.frame-demo__pause {
-  width: 0.63rem;
-  height: 0.75rem;
-  border-inline: 0.22rem solid currentColor;
-}
-
-.frame-demo__filmstrip button {
-  width: 3.35rem;
-  padding: 3px;
-  border: 1px solid transparent;
-}
-
-.frame-demo__filmstrip button[aria-pressed="true"] {
-  border-color: var(--home-focus);
-}
-
-.frame-demo__filmstrip img {
-  width: 100%;
-  aspect-ratio: 8 / 5;
-  object-fit: cover;
-  border-radius: 0.125rem;
-}
-
-.frame-demo__source {
-  position: relative;
-}
-
-.frame-demo__source select {
-  padding-inline-end: 1.75rem;
-  appearance: none;
-}
-
-.frame-demo__source::after {
-  position: absolute;
-  top: calc(50% - 4px);
-  right: 0.75rem;
-  width: 0.42rem;
-  height: 0.42rem;
-  transform: rotate(45deg);
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
-  pointer-events: none;
-  content: '';
-}
-
-.frame-demo__details {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 0 1rem;
-  border-top: 1px solid var(--home-line);
-  margin-top: 0.35rem;
-  line-height: 1.45;
-}
-
-.frame-demo__details strong {
-  color: var(--home-ink);
-  font-weight: 650;
-}
-
-.frame-demo__demo-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 1rem;
-}
-
-.frame-demo__demo-actions :is(a, button) {
-  display: inline-grid;
-  place-items: center;
-  min-height: 2.75rem;
-}
-
 #frame-gestures {
   max-width: 34ch;
   margin-top: 0.85rem;
   color: var(--home-muted);
   line-height: 1.6;
-}
-
-.frame-demo__watch-swipe[aria-disabled="true"] {
-  opacity: 0.56;
 }
 
 .frame-demo__sr-only {
@@ -594,11 +454,14 @@
 }
 
 .frame-home__footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem 1.25rem;
   padding-block: 1.5rem;
   color: var(--home-muted);
   font-size: 0.875rem;
   font-weight: 600;
-  text-align: end;
 }
 
 .frame-home__footer a:hover {
@@ -642,20 +505,5 @@
   .frame-home__feature-grid article + article {
     border-inline-start: 0;
     border-top: 1px solid var(--home-line);
-  }
-
-}
-
-@container frame-home (max-width: 420px) {
-  .frame-demo__playback {
-    gap: 0;
-  }
-
-  .frame-demo__filmstrip {
-    gap: 0.25rem;
-  }
-
-  .frame-demo__filmstrip button {
-    width: 2.75rem;
   }
 }

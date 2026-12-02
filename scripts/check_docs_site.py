@@ -194,6 +194,8 @@ def main() -> int:
         for anchor in ("demo", "get-started", "privacy", "faq"):
             if anchor not in home.ids:
                 errors.append(f"index.html: missing homepage anchor #{anchor}")
+        if f"{BASE_PATH}/photo-credits" not in home.links:
+            errors.append("index.html: missing link to the demo photo credits")
         guide = parsed.get("install")
         nav_label = "main-nav-aria-label"
         links = home.nav_links.get(nav_label)
