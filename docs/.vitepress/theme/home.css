@@ -464,12 +464,17 @@
   .frame-home__hero-layout {
     grid-template-columns: repeat(12, minmax(0, 1fr));
     column-gap: 0;
+    padding-block: clamp(1.75rem, 2.5vw, 2.5rem);
     isolation: isolate;
   }
 
   .frame-home__intro {
     grid-area: 1 / 1 / 2 / 7;
     z-index: 1;
+    inline-size: fit-content;
+    padding-block: clamp(1.25rem, 2.5vw, 2rem);
+    padding-inline-end: clamp(1.25rem, 2.25vw, 2rem);
+    background: var(--home-paper);
   }
 
   .frame-home__lead {
@@ -478,10 +483,8 @@
 
   .frame-home__hardware-photo {
     grid-area: 1 / 5 / 2 / -1;
-    aspect-ratio: 7 / 5;
+    aspect-ratio: 6 / 5;
     object-fit: cover;
-    object-position: center 46%;
-    mask-image: linear-gradient(to right, transparent, rgb(0 0 0 / 18%) 12%, #000 26%);
   }
 }
 
