@@ -76,10 +76,6 @@ import './.vitepress/theme/home.css'
           <p>Yes. Immich is an open-source app for backing up and organizing photos and videos on your own server. Follow the <a href="https://docs.immich.app/overview/quick-start/">Immich quick start</a> to set up your server, then <a :href="withBase('/api-key')">create a read-only API key</a> so EspFrame can display your photos.</p>
         </details>
         <details>
-          <summary>Do I need Home Assistant?</summary>
-          <p>No. The frame connects directly to Immich. You can add <a :href="withBase('/home-assistant')">Home Assistant</a> if you want to control the frame from your dashboard.</p>
-        </details>
-        <details>
           <summary>Can I choose which photos appear?</summary>
           <p>Yes. Choose albums, favorites, or On This Day memories, or combine <a :href="withBase('/photo-sources')">filters</a> for people, tags, locations, and more.</p>
         </details>
