@@ -4,10 +4,9 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 
 const photos = [
   {
-    src: '/frame-demo/dolomites-lake.webp',
-    alt: 'A wooden rowboat on a turquoise lake beneath the Dolomites',
-    location: 'Lago di Braies, Italy',
-    date: 'October 2016',
+    src: '/demo-colosseum.webp',
+    alt: 'Inside the Colosseum, with visitors on the arena floor below rows of stone arches',
+    location: 'Rome, Italy',
   },
   {
     src: '/frame-demo/cornwall-coast.webp',

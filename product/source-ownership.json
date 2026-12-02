@@ -111,10 +111,10 @@
     },
     {
       "path": "docs/public/frame-demo",
-      "name": "Homepage demo photographs",
+      "name": "Homepage demo Cornwall photograph",
       "upstream": "https://commons.wikimedia.org/",
-      "revision": "Original file revisions from 28 September 2019 (Bravo) and 2 February 2022 (Wall). Permalinks are recorded in CREDITS.md.",
-      "license": "CC0-1.0 and CC-BY-SA-4.0",
+      "revision": "Original file revision from 2 February 2022 (Wall). The permalink is recorded in CREDITS.md.",
+      "license": "CC-BY-SA-4.0",
       "license_file": "docs/public/frame-demo/CREDITS.md",
       "local_changes": "Cropped, resized, and encoded as WebP for the browser demo."
     },

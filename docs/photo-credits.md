@@ -7,8 +7,9 @@ description: Photographers, sources, and Creative Commons terms for the EspFrame
 
 <!--@include: ./public/frame-demo/CREDITS.md-->
 
-These portrait pairs use photos provided for the EspFrame demo, cropped and arranged side by side for the display.
+These photos were provided for the EspFrame demo and cropped to fit the display. The portrait pairs are arranged side by side.
 
+- **Colosseum** (`demo-colosseum.webp`)
 - **Dog portraits** (`demo-dog-portraits.webp`)
 - **Gin and woodpile** (`demo-gin-and-woodpile.webp`)
 
