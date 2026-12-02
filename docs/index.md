@@ -69,7 +69,7 @@ import './.vitepress/theme/home.css'
       <div class="frame-home__faq-list">
         <details id="where-to-buy">
           <summary>Which display do I need?</summary>
-          <p>EspFrame supports the 10.1-inch Guition ESP32-P4 JC8012P4A1 touchscreen. <a :href="withBase('/screens')">Check the supported revisions</a> before buying or installing firmware.</p>
+          <p>EspFrame supports the 10.1-inch Guition ESP32-P4 JC8012P4A1 touchscreen. <a :href="withBase('/screens')">Check the supported revisions</a> before buying or installing firmware. <a href="https://s.click.aliexpress.com/e/_c3KMTQsB">Buy the screen on AliExpress</a>.</p>
         </details>
         <details>
           <summary>Do I need an Immich server?</summary>
