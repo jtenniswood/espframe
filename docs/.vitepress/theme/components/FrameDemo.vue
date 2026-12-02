@@ -4,22 +4,20 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 
 const photos = [
   {
-    src: 'dolomites-lake.webp',
+    src: '/frame-demo/dolomites-lake.webp',
     alt: 'A wooden rowboat on a turquoise lake beneath the Dolomites',
     location: 'Lago di Braies, Italy',
     date: 'October 2016',
   },
   {
-    src: 'cornwall-coast.webp',
+    src: '/frame-demo/cornwall-coast.webp',
     alt: 'Grassy cliffs above a sandy beach and surf at Bedruthan Steps',
     location: 'Cornwall, United Kingdom',
     date: 'July 2015',
   },
   {
-    src: 'dolomites-pair.webp',
-    alt: 'Side-by-side views of the rocky lakeshore and St. Mary’s Chapel at Lago di Braies',
-    location: 'Lago di Braies, Italy',
-    date: 'August 2005',
+    src: '/demo-dog-portraits.webp',
+    alt: 'Two side-by-side portraits of a tan dog wearing a blue collar',
   },
 ]
 
@@ -293,7 +291,7 @@ function activateScreen(event: MouseEvent) {
                   :key="slide.photo.src"
                   :class="{ 'frame-demo__next-photo': slide.offset === 1 }"
                   :style="{ left: `${slide.offset * 100}%` }"
-                  :src="withBase('/frame-demo/' + slide.photo.src)"
+                  :src="withBase(slide.photo.src)"
                   :alt="slide.offset === 0 ? slide.photo.alt : ''"
                   width="1280"
                   height="800"
@@ -305,7 +303,7 @@ function activateScreen(event: MouseEvent) {
               </span>
               <span class="frame-demo__overlay" aria-hidden="true">
                 <span v-if="clock" class="frame-demo__clock">{{ clock }}</span>
-                <span class="frame-demo__metadata">{{ photo.location }}<br>{{ photo.date }}</span>
+                <span v-if="photo.location || photo.date" class="frame-demo__metadata">{{ photo.location }}<br v-if="photo.location && photo.date">{{ photo.date }}</span>
               </span>
               <img
                 v-if="screenVisible"
