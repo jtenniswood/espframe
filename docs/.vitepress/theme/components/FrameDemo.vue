@@ -160,121 +160,124 @@ function activateScreen(event: MouseEvent) {
 
 <template>
   <section id="demo" class="frame-demo" tabindex="-1" aria-labelledby="demo-heading">
-    <h2 id="demo-heading" class="frame-demo__sr-only">Try the frame</h2>
-
-    <div class="frame-demo__stage">
-      <div class="frame-demo__bezel">
-        <button
-          type="button"
-          class="frame-demo__screen"
-          :class="{ 'frame-demo__screen--asleep': asleep }"
-          :aria-label="asleep ? 'Tap to wake the display' : 'Advance the slideshow'"
-          aria-describedby="frame-gestures"
-          @pointerdown="startPress"
-          @pointerup="finishPress"
-          @pointercancel="cancelPress"
-          @lostpointercapture="cancelPress"
-          @contextmenu.prevent
-          @click="activateScreen"
-        >
-          <template v-if="!asleep">
-            <span
-              class="frame-demo__slides"
-              :class="{ 'frame-demo__slides--swiping': swipePreview === 'showing' }"
-            >
-              <img :src="withBase('/frame-demo/' + photo.src)" :alt="photo.alt" width="1280" height="800" draggable="false">
-              <img
-                v-if="swipePreview !== 'idle'"
-                class="frame-demo__next-photo"
-                :src="withBase('/frame-demo/' + nextPhoto.src)"
-                alt=""
-                width="1280"
-                height="800"
-                draggable="false"
-                @load="startSwipePreview"
-                @error="swipePreview = 'idle'"
+    <div class="frame-demo__intro">
+      <h2 id="demo-heading">Try the slideshow</h2>
+      <p id="frame-gestures">Swipe or double-tap to change photos. Hold for 3 seconds to sleep.</p>
+    </div>
+    <div class="frame-demo__display">
+      <div class="frame-demo__stage">
+        <div class="frame-demo__bezel">
+          <button
+            type="button"
+            class="frame-demo__screen"
+            :class="{ 'frame-demo__screen--asleep': asleep }"
+            :aria-label="asleep ? 'Tap to wake the display' : 'Advance the slideshow'"
+            aria-describedby="frame-gestures"
+            @pointerdown="startPress"
+            @pointerup="finishPress"
+            @pointercancel="cancelPress"
+            @lostpointercapture="cancelPress"
+            @contextmenu.prevent
+            @click="activateScreen"
+          >
+            <template v-if="!asleep">
+              <span
+                class="frame-demo__slides"
+                :class="{ 'frame-demo__slides--swiping': swipePreview === 'showing' }"
               >
-            </span>
-            <span class="frame-demo__overlay" aria-hidden="true">
-              <span v-if="clockVisible && clock" class="frame-demo__clock">{{ clock }}</span>
-              <span class="frame-demo__metadata">{{ photo.location }}<br>{{ photo.date }}</span>
-            </span>
-            <img
-              v-if="swipePreview === 'showing'"
-              class="frame-demo__swipe-hand"
-              :src="withBase('/swipe-hand.png')"
-              alt=""
-              width="220"
-              height="220"
-              draggable="false"
-              aria-hidden="true"
-              @animationend="finishSwipePreview"
-            >
-          </template>
-          <span v-else class="frame-demo__wake">Tap to wake</span>
-        </button>
+                <img :src="withBase('/frame-demo/' + photo.src)" :alt="photo.alt" width="1280" height="800" loading="lazy" draggable="false">
+                <img
+                  v-if="swipePreview !== 'idle'"
+                  class="frame-demo__next-photo"
+                  :src="withBase('/frame-demo/' + nextPhoto.src)"
+                  alt=""
+                  width="1280"
+                  height="800"
+                  draggable="false"
+                  @load="startSwipePreview"
+                  @error="swipePreview = 'idle'"
+                >
+              </span>
+              <span class="frame-demo__overlay" aria-hidden="true">
+                <span v-if="clockVisible && clock" class="frame-demo__clock">{{ clock }}</span>
+                <span class="frame-demo__metadata">{{ photo.location }}<br>{{ photo.date }}</span>
+              </span>
+              <img
+                v-if="swipePreview === 'showing'"
+                class="frame-demo__swipe-hand"
+                :src="withBase('/swipe-hand.png')"
+                alt=""
+                width="220"
+                height="220"
+                draggable="false"
+                aria-hidden="true"
+                @animationend="finishSwipePreview"
+              >
+            </template>
+            <span v-else class="frame-demo__wake">Tap to wake</span>
+          </button>
+        </div>
       </div>
-    </div>
 
-    <div class="frame-demo__toolbar">
-      <div class="frame-demo__playback" role="group" aria-label="Slideshow controls">
-        <button type="button" class="frame-demo__icon" aria-label="Previous photo" :disabled="asleep" @click="move(-1)">
-          <span aria-hidden="true">‹</span>
-        </button>
-        <button
-          type="button"
-          class="frame-demo__icon"
-          :aria-label="playing ? 'Pause slideshow' : 'Play slideshow'"
-          :disabled="asleep"
-          @click="togglePlayback"
-        >
-          <span :class="playing ? 'frame-demo__pause' : 'frame-demo__play'" aria-hidden="true"></span>
-        </button>
-        <button type="button" class="frame-demo__icon" aria-label="Next photo" :disabled="asleep" @click="move(1)">
-          <span aria-hidden="true">›</span>
-        </button>
+      <div class="frame-demo__toolbar">
+        <div class="frame-demo__playback" role="group" aria-label="Slideshow controls">
+          <button type="button" class="frame-demo__icon" aria-label="Previous photo" :disabled="asleep" @click="move(-1)">
+            <span aria-hidden="true">‹</span>
+          </button>
+          <button
+            type="button"
+            class="frame-demo__icon"
+            :aria-label="playing ? 'Pause slideshow' : 'Play slideshow'"
+            :disabled="asleep"
+            @click="togglePlayback"
+          >
+            <span :class="playing ? 'frame-demo__pause' : 'frame-demo__play'" aria-hidden="true"></span>
+          </button>
+          <button type="button" class="frame-demo__icon" aria-label="Next photo" :disabled="asleep" @click="move(1)">
+            <span aria-hidden="true">›</span>
+          </button>
+        </div>
+        <div class="frame-demo__filmstrip" role="group" aria-label="Choose a sample photo">
+          <button
+            v-for="(slide, position) in slideshow"
+            :key="slide.src"
+            type="button"
+            :aria-label="slide.title"
+            :aria-pressed="index === position"
+            :disabled="asleep"
+            @click="move(position - index)"
+          >
+            <img :src="withBase('/frame-demo/thumbnails/' + slide.src)" alt="" width="192" height="120" loading="lazy">
+          </button>
+        </div>
+        <div class="frame-demo__options">
+          <label class="frame-demo__source">
+            <span class="frame-demo__sr-only">Photo source</span>
+            <select v-model="source" :disabled="asleep">
+              <option v-for="(_, name) in sources" :key="name">{{ name }}</option>
+            </select>
+          </label>
+          <button type="button" :aria-pressed="clockVisible" :disabled="asleep" @click="clockVisible = !clockVisible">Clock</button>
+          <button type="button" @click="toggleSleep">{{ asleep ? 'Wake' : 'Sleep' }}</button>
+        </div>
       </div>
-      <div class="frame-demo__filmstrip" role="group" aria-label="Choose a sample photo">
-        <button
-          v-for="(slide, position) in slideshow"
-          :key="slide.src"
-          type="button"
-          :aria-label="slide.title"
-          :aria-pressed="index === position"
-          :disabled="asleep"
-          @click="move(position - index)"
-        >
-          <img :src="withBase('/frame-demo/thumbnails/' + slide.src)" alt="" width="192" height="120">
-        </button>
-      </div>
-      <div class="frame-demo__options">
-        <label class="frame-demo__source">
-          <span class="frame-demo__sr-only">Photo source</span>
-          <select v-model="source" :disabled="asleep">
-            <option v-for="(_, name) in sources" :key="name">{{ name }}</option>
-          </select>
-        </label>
-        <button type="button" :aria-pressed="clockVisible" :disabled="asleep" @click="clockVisible = !clockVisible">Clock</button>
-        <button type="button" @click="toggleSleep">{{ asleep ? 'Wake' : 'Sleep' }}</button>
-      </div>
-    </div>
 
-    <div class="frame-demo__details">
-      <p :aria-live="playing ? 'off' : 'polite'" aria-atomic="true">
-        <strong>{{ caption }}</strong>
-        <span v-if="!asleep" class="frame-demo__sr-only">. {{ photo.alt }}. Photo {{ index + 1 }} of {{ slideshow.length }}.</span>
-      </p>
-      <div class="frame-demo__demo-actions">
-        <button
-          type="button"
-          class="frame-demo__watch-swipe"
-          :disabled="asleep"
-          :aria-disabled="swipePreview !== 'idle' || asleep"
-          @click="watchSwipe"
-        >Watch a swipe</button>
-        <a :href="withBase('/photo-credits')">Photo credits</a>
+      <div class="frame-demo__details">
+        <p :aria-live="playing ? 'off' : 'polite'" aria-atomic="true">
+          <strong>{{ caption }}</strong>
+          <span v-if="!asleep" class="frame-demo__sr-only">. {{ photo.alt }}. Photo {{ index + 1 }} of {{ slideshow.length }}.</span>
+        </p>
+        <div class="frame-demo__demo-actions">
+          <button
+            type="button"
+            class="frame-demo__watch-swipe"
+            :disabled="asleep"
+            :aria-disabled="swipePreview !== 'idle' || asleep"
+            @click="watchSwipe"
+          >Watch a swipe</button>
+          <a :href="withBase('/photo-credits')">Photo credits</a>
+        </div>
       </div>
     </div>
-    <p id="frame-gestures">Swipe or double-tap to change photos. Hold for 3 seconds to sleep.</p>
   </section>
 </template>

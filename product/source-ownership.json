@@ -92,6 +92,15 @@
   ],
   "vendored": [
     {
+      "path": "docs/public/fonts/instrument-serif",
+      "name": "Instrument Serif web fonts",
+      "upstream": "https://github.com/Instrument/instrument-serif",
+      "revision": "EspDesktop WOFF2 blobs 0ad69719cac6f45ed3057825095b0cdffa7d3c99 (regular) and 197abca2553c84829217223cdbc6efbe2493d645 (italic).",
+      "license": "OFL-1.1",
+      "license_file": "docs/public/fonts/instrument-serif/OFL.txt",
+      "local_changes": "The homepage uses the same font files as EspDesktop for display headings."
+    },
+    {
       "path": "docs/public/frame-demo",
       "name": "Homepage demo photographs",
       "upstream": "https://commons.wikimedia.org/",
