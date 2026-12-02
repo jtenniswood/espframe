@@ -36,6 +36,8 @@ class PageParser(html.parser.HTMLParser):
         self.meta: dict[str, str] = {}
         self.ids: set[str] = set()
         self.links: list[str] = []
+        self.nav_links: dict[str, list[str]] = {}
+        self.nav_label: str | None = None
         self.visible_text = ""
         self.json_ld: list[dict] = []
 
@@ -45,9 +47,16 @@ class PageParser(html.parser.HTMLParser):
             self.in_title = True
         if attrs_dict.get("id"):
             self.ids.add(attrs_dict["id"] or "")
+        if tag == "nav":
+            self.nav_label = attrs_dict.get("aria-labelledby")
+            if self.nav_label:
+                self.nav_links.setdefault(self.nav_label, [])
         link_attribute = {"a": "href", "img": "src"}.get(tag)
         if link_attribute and attrs_dict.get(link_attribute):
-            self.links.append(attrs_dict[link_attribute] or "")
+            href = attrs_dict[link_attribute] or ""
+            self.links.append(href)
+            if tag == "a" and self.nav_label:
+                self.nav_links[self.nav_label].append(href)
         if tag == "meta":
             key = attrs_dict.get("name") or attrs_dict.get("property")
             if key:
@@ -64,6 +73,8 @@ class PageParser(html.parser.HTMLParser):
             self.script_data = ""
 
     def handle_endtag(self, tag: str) -> None:
+        if tag == "nav":
+            self.nav_label = None
         if tag == "title":
             self.in_title = False
         if tag == "script" and self.in_script:
@@ -175,6 +186,19 @@ def main() -> int:
                 local_file = DIST / target_slug
                 if not local_file.is_file():
                     errors.append(f"{source}: internal link has no rendered page or asset: {href}")
+
+    home = parsed.get("")
+    if not home:
+        errors.append("index.html: rendered homepage is missing")
+    else:
+        for anchor in ("demo", "get-started", "privacy"):
+            if anchor not in home.ids:
+                errors.append(f"index.html: missing homepage anchor #{anchor}")
+        guide = parsed.get("install")
+        for nav_label in ("main-nav-aria-label", "sidebar-aria-label"):
+            links = home.nav_links.get(nav_label)
+            if not links or guide is None or links != guide.nav_links.get(nav_label):
+                errors.append(f"index.html: {nav_label} must match the docs navigation")
 
     faq = parsed.get("faq")
     if not faq:
