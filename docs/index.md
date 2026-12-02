@@ -31,13 +31,10 @@ import './.vitepress/theme/home.css'
   </section>
   <div class="frame-home__wrap">
     <section class="frame-home__features" aria-labelledby="features">
-      <div class="frame-home__section-heading">
 
-## What you can show {#features}
+## Features {#features}
 
-<p id="privacy">EspFrame connects directly to your Immich server and can run entirely on your own network. It does not upload photos or require a cloud account, hosted service, or separate bridge service. <a :href="withBase('/home-assistant')">Home Assistant</a> is optional.</p>
-      </div>
-      <div class="frame-home__feature-grid">
+<div class="frame-home__feature-grid">
         <article>
           <h3>Albums and memories</h3>
           <p>Combine albums, people, tags, favorites, ratings, locations, and exclusions with Smart Photo Filters. Use Memories to see photos from this day in years past.</p>
@@ -52,6 +49,21 @@ import './.vitepress/theme/home.css'
           <h3>Screen settings</h3>
           <p>You can set daytime and night-time brightness levels separately. Use Screen Scheduling for bedtime, Night Tone to warm the screen between sunset and sunrise, and a Clock Overlay to show the current time.</p>
           <a class="frame-home__button" :href="withBase('/screen-settings')">Screen settings</a>
+        </article>
+        <article>
+          <h3>Touch controls</h3>
+          <p>Swipe to browse photos, double-tap to skip ahead, or hold to put the frame to sleep.</p>
+          <a class="frame-home__button" :href="withBase('/touch-controls')">Touch gestures</a>
+        </article>
+        <article>
+          <h3>Slideshow style</h3>
+          <p>Set how long each photo stays on screen. Choose a fade or slide, and decide whether to fill the frame or show the whole photo.</p>
+          <a class="frame-home__button" :href="withBase('/photo-sources#photo-display')">Slideshow settings</a>
+        </article>
+        <article>
+          <h3>Photo details</h3>
+          <p>See where and when a photo was taken. Show the date or how long ago it was, and turn off either detail for a simpler display.</p>
+          <a class="frame-home__button" :href="withBase('/photo-sources#metadata')">Photo captions</a>
         </article>
       </div>
     </section>
@@ -77,8 +89,8 @@ import './.vitepress/theme/home.css'
           <p>Yes. Choose albums, favorites, or On This Day memories, or combine <a :href="withBase('/photo-sources')">filters</a> for people, tags, locations, and more.</p>
         </details>
         <details>
-          <summary>Do my photos stay on my network?</summary>
-          <p>Yes. Your slideshow is <a href="#privacy">completely local</a> when EspFrame connects to Immich on your own network. Your photos and their details never leave your network.</p>
+          <summary id="privacy">Do my photos stay on my network?</summary>
+          <p>Yes. Your slideshow is completely local when EspFrame connects to Immich on your own network. Your photos and their details never leave your network.</p>
         </details>
       </div>
     </section>

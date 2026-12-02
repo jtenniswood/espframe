@@ -93,8 +93,7 @@ def check_home_assistant_metadata(product: dict, errors: list[str]) -> None:
     wifi_strength_update_interval = str(project.get("network_wifi_strength_update_interval", "")).strip()
 
     readme = read(ROOT / "README.md", errors)
-    index_docs = read(ROOT / "docs" / "index.md", errors)
-    immich_photo_frame_docs = read(ROOT / "docs" / "index.md", errors)
+    faq_docs = read(ROOT / "docs" / "faq.md", errors)
     home_assistant_docs = read(ROOT / "docs" / "home-assistant.md", errors)
     network_yaml = read(ROOT / "common" / "addon" / "network.yaml", errors)
     device_yaml_path = "devices/guition-esp32-p4-jc8012p4a1/device/device.yaml"
@@ -155,8 +154,7 @@ def check_home_assistant_metadata(product: dict, errors: list[str]) -> None:
 
     docs_to_check = (
         ("README.md", readme),
-        ("docs/index.md", index_docs),
-        ("docs/index.md", immich_photo_frame_docs),
+        ("docs/faq.md", faq_docs),
         ("docs/home-assistant.md", home_assistant_docs),
     )
     if name:
