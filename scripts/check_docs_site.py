@@ -36,6 +36,8 @@ class PageParser(html.parser.HTMLParser):
         self.meta: dict[str, str] = {}
         self.ids: set[str] = set()
         self.links: list[str] = []
+        self.nav_links: dict[str, list[str]] = {}
+        self.nav_label: str | None = None
         self.visible_text = ""
         self.json_ld: list[dict] = []
 
@@ -45,8 +47,16 @@ class PageParser(html.parser.HTMLParser):
             self.in_title = True
         if attrs_dict.get("id"):
             self.ids.add(attrs_dict["id"] or "")
-        if tag == "a" and attrs_dict.get("href"):
-            self.links.append(attrs_dict["href"] or "")
+        if tag == "nav":
+            self.nav_label = attrs_dict.get("aria-labelledby")
+            if self.nav_label:
+                self.nav_links.setdefault(self.nav_label, [])
+        link_attribute = {"a": "href", "img": "src"}.get(tag)
+        if link_attribute and attrs_dict.get(link_attribute):
+            href = attrs_dict[link_attribute] or ""
+            self.links.append(href)
+            if tag == "a" and self.nav_label:
+                self.nav_links[self.nav_label].append(href)
         if tag == "meta":
             key = attrs_dict.get("name") or attrs_dict.get("property")
             if key:
@@ -63,6 +73,8 @@ class PageParser(html.parser.HTMLParser):
             self.script_data = ""
 
     def handle_endtag(self, tag: str) -> None:
+        if tag == "nav":
+            self.nav_label = None
         if tag == "title":
             self.in_title = False
         if tag == "script" and self.in_script:
@@ -174,6 +186,33 @@ def main() -> int:
                 local_file = DIST / target_slug
                 if not local_file.is_file():
                     errors.append(f"{source}: internal link has no rendered page or asset: {href}")
+
+    guide = parsed.get("install")
+    home = parsed.get("")
+    if not home:
+        errors.append("index.html: rendered homepage is missing")
+    else:
+        for anchor in ("demo", "get-started", "what-you-need", "where-to-buy", "privacy", "faq"):
+            if anchor not in home.ids:
+                errors.append(f"index.html: missing homepage anchor #{anchor}")
+        nav_label = "main-nav-aria-label"
+        links = home.nav_links.get(nav_label)
+        if not links or guide is None or links != guide.nav_links.get(nav_label):
+            errors.append("index.html: header links must match the docs navigation")
+        if home.nav_links.get("sidebar-aria-label"):
+            errors.append("index.html: the marketing homepage should use the full page width")
+        if guide is None or f"{BASE_PATH}/" not in guide.nav_links.get("sidebar-aria-label", []):
+            errors.append("install.html: the docs sidebar must link back to the homepage")
+
+    if guide:
+        guide_anchors = ("buy-the-screen", "steps", "connect-to-wifi", "connect-to-immich")
+        for anchor in (*guide_anchors, "_2-connect-to-wifi", "_3-connect-to-immich"):
+            if anchor not in guide.ids:
+                errors.append(f"install.html: missing setup anchor #{anchor}")
+        how_to = next((schema for schema in guide.json_ld if schema.get("@type") == "HowTo"), {})
+        step_urls = [step.get("url") for step in how_to.get("step", [])]
+        if step_urls != [f"{guide.canonical}#{anchor}" for anchor in guide_anchors]:
+            errors.append("install.html: HowTo steps must link to the setup sections in order")
 
     faq = parsed.get("faq")
     if not faq:

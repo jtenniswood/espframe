@@ -1,58 +1,95 @@
 ---
-title: Install EspFrame
-description: Choose the right firmware for your Guition display, install it from your browser, and connect EspFrame to WiFi and Immich.
+title: Getting Started with EspFrame
+description: Buy the supported Guition touchscreen, install EspFrame from your browser, and connect your frame to WiFi and Immich.
 ---
 
+<script setup>
+import { VPButton } from 'vitepress/theme'
+</script>
+
+<span id="install-espframe"></span>
 <span id="install-espframe-on-a-guition-esp32-p4-display"></span>
 
-# Install EspFrame
+# Getting started with EspFrame
+
+Follow these steps to get your first Immich photo on the frame. Already have the display? [Go to the installer](#steps).
 
 <span id="supported-display"></span>
 
-## Before You Start {#what-you-ll-need}
+## 1. Buy the screen {#buy-the-screen}
 
-You need a **Guition JC8012P4A1** display, a **USB-C data cable** (not a charge-only cable), and **Chrome or Edge on a desktop computer**. Have your Immich server URL and [API key](/api-key) ready.
+Order the **10.1-inch Guition ESP32-P4 JC8012P4A1** touchscreen. For a desk or shelf, you can also [print a stand](https://makerworld.com/en/models/2490049-guition-p4-10inch-screen-stand#profileId-2736046).
 
-Need a display? [Buy the panel](https://s.click.aliexpress.com/e/_c3KMTQsB) or [print a stand](https://makerworld.com/en/models/2490049-guition-p4-10inch-screen-stand#profileId-2736046).
+<VPButton class="buy-screen-button" text="Buy on AliExpress" href="https://s.click.aliexpress.com/e/_c3KMTQsB" />
+
+<img class="setup-photo" src="/espframe.png" alt="EspFrame displaying Immich photos on a Guition ESP32-P4 touchscreen" width="1024" height="828" loading="lazy" />
+
+## 2. Install the firmware {#steps}
+
+<span id="what-you-ll-need"></span>
 
 <span id="connect-the-display"></span>
+
+Open this page in **Chrome or Edge on a desktop computer**. Use a **USB-C data cable** (not a charge-only cable) to connect your computer to the **bottom USB-C port**, next to the USB-A connector on the display.
+
+<img src="/usb-plug.png" alt="USB-C cable plugged into the bottom USB-C flashing port on the Guition ESP32-P4 display" class="setup-photo" width="1024" height="660" loading="lazy" />
+
 <span id="flash-the-firmware"></span>
 <span id="web-installer"></span>
 
-## 1. Install the Firmware {#steps}
+### Choose the correct panel firmware
 
-Plug the cable into the **bottom USB-C port**, next to the USB-A connector. The upper port is for the screen ribbon cable.
-
-<img src="/usb-plug.png" alt="USB-C cable plugged into the bottom USB-C flashing port on the Guition ESP32-P4 display" style="max-width: 100%; border-radius: 8px; margin: 1rem 0;" />
-
-### Choose the Correct Panel Firmware
+Choose the option that matches your display. [Identify your hardware revision](/screens/jc8012p4a1#identify-your-revision) if you’re unsure.
 
 <EspInstallButton />
 
-If the installer asks whether to erase the device, leave **Erase device**
-unchecked to keep your saved ESPHome settings.
-If you are returning from the native prototype, choose the same hardware
-revision and leave **Erase device** unchecked to recover the settings from
-before the switch.
+Select **Install**, choose the display’s USB port when prompted, and leave the cable connected until the frame restarts. If you’re reinstalling EspFrame, leave **Erase device** unchecked to keep your saved ESPHome settings.
 
 ::: info Browser and USB help
-The installer uses Web Serial; Safari and Firefox cannot flash the display. Having trouble? See [USB flashing help](/usb-flashing).
+The installer uses Web Serial, which Safari and Firefox lack. If the port does not appear, see [USB flashing help](/usb-flashing).
 :::
 
-### Automatic migration from ESPHome to native firmware
+<span id="_2-connect-to-wifi"></span>
 
-An existing ESPHome frame with **Auto Update** enabled can install an ESPHome bridge, then install native firmware. The bridge shows the target native version and any condition it is waiting for in the frame's web settings under **Firmware**. Keep the frame powered on and let it display an Immich photo. The frame continues automatically and restarts again when it switches to native.
+## 3. Connect to WiFi {#connect-to-wifi}
 
-## 2. Connect to WiFi
+Keep the display connected over USB after it restarts. When the installer opens the WiFi setup form, choose your home network and enter its password.
 
-Keep the display connected to USB after flashing. The installer should offer a WiFi setup form in the same browser tab; enter your WiFi name and password there.
+::: details If the WiFi form doesn’t appear
+Connect your phone or laptop to the hotspot shown on the display. Its name usually starts with **espframe_**. If the captive portal does not open automatically, visit `http://192.168.4.1`, select your home WiFi, and save. Reconnect your phone or laptop to your home network once the frame has joined it.
 
-If the WiFi form does not appear, or you are setting up the frame without USB, connect your phone or laptop to the frame's WiFi hotspot named on the display (**espframe_** followed by a device suffix). If the captive portal does not open automatically, visit `http://192.168.4.1` and enter your home WiFi details.
+Older firmware uses **espframe** without a suffix. If you’ve configured a custom setup SSID in YAML, use the name shown on the display.
 
-Older firmware uses **espframe** without a suffix. After updating, use the setup name shown on the display whenever you need WiFi recovery. A custom setup SSID in your YAML keeps its configured name.
+[Get help with WiFi](/troubleshooting#wifi-setup-problems)
+:::
 
-## 3. Connect to Immich
+<span id="_3-connect-to-immich"></span>
 
-Open the **IP address shown on the display** in your browser. Enter **Immich Server URL** and **API Key**, then follow the setup wizard.
+## 4. Connect to Immich {#connect-to-immich}
 
-Use your server's IP address (for example, `http://192.168.1.30:2283`) or domain (`https://photos.example.com`). Choose your timezone and preferred clock format during setup.
+Have your Immich server URL and a [read-only Immich API key](/api-key) ready. Use your server’s IP address (for example, `http://192.168.1.30:2283`) or domain (for example, `https://photos.example.com`).
+
+On your home network, open the **IP address shown on the frame** in your browser. Enter the **Immich Server URL** and **API Key** in the setup wizard.
+
+Choose your timezone and clock format to finish setup. Once photos start appearing, [choose albums, memories, or other photo sources](/photo-sources).
+
+<span id="automatic-migration-from-esphome-to-native-firmware"></span>
+
+::: details Updating an existing EspFrame
+If you’re returning from the native prototype, choose the same hardware revision and leave **Erase device** unchecked to recover your previous settings.
+
+An existing ESPHome frame with **Auto Update** enabled can install an ESPHome bridge and then switch to native firmware. Open **Firmware** in the frame’s web settings to see the target version and any condition the bridge is waiting for. Keep the frame powered on and let it display an Immich photo so it can finish the update and restart.
+:::
+
+<style scoped>
+.buy-screen-button {
+  text-decoration: none;
+}
+
+.setup-photo {
+  width: min(100%, 32rem);
+  height: auto;
+  margin: 1rem 0;
+  border-radius: 8px;
+}
+</style>

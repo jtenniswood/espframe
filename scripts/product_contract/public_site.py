@@ -84,6 +84,7 @@ def check_public_site_references(product: dict, errors: list[str]) -> None:
     readme = read(ROOT / "README.md", errors)
     index_docs = read(ROOT / "docs" / "index.md", errors)
     install_docs = read(ROOT / "docs" / "install.md", errors)
+    screens_docs = read(ROOT / "docs" / "screens.md", errors)
     manual_setup = read(ROOT / "docs" / "manual-setup.md", errors)
     license_docs = read(ROOT / "docs" / "license.md", errors)
     troubleshooting_docs = read(ROOT / "docs" / "troubleshooting.md", errors)
@@ -110,8 +111,10 @@ def check_public_site_references(product: dict, errors: list[str]) -> None:
     for label, text in (("README.md", readme), ("docs/index.md", index_docs)):
         if support_url:
             require_contains(text, support_url, label, errors)
-        if support_button_image_url:
-            require_contains(text, support_button_image_url, label, errors)
+    if support_button_image_url:
+        support_button_path = "docs/.vitepress/theme/components/SupportButton.vue"
+        require_contains(readme, support_button_image_url, "README.md", errors)
+        require_contains(read(ROOT / support_button_path, errors), support_button_image_url, support_button_path, errors)
     if social_image_alt:
         for label, text in (
             ("README.md", readme),
@@ -137,7 +140,6 @@ def check_public_site_references(product: dict, errors: list[str]) -> None:
             ("docs/install.md", install_docs),
             ("docs/usb-flashing.md", usb_flashing_docs),
             ("docs/troubleshooting.md", troubleshooting_docs),
-            ("docs/index.md", index_docs),
         ):
             for browser in web_installer_required_browsers:
                 if isinstance(browser, str) and browser.strip():
@@ -149,14 +151,12 @@ def check_public_site_references(product: dict, errors: list[str]) -> None:
             ("docs/install.md", install_docs),
             ("docs/usb-flashing.md", usb_flashing_docs),
             ("docs/troubleshooting.md", troubleshooting_docs),
-            ("docs/index.md", index_docs),
         ):
             require_contains(text, web_installer_computer_requirement, label, errors)
     if web_installer_required_api:
         for label, text in (
             ("docs/install.md", install_docs),
             ("docs/usb-flashing.md", usb_flashing_docs),
-            ("docs/index.md", index_docs),
         ):
             require_contains(text, web_installer_required_api, label, errors)
     if isinstance(web_installer_unsupported_browsers, list):
@@ -180,7 +180,6 @@ def check_public_site_references(product: dict, errors: list[str]) -> None:
             ("docs/install.md", install_docs),
             ("docs/usb-flashing.md", usb_flashing_docs),
             ("docs/troubleshooting.md", troubleshooting_docs),
-            ("docs/index.md", index_docs),
         ):
             require_contains(text, value, f"{label} {field_name}", errors)
 
@@ -205,8 +204,8 @@ def check_public_site_references(product: dict, errors: list[str]) -> None:
         device_yaml = check_relative_path(device.get("device_yaml"), f"Device {slug} device_yaml", errors)
         for label, text in (
             ("README.md", readme),
-            ("docs/index.md", index_docs),
             ("docs/install.md", install_docs),
+            ("docs/screens.md", screens_docs),
         ):
             if model_code:
                 require_contains(text, model_code, label, errors)

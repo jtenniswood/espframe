@@ -292,7 +292,7 @@ def check_screen_tone_metadata(product: dict, errors: list[str]) -> None:
     if base_purpose:
         require_contains(screen_tone_docs, base_purpose, "docs/screen-tone.md", errors)
         require_contains(warm_tones_yaml, base_purpose, "common/addon/warm_tones.yaml", errors)
-    for needle in ("blue cast", "Warmer", "less blue cast"):
+    for needle in ("Screen Tone Adjustment", "blue cast", "Warmer", "less blue cast"):
         require_contains(screen_tone_docs, needle, "docs/screen-tone.md", errors)
     if night_timing:
         require_contains(screen_tone_docs, night_timing, "docs/screen-tone.md", errors)
@@ -303,11 +303,7 @@ def check_screen_tone_metadata(product: dict, errors: list[str]) -> None:
     if override_duration:
         require_contains(screen_tone_docs, override_duration, "docs/screen-tone.md", errors)
         require_contains(warm_tones_yaml, override_duration, "common/addon/warm_tones.yaml", errors)
-    for needle in (
-        "Night Tone",
-        "sunset and sunrise",
-        "Display Tone Adjustment",
-    ):
+    for needle in ("Night Tone", "sunset and sunrise"):
         require_contains(index_docs, needle, "docs/index.md", errors)
     for needle in ("warm up a panel that looks too blue", "softer night tone after sunset"):
         require_contains(readme, needle, "README.md", errors)

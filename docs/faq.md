@@ -49,7 +49,7 @@ Yes. EspFrame supports photo sources and filters such as all photos, favorites, 
 
 ## Are my photos uploaded to a cloud service?
 
-No hosted photo service is required. The frame requests thumbnails and metadata from the Immich server URL that you configure; if that server is only available on your local network, the frame can stay local too. Read the [privacy details](/#privacy).
+No. EspFrame connects directly to your Immich server. It does not upload photos or require a cloud account, hosted service, or separate bridge service. When EspFrame connects to Immich over your own network, your photos and their details stay there. See the [homepage privacy question](/#privacy).
 
 ## Can EspFrame connect to Immich over HTTPS?
 
