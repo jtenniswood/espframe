@@ -73,7 +73,7 @@ import './.vitepress/theme/home.css'
         </details>
         <details>
           <summary>Do I need an Immich server?</summary>
-          <p>Yes. The frame needs to reach your self-hosted Immich server and use an <a :href="withBase('/api-key')">Immich API key with read-only permissions</a> to retrieve photos.</p>
+          <p>Yes. Immich is an open-source app for backing up and organizing photos and videos on your own server. Follow the <a href="https://docs.immich.app/overview/quick-start/">Immich quick start</a> to set up your server, then <a :href="withBase('/api-key')">create a read-only API key</a> so EspFrame can display your photos.</p>
         </details>
         <details>
           <summary>Do I need Home Assistant?</summary>
