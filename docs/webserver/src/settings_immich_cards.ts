@@ -214,19 +214,21 @@
     return value === true || value === "true" || value === "ON";
   }
 
+  function updateTunnelBadge(badge, enabled, connected) {
+    badge.style.display = enabled ? "" : "none";
+    badge.classList.toggle("disconnected", !connected);
+    var message = connected ? "Connected" : "Disconnected";
+    if (enabled && badge.textContent.trim() !== message)
+      setStatus(badge, message, connected ? "green" : "");
+  }
+
   function updateWireguardStatus(statusEl) {
     if (!statusEl) return;
-    if (S.wireguard_connected === undefined || S.wireguard_connected === "") {
-      statusEl.style.display = "none";
-      return;
-    }
-    statusEl.style.display = "";
     var running = wireguardSensorOn(S.wireguard_tunnel_enabled);
     var connected = running && wireguardSensorOn(S.wireguard_connected);
     var age = running ? formatWireguardHandshakeAge(S.wireguard_handshake_age) : "";
-    var message = !running ? "Tunnel is off" : (connected ? "Connected" : "Not connected");
     statusEl.title = age ? "Last handshake " + age : "";
-    setStatus(statusEl, message, connected ? "green" : (running ? "red" : "orange"));
+    updateTunnelBadge(statusEl, !!S.wireguard_enabled, connected);
   }
 
   function updateWireguardStatusFromPage() {
@@ -285,11 +287,12 @@
       setValue: function (value) { S.wireguard_enabled = value; },
       details: panel,
       onChange: function () {
+        updateWireguardStatus(tunnelStatus);
         saveSetting("wireguard_enabled", !!S.wireguard_enabled).then(function () {
           saved();
           nativeAdminOnly: if (refreshWireguardStatus) refreshWireguardStatus();
           nativeAdminOnly: if (tailscale) tailscale.refresh();
-        }, () => {});
+        }, () => updateWireguardStatus(tunnelStatus));
       }
     };
     var enabled = toggleSettingRow(wireguardToggle);
@@ -453,7 +456,7 @@
         lockHint.textContent = "Turn off Tailscale to use WireGuard.";
         enabled.field.appendChild(lockHint);
         tailscale = window["espframeTailscaleSettings"]({
-          el, makeInlineDisclosure, setStatus, toggleSettingRow,
+          el, makeInlineDisclosure, setStatus, toggleSettingRow, updateTunnelBadge,
           wireguardSelected: function () { return !!S.wireguard_enabled || wireguardSensorOn(S.wireguard_tunnel_enabled); },
           lockWireguard: function (locked, checking) {
             wireguardToggle.disabled = locked && !S.wireguard_enabled;

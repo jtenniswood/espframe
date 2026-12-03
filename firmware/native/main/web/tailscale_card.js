@@ -1,5 +1,5 @@
 window.espframeTailscaleSettings = function ({
-  el, makeInlineDisclosure, setStatus, toggleSettingRow, wireguardSelected, lockWireguard,
+  el, makeInlineDisclosure, setStatus, toggleSettingRow, updateTunnelBadge, wireguardSelected, lockWireguard,
 }) {
   const path = "/espframe/api/v1/tailscale";
   const sessionKey = "espframe-tailscale-enrollment";
@@ -67,12 +67,12 @@ window.espframeTailscaleSettings = function ({
   section.append(field, disclosure, feedback);
 
   const labels = {
-    waiting_wifi: ["Connecting…", "Waiting for Wi-Fi and the clock."],
-    connecting: ["Connecting…", "Connecting to Tailscale."],
-    needs_login: ["Sign-in required", "Sign in on Tailscale’s website, then return here."],
-    auth_failed: ["Not connected", "If your tailnet requires device approval, approve the frame in Machines."],
-    error: ["Not connected", "Could not connect to Tailscale."],
-    changing: ["Applying…", "Applying Tailscale settings."],
+    waiting_wifi: "Waiting for Wi-Fi and the clock.",
+    connecting: "Connecting to Tailscale.",
+    needs_login: "Sign in on Tailscale’s website, then return here.",
+    auth_failed: "If your tailnet requires device approval, approve the frame in Machines.",
+    error: "Could not connect to Tailscale.",
+    changing: "Applying Tailscale settings.",
   };
   const immichLabels = {
     needs_url: "Set the Immich URL above to the server’s tailnet address.",
@@ -94,6 +94,7 @@ window.espframeTailscaleSettings = function ({
     toggle.setAttribute("aria-disabled", String(options.disabled));
     hint.hidden = !blocked;
     disclosure.style.display = enabled || posting ? "" : "none";
+    updateTunnelBadge(badge, enabled, current?.state === "connected");
     lockWireguard(!current || enabled || posting || current.state === "changing", !current);
   }
 
@@ -101,12 +102,7 @@ window.espframeTailscaleSettings = function ({
     current = value;
     syncControls();
     const connected = current.state === "connected";
-    const [summary, detail] = labels[current.state] || ["Tunnel is off", ""];
-    const message = connected ? "Connected" : summary;
-    if (badge.textContent.trim() !== message)
-      setStatus(badge, message, connected ? "green" :
-        ["error", "auth_failed"].includes(current.state) ? "red" : "orange");
-    status.textContent = connected ? current.address || "Connected" : detail;
+    status.textContent = connected ? current.address || "Connected" : labels[current.state] || "";
     immich.textContent = connected ? immichLabels[current.immich] || "" : "";
     immich.hidden = !immich.textContent;
     let approvedLink;
@@ -141,7 +137,7 @@ window.espframeTailscaleSettings = function ({
       const state = await response.json();
       if (section.isConnected && start === revision) render(state);
     } catch (_) {
-      if (!current && start === revision) setStatus(badge, "Waiting for the frame", "orange");
+      // Retry when the frame is reachable.
     } finally {
       reading = false;
       if (start === revision) schedule(!current || current.state === "changing" ? 800 : 3000);
@@ -175,7 +171,6 @@ window.espframeTailscaleSettings = function ({
   retry.addEventListener("click", () => void send("connect"));
   disclosureButton.addEventListener("click", () => schedule());
   syncControls();
-  setStatus(badge, "Checking…", "orange");
   setTimeout(read, 0);
   return { element: section, refresh: schedule };
 };
