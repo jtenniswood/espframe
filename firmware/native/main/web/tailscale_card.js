@@ -16,22 +16,28 @@ window.espframeTailscaleSettings = function ({
   hint.textContent = "Turn off WireGuard to use Tailscale.";
   const feedback = el("div", "status mb-12");
   feedback.setAttribute("role", "status");
+  function externalAction(label, style) {
+    const link = el("a", "btn btn-sm " + style);
+    link.textContent = label;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.style.display = "inline-block";
+    link.style.textDecoration = "none";
+    return link;
+  }
+
   const details = el("div");
-  const status = el("p");
-  const immich = el("p");
+  const status = el("p", "field-hint");
+  const immich = el("p", "field-hint");
   const actions = el("div", "backup-row");
-  const login = el("a", "btn btn-primary btn-sm");
-  login.textContent = "Sign in with Tailscale";
-  login.target = "_blank";
-  login.rel = "noopener noreferrer";
+  const login = externalAction("Sign in with Tailscale", "btn-primary");
   const loginControl = el("span");
+  loginControl.hidden = true;
   loginControl.append(login);
-  const machines = el("a", "btn btn-secondary btn-sm");
-  machines.textContent = "Open Tailscale Machines";
+  const machines = externalAction("Open Tailscale Machines", "btn-secondary");
   machines.href = "https://login.tailscale.com/admin/machines";
-  machines.target = "_blank";
-  machines.rel = "noopener noreferrer";
   const machinesControl = el("span");
+  machinesControl.hidden = true;
   machinesControl.append(machines);
   const retry = el("button", "btn btn-secondary btn-sm");
   retry.type = "button";
@@ -103,6 +109,7 @@ window.espframeTailscaleSettings = function ({
     syncControls();
     const connected = current.state === "connected";
     status.textContent = connected ? current.address || "Connected" : labels[current.state] || "";
+    status.hidden = !status.textContent;
     immich.textContent = connected ? immichLabels[current.immich] || "" : "";
     immich.hidden = !immich.textContent;
     let approvedLink;

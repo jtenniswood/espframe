@@ -196,6 +196,14 @@ const browserTest = String.raw`
     tailscaleSwitch.click()
     await until(() => approval.href === 'https://login.tailscale.com/a/test-frame' && approval.getClientRects().length,
       'the Tailscale browser approval link')
+    const signInHint = tailscaleSettings.querySelector('p')
+    const wireguardHint = vpnSwitch.closest('.wireguard').querySelector('.inline-disclosure .field-hint')
+    const signInStyle = getComputedStyle(approval)
+    const usesHintStyle = element => getComputedStyle(element).fontSize === getComputedStyle(wireguardHint).fontSize &&
+      getComputedStyle(element).color === getComputedStyle(wireguardHint).color
+    if (!usesHintStyle(signInHint) || signInStyle.display !== 'inline-block' || signInStyle.textDecorationLine !== 'none' ||
+        approval.closest('.backup-row').getBoundingClientRect().height < approval.getBoundingClientRect().height)
+      throw new Error('Tailscale sign-in did not match the shared help text and button styles')
     checkBadge(tailscaleBadge, false)
     if (tailscaleSwitch.getAttribute('aria-checked') !== 'true' ||
         vpnSwitch.getAttribute('aria-disabled') !== 'true' || approval.target !== '_blank' ||
@@ -208,8 +216,10 @@ const browserTest = String.raw`
     await fetch('/test/approve-tailscale', { method: 'POST' })
     await until(() => tailscaleBadge.textContent.trim() === 'Connected', 'Tailscale approval')
     checkBadge(tailscaleBadge, true)
-    if (!tailscale.textContent.includes('Immich is reachable.') || approval.hasAttribute('href'))
-      throw new Error('Tailscale did not retire the sign-in link and show Immich reachability')
+    const [address, reachability] = tailscaleSettings.querySelectorAll('p')
+    if (address.textContent !== '100.64.0.5' || reachability.textContent !== 'Immich is reachable.' ||
+        !usesHintStyle(address) || !usesHintStyle(reachability) || approval.hasAttribute('href'))
+      throw new Error('Tailscale did not show the connected details in the shared help text style')
     const confirm = window.confirm
     window.confirm = () => false
     tailscaleSwitch.click()
