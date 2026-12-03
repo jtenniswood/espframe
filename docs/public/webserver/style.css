@@ -1064,8 +1064,19 @@ to {
 }
 
 .wireguard {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:12px;
   border-top:1px solid var(--border);
   padding-top:16px
+}
+
+.wireguard > :is(.field,.status,.reset-backup-notice) {
+  margin:0
+}
+
+.wireguard > .status:empty {
+  display:none
 }
 
 #wireguard-status {
