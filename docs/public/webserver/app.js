@@ -1821,6 +1821,7 @@
     showRestart(false);
     var restartRequired;
     var refreshWireguardStatus;
+    var tailscale;
     var restartText = el("span");
     restartText.textContent = "WireGuard changes apply after the frame restarts.";
     var restartButton = button("Restart now", "btn btn-primary btn-sm", function() {
@@ -1854,8 +1855,9 @@
     }
     var detailsBody = el("div");
     var panel = makeInlineDisclosure("Wireguard Vpn Settings", detailsBody, false);
-    var enabled = toggleSettingRow({
+    var wireguardToggle = {
       label: "Connect through WireGuard",
+      disabled: false,
       value: !!S2.wireguard_enabled,
       getValue: function() {
         return !!S2.wireguard_enabled;
@@ -1870,7 +1872,8 @@
         }, () => {
         });
       }
-    });
+    };
+    var enabled = toggleSettingRow(wireguardToggle);
     panel.style.display = S2.wireguard_enabled ? "" : "none";
     var controls = el("div", "inline-disclosure-right");
     enabled.toggle.replaceWith(controls);

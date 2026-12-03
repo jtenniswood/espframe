@@ -1,4 +1,5 @@
 #include "preview_prefetch.h"
+#include "slide_geometry.h"
 
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
@@ -41,7 +42,7 @@ bool PreviewPrefetch::start(const AssetId &id, uint32_t connection, const std::s
     // Leave room for decoding even with the first pane of a pair allocated.
     // After pressure, require an extra buffer's worth of free memory so
     // taking the staging slot back does not immediately recreate the shortage.
-    constexpr size_t decode_reserve = 6 * 1024 * 1024;
+    constexpr size_t decode_reserve = 6 * 1024 * 1024 + tunnel_reserve_bytes;
     const size_t free_needed = decode_reserve + capacity + (memory_retry_at_us_ ? capacity : 0);
     if (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < free_needed)
       return false;

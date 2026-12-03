@@ -243,6 +243,7 @@
     showRestart(false);
     var restartRequired;
     var refreshWireguardStatus;
+    var tailscale;
     var restartText = el("span");
     restartText.textContent = "WireGuard changes apply after the frame restarts.";
     var restartButton = button("Restart now", "btn btn-primary btn-sm", function () {
@@ -276,8 +277,9 @@
 
     var detailsBody = el("div");
     var panel = makeInlineDisclosure("Wireguard Vpn Settings", detailsBody, false);
-    var enabled = toggleSettingRow({
+    var wireguardToggle = {
       label: "Connect through WireGuard",
+      disabled: false,
       value: !!S.wireguard_enabled,
       getValue: function () { return !!S.wireguard_enabled; },
       setValue: function (value) { S.wireguard_enabled = value; },
@@ -286,9 +288,11 @@
         saveSetting("wireguard_enabled", !!S.wireguard_enabled).then(function () {
           saved();
           nativeAdminOnly: if (refreshWireguardStatus) refreshWireguardStatus();
+          nativeAdminOnly: if (tailscale) tailscale.refresh();
         }, () => {});
       }
-    });
+    };
+    var enabled = toggleSettingRow(wireguardToggle);
     panel.style.display = S.wireguard_enabled ? "" : "none";
     var controls = el("div", "inline-disclosure-right");
     enabled.toggle.replaceWith(controls);
@@ -436,11 +440,34 @@
       refreshWireguardStatus = window["espframeWatchWireguard"](body, function (state) {
         restartRequired = state.restart_required;
         if (restartRequired !== undefined) showRestart(restartRequired);
+        var runningChanged = S.wireguard_tunnel_enabled !== state.running;
         S.wireguard_connected = state.connected;
         S.wireguard_tunnel_enabled = state.running;
         S.wireguard_handshake_age = state.handshake_age;
         updateWireguardStatus(tunnelStatus);
+        if (runningChanged && tailscale) tailscale.refresh();
       });
+      if (window["espframeTailscaleSettings"]) {
+        var lockHint = el("div", "field-hint");
+        lockHint.hidden = true;
+        lockHint.textContent = "Turn off Tailscale to use WireGuard.";
+        enabled.field.appendChild(lockHint);
+        tailscale = window["espframeTailscaleSettings"]({
+          el, makeInlineDisclosure, setStatus, toggleSettingRow,
+          wireguardSelected: function () { return !!S.wireguard_enabled || wireguardSensorOn(S.wireguard_tunnel_enabled); },
+          lockWireguard: function (locked, checking) {
+            wireguardToggle.disabled = locked && !S.wireguard_enabled;
+            enabled.toggle.tabIndex = wireguardToggle.disabled ? -1 : 0;
+            enabled.toggle.style.opacity = wireguardToggle.disabled ? ".35" : "";
+            enabled.toggle.style.cursor = wireguardToggle.disabled ? "not-allowed" : "";
+            enabled.toggle.setAttribute("aria-disabled", String(wireguardToggle.disabled));
+            lockHint.hidden = checking || !wireguardToggle.disabled;
+          }
+        });
+        var settings = document.createDocumentFragment();
+        settings.append(body, tailscale.element);
+        return settings;
+      }
     }
     return body;
   }

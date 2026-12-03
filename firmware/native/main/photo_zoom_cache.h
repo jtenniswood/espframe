@@ -185,9 +185,9 @@ class PhotoZoomCache {
   static constexpr const char *tag = "swipe-probe";
   static constexpr UBaseType_t worker_priority = 2;
   static constexpr size_t panel_bytes = pixel_count * sizeof(uint16_t);
-  static constexpr size_t free_after_work = 5 * 1024 * 1024;
+  static constexpr size_t free_after_work = 5 * 1024 * 1024 + tunnel_reserve_bytes;
   // The adjacent clip can borrow more memory only while photo loading is idle.
-  static constexpr size_t idle_memory_floor = 4 * 1024 * 1024;
+  static constexpr size_t idle_memory_floor = 4 * 1024 * 1024 + tunnel_reserve_bytes;
   static constexpr size_t minimum_packet_space = 64 * 1024;
   static constexpr int rows_per_chunk = 64;
   static constexpr int chunk_count = (panel_height + rows_per_chunk - 1) / rows_per_chunk;
