@@ -1,24 +1,21 @@
 ---
 title: EspFrame Home Assistant Integration
-description: Add EspFrame to Home Assistant as an ESPHome device for optional OTA updates, controls, and dashboard visibility.
+description: Add EspFrame to Home Assistant for optional OTA updates, controls, and dashboard visibility.
 ---
 
 # EspFrame Home Assistant Integration
 
-Home Assistant is **not required** — the frame works standalone. If you run [Home Assistant](https://www.home-assistant.io/), you can add it as an ESPHome device for updates and dashboard control.
+Home Assistant is optional. Add EspFrame to [Home Assistant](https://www.home-assistant.io/) for updates and dashboard control.
 
 ## Adding the Device
 
-EspFrame runs on [ESPHome](https://esphome.io/), so Home Assistant often discovers it automatically.
-
-- **If discovered:** **Settings → Devices & Services** → **ESPHome: 1 device discovered** → **Configure** → **Submit**
-- **If not:** **Add Integration** → **ESPHome** → enter the device IP (on screen or web UI) → **Submit**
+Open **Settings → Devices & Services** and select **Configure** on the discovery card for your frame. If the frame is missing from **Discovered**, use [Add the frame in Home Assistant](https://my.home-assistant.io/redirect/config_flow_start/?domain=esphome) and enter the IP address shown on the frame. Use port **6053**.
 
 ## API Encryption
 
-EspFrame uses **runtime-provisioned per-device Noise** encryption for its ESPHome connection. Home Assistant generates a unique encryption key when it first connects, sends it to the frame, and then reconnects over the encrypted API. Existing plaintext integrations migrate on their first connection without changing the device or its entities.
+EspFrame uses **runtime-provisioned per-device Noise** encryption for its Home Assistant connection. Home Assistant generates a unique encryption key when it first connects, sends it to the frame, and then reconnects over the encrypted API. Existing plaintext integrations migrate on their first connection without changing the device or its entities.
 
-Automatic key provisioning requires Home Assistant **2026.8.0** or newer. Home Assistant **2026.8.1** or newer is recommended because it also synchronizes the provisioned key with ESPHome Device Builder, preventing Device Builder from creating a competing key during adoption. Older Home Assistant versions can continue using ESPHome's temporary plaintext fallback until a key is provisioned.
+Automatic key provisioning requires Home Assistant **2026.8.0** or newer. Home Assistant **2026.8.1** or newer is recommended because it also synchronizes the provisioned key with Device Builder, preventing Device Builder from creating a competing key during adoption. Older Home Assistant versions can continue using a temporary unencrypted connection on legacy firmware until a key is provisioned.
 
 **No shared or build-generated encryption key** is included in EspFrame firmware. No key is embedded in **public YAML**, **factory firmware**, or **release workflows**, and it is never exposed through the **device web UI** or **EspFrame backups**. The generated key is **Stored in device preferences and preserved across normal OTA updates**. It is separate from the Immich API key entered in the EspFrame web UI.
 
@@ -26,7 +23,7 @@ Automatic key provisioning requires Home Assistant **2026.8.0** or newer. Home A
 
 ## Exposed Entities
 
-Under **Settings → Devices & Services → ESPHome** (device page):
+Open your frame’s device page under **Settings → Devices & Services** to find its entities.
 
 | Entity | Type | Description |
 |--------|------|-------------|

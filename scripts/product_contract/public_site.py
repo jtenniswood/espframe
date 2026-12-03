@@ -86,6 +86,7 @@ def check_public_site_references(product: dict, errors: list[str]) -> None:
     install_docs = read(ROOT / "docs" / "install.md", errors)
     screens_docs = read(ROOT / "docs" / "screens.md", errors)
     manual_setup = read(ROOT / "docs" / "manual-setup.md", errors)
+    build_guide = read(ROOT / "builds" / "README.md", errors)
     license_docs = read(ROOT / "docs" / "license.md", errors)
     troubleshooting_docs = read(ROOT / "docs" / "troubleshooting.md", errors)
     usb_flashing_docs = read(ROOT / "docs" / "usb-flashing.md", errors)
@@ -217,7 +218,7 @@ def check_public_site_references(product: dict, errors: list[str]) -> None:
             require_contains(manual_setup, f"files: [{package_yaml}]", "docs/manual-setup.md", errors)
         if build_yaml:
             if esphome_config_mount:
-                require_contains(readme, f"compile {esphome_config_mount}/{build_yaml}", "README.md compile example", errors)
+                require_contains(build_guide, f"compile {esphome_config_mount}/{build_yaml}", "builds/README.md compile example", errors)
             build_text = read(ROOT / build_yaml, errors)
             if esphome_name:
                 require_contains(build_text, f'name: "{esphome_name}"', build_yaml, errors)

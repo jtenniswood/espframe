@@ -14,7 +14,7 @@ If the browser installer cannot find the display, first check the basics:
 - Use Chrome or Edge on a desktop computer.
 - Use the bottom USB-C port on the Guition ESP32-P4 display.
 - Use a USB-C data cable, not a charge-only cable.
-- Close any other serial monitor, ESPHome dashboard, or flashing tool.
+- Close any other serial monitor or flashing tool.
 
 See [USB Flashing Help for Guition ESP32-P4](/usb-flashing) for more detail.
 
@@ -57,12 +57,12 @@ Create a fresh key using the recommended [Immich API key permissions for EspFram
 
 ## Home Assistant Reports “Connection Requires Encryption”
 
-This message concerns the ESPHome API encryption key shared by Home Assistant and the frame, not the Immich API key used to load photos.
+This message concerns the encryption key shared by Home Assistant and the frame.
 
-1. Update Home Assistant to **2026.8.1** or newer so dynamically provisioned keys are synchronized with ESPHome Device Builder.
-2. In **Settings → Devices & Services → ESPHome**, open the EspFrame integration and choose **Reconfigure**. Enter the ESPHome encryption key if Home Assistant requests it.
-3. If the frame was adopted in ESPHome Device Builder, confirm its `api → encryption → key` matches the key Home Assistant is using before installing another Device Builder build.
-4. If the key was lost during a full erase or factory reinstall, remove and add the ESPHome integration again so Home Assistant can provision a new per-device key.
+1. Update Home Assistant to **2026.8.1** or newer so dynamically provisioned keys are synchronized with Device Builder.
+2. Find your frame in **Settings → Devices & Services** and choose **Reconfigure**. Enter the frame’s encryption key if Home Assistant requests it.
+3. If the frame was adopted in Device Builder, confirm its `api → encryption → key` matches the key Home Assistant is using before installing another Device Builder build.
+4. If the key was lost during a full erase or factory reinstall, remove the frame’s integration entry and [add the frame again](/home-assistant#adding-the-device) so Home Assistant can provision a new per-device key.
 
 Normal EspFrame OTA updates preserve the stored key. Do not paste the Immich API key into Home Assistant's encryption-key prompt.
 
@@ -86,6 +86,6 @@ Display behavior is configured from the frame web UI:
 - Use [screen tone and night warmth](/screen-tone) if the panel looks too blue or too warm.
 - Use [touch controls](/touch-controls) if you need wake, sleep, or next-photo gestures, including left/right image-set navigation.
 
-## Manual ESPHome Builds
+## Manual Firmware Builds {#manual-esphome-builds}
 
-If you are building locally instead of using the web installer, start with [ESPHome Manual Setup for EspFrame](/manual-setup). Manual setup is useful when you want direct control over YAML substitutions, secrets, and local build behavior.
+If you are building locally instead of using the web installer, start with [Manual Setup for EspFrame](/manual-setup). Manual setup is useful when you want direct control over YAML substitutions, secrets, and local build behavior.

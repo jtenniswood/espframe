@@ -37,7 +37,7 @@ In Home Assistant, **Screen: Sleep** and **Screen: Wake** expose the same sleep/
 
 ## Rotation
 
-**Rotation** rotates the LVGL display layer, so the picture and touch input turn together. This uses ESPHome 2026.4's LVGL rotation support.
+**Rotation** rotates the LVGL display layer, so the picture and touch input turn together.
 
 The setting only exposes normal and upside-down orientations. On the 10" model, the firmware keeps its internal 90-degree panel offset and maps these two choices onto the correct LVGL values.
 

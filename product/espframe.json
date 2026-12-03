@@ -2,7 +2,7 @@
   "project": {
     "name": "EspFrame for Immich",
     "site_description": "Standalone Immich-powered digital photo frame on ESP32-P4",
-    "ai_description": "Standalone digital photo frame firmware that displays a self-hosted Immich photo library on an ESP32-P4 10\" touchscreen. No hub, cloud, or extra software required. Built with ESPHome.",
+    "ai_description": "Standalone digital photo frame firmware that displays a self-hosted Immich photo library on an ESP32-P4 10\" touchscreen. No hub, cloud, or extra software required.",
     "social_image": "espframe.png",
     "social_image_alt": "EspFrame displaying Immich photos on a Guition ESP32-P4 touchscreen",
     "usb_flashing_image": "usb-plug.png",
@@ -69,7 +69,7 @@
     ],
     "home_assistant_name": "Home Assistant",
     "home_assistant_url": "https://www.home-assistant.io/",
-    "home_assistant_requirement": "not required",
+    "home_assistant_requirement": "optional",
     "home_assistant_integration_platform": "ESPHome",
     "home_assistant_api_encryption_mode": "runtime-provisioned per-device Noise",
     "home_assistant_api_encryption_minimum_version": "2026.8.0",

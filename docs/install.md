@@ -43,7 +43,7 @@ Choose the option that matches your display. [Identify your hardware revision](/
 
 <EspInstallButton />
 
-Select **Install**, choose the display’s USB port when prompted, and leave the cable connected until the frame restarts. If you’re reinstalling EspFrame, leave **Erase device** unchecked to keep your saved ESPHome settings.
+Select **Install**, choose the display’s USB port when prompted, and leave the cable connected until the frame restarts. If you’re reinstalling EspFrame, leave **Erase device** unchecked to keep your saved settings.
 
 ::: info Browser and USB help
 The installer uses Web Serial, which Safari and Firefox lack. If the port does not appear, see [USB flashing help](/usb-flashing).
@@ -78,7 +78,7 @@ Choose your timezone and clock format to finish setup. Once photos start appeari
 ::: details Updating an existing EspFrame
 If you’re returning from the native prototype, choose the same hardware revision and leave **Erase device** unchecked to recover your previous settings.
 
-An existing ESPHome frame with **Auto Update** enabled can install an ESPHome bridge and then switch to native firmware. Open **Firmware** in the frame’s web settings to see the target version and any condition the bridge is waiting for. Keep the frame powered on and let it display an Immich photo so it can finish the update and restart.
+A frame running legacy firmware with **Auto Update** enabled can install an intermediate update and then switch to native firmware. Open **Firmware** in the frame’s web settings to see the target version and any condition the bridge is waiting for. Keep the frame powered on and let it display an Immich photo so it can finish the update and restart.
 :::
 
 <style scoped>
