@@ -1,16 +1,17 @@
 --- a/ml_coord.c
 +++ b/ml_coord.c
-@@ -22,6 +22,9 @@
+@@ -22,6 +22,10 @@
   */
 
  #include "microlink_internal.h"
 +
 +extern uint16_t espframe_tailscale_advertised_region(void);
++extern void espframe_tailscale_set_admin_name(const char *);
 +extern void espframe_tailscale_map_peer(microlink_t *, const char *, uint32_t, uint16_t);
  #include "ml_filter.h"
  #include "x25519.h"
  #include "esp_log.h"
-@@ -1055,7 +1058,8 @@
+@@ -1055,7 +1059,8 @@
 
      cJSON *netinfo = cJSON_CreateObject();
      if (netinfo) {
@@ -20,7 +21,7 @@
          if (ml->stun_nat_checked) {
              cJSON_AddBoolToObject(netinfo, "MappingVariesByDestIP", ml->nat_mapping_varies);
          }
-@@ -1609,6 +1613,7 @@
+@@ -1609,6 +1614,7 @@
          ESP_LOGI(TAG, "  Peer: %s (%s) derp=%d eps=%d",
                   update->hostname, ip_str, update->derp_region, update->endpoint_count);
 
@@ -28,7 +29,23 @@
          /* Send to wg_mgr task via queue */
          ml_wg_mgr_wake(ml);   /* drain while we parse: the queue can fill on big maps */
          if (xQueueSend(ml->peer_update_queue, &update, pdMS_TO_TICKS(100)) != pdTRUE) {
-@@ -2869,7 +2874,7 @@
+@@ -1856,6 +1862,7 @@
+ static void parse_self_node_from_map(microlink_t *ml, cJSON *map_json) {
+     cJSON *node = cJSON_GetObjectItem(map_json, "Node");
+     if (!node) return;
++    espframe_tailscale_set_admin_name(cJSON_GetStringValue(cJSON_GetObjectItem(node, "Name")));
+
+     /* Extract VPN IP if not already set */
+     if (ml->vpn_ip == 0) {
+@@ -2506,6 +2513,7 @@
+     /* Update VPN IP if present */
+     cJSON *node = cJSON_GetObjectItem(update_json, "Node");
+     if (node) {
++        espframe_tailscale_set_admin_name(cJSON_GetStringValue(cJSON_GetObjectItem(node, "Name")));
+         cJSON *addresses = cJSON_GetObjectItem(node, "Addresses");
+         if (addresses && addresses_ip6(addresses, ml->vpn_ip6)) ml->has_vpn_ip6 = true;
+         if (addresses && cJSON_GetArraySize(addresses) > 0) {
+@@ -2869,7 +2877,7 @@
   * Uses H2 stream 7. Response body is discarded (only HTTP status matters).
   * Returns 0 on success, -1 on send failure. */
  static int do_send_endpoint_update(microlink_t *ml, ml_noise_state_t *noise) {
@@ -37,7 +54,7 @@
          ESP_LOGD(TAG, "No STUN endpoints yet, skipping endpoint update");
          return 0;  /* Nothing to send */
      }
-@@ -3040,7 +3045,7 @@
+@@ -3040,7 +3048,7 @@
                  state = COORD_RECONNECTING;
                  break;
              case ML_CMD_UPDATE_ENDPOINTS:

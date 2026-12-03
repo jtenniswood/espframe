@@ -46,6 +46,8 @@ std::mutex photo_host_mutex;
 uint32_t next_generation{};
 std::mutex status_mutex;
 TailscaleStatus status;
+uint32_t admin_ipv4{};
+std::string admin_name;
 microlink_t *client{};
 Enrollment enrollment{};
 bool reconnect_after_forget{};
@@ -99,7 +101,7 @@ bool stop_client() {
   return true;
 }
 
-TailscaleStatus read_status() {
+TailscaleStatus read_status(uint32_t &ipv4) {
   switch (microlink_get_state(client)) {
     case ML_STATE_NEEDS_LOGIN: {
       std::array<char, MICROLINK_AUTH_URL_MAX> url{};
@@ -110,7 +112,8 @@ TailscaleStatus read_status() {
     }
     case ML_STATE_CONNECTED: {
       std::array<char, 16> address{};
-      microlink_ip_to_str(microlink_get_vpn_ip(client), address.data());
+      ipv4 = microlink_get_vpn_ip(client);
+      microlink_ip_to_str(ipv4, address.data());
       return {.state = "connected", .address = address.data(), .login_url = {}};
     }
     case ML_STATE_AUTH_FAILED:
@@ -172,6 +175,10 @@ void service_tailscale(uint32_t station_lease, unsigned action) {
     priority_peer.store(active_photo_ip);
     relay_region.store(0);
     connected_region.store(0);
+    {
+      const std::lock_guard lock(status_mutex);
+      admin_name.clear();
+    }
     trace_memory("tailscale-before-start");
     microlink_config_t config{};
     config.device_name = device_name.empty() ? nullptr : device_name.c_str();
@@ -192,7 +199,8 @@ void service_tailscale(uint32_t station_lease, unsigned action) {
     active_lease = station_lease;
   }
 
-  auto next = read_status();
+  uint32_t next_ipv4{};
+  auto next = read_status(next_ipv4);
   const std::lock_guard lock(status_mutex);
   const auto &previous = status;
   if (std::string_view(next.state) != previous.state) {
@@ -205,6 +213,7 @@ void service_tailscale(uint32_t station_lease, unsigned action) {
         ++next_generation;
       previous_generation = next_generation;
     }
+    admin_ipv4 = next_ipv4;
     published_lease.store(station_lease, std::memory_order_release);
     generation.store(previous_generation, std::memory_order_release);
   } else {
@@ -262,7 +271,7 @@ extern "C" void espframe_tailscale_peer_region(microlink_t *instance, uint32_t i
 // This hook runs on MicroLink's coordination task before the peer reaches the
 // bounded WireGuard table. Inspect the full name before MicroLink truncates it.
 extern "C" void espframe_tailscale_map_peer(microlink_t *instance, const char *hostname, uint32_t ip, uint16_t region) {
-  if ((ip & 0xffc00000U) != 0x64400000U || active_photo_host.empty())
+  if (!is_tailnet_ipv4(ip) || active_photo_host.empty())
     return;
   const bool match = active_photo_ip ? active_photo_ip == ip : hostname && same_dns_name(hostname, active_photo_host);
   if (!match) {
@@ -273,6 +282,19 @@ extern "C" void espframe_tailscale_map_peer(microlink_t *instance, const char *h
   }
   priority_peer.store(ip);
   espframe_tailscale_peer_region(instance, ip, region);
+}
+
+// Node.Name comes from the authenticated control-plane netmap.
+extern "C" void espframe_tailscale_set_admin_name(const char *name) {
+  if (!name)
+    return;
+  auto hostname = without_dns_root(name);
+  const std::lock_guard lock(status_mutex);
+  if (hostname.size() <= 253 && hostname.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-") ==
+                                   std::string_view::npos)
+    admin_name = hostname;
+  else
+    admin_name.clear();
 }
 
 extern "C" uint32_t espframe_tailscale_priority_peer() { return priority_peer.load(); }
@@ -348,6 +370,14 @@ uint32_t tailscale_generation() {
   return published_lease.load(std::memory_order_acquire) == station.load(std::memory_order_acquire) ? current : 0;
 }
 
+bool tailscale_allows_admin(uint32_t local, uint32_t peer, std::string_view host) {
+  if (!is_tailnet_ipv4(local) || !is_tailnet_ipv4(peer) || !tailscale_generation())
+    return false;
+  const std::lock_guard lock(status_mutex);
+  return tailscale_generation() && !pending.load(std::memory_order_acquire) &&
+         matches_tailnet_admin(local, peer, admin_ipv4, host, status.address, admin_name);
+}
+
 bool use_tailscale_for(std::string_view url) {
   return !wireguard.load(std::memory_order_acquire) && !tailnet_host(url).hostname.empty();
 }
@@ -369,7 +399,7 @@ TailscaleRoute tailscale_route_for(std::string_view url) {
                ? priority_peer.load()
                : microlink_resolve(client, std::string(without_dns_root(host.hostname)).c_str());
   }
-  if ((peer & 0xffc00000U) != 0x64400000U)
+  if (!is_tailnet_ipv4(peer))
     return route;
   if (!espframe_tailscale_prepare_peer(client, peer)) {
     trace_memory("tailscale-peer-wait");

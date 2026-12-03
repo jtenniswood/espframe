@@ -116,6 +116,9 @@ installer over HTTPS or localhost.
 The experimental Tailscale build lets the frame reach an Immich server or
 reverse proxy with its own Tailscale IPv4 address or full `.ts.net` name.
 It uses the hosted Tailscale sign-in flow and joins as an individual device.
+After enrollment, open the frame’s Settings at its Tailscale IPv4 address
+or full MagicDNS name over HTTP. Your tailnet policy must allow access to
+TCP port 80 on the frame. The existing Settings password applies when set.
 Tailscale is opt-in at build time. The enrollment worker starts when a user
 connects or the frame restores an enrollment, and exits after disconnect.
 The build prioritizes the Immich peer within four active peer slots and

@@ -145,12 +145,16 @@ bool matches_station_host(httpd_req_t *request, uint32_t station) {
          (!hostname.empty() && host == hostname + ".local");
 }
 
-bool from_hotspot_client(httpd_req_t *request) {
+uint32_t peer_address(httpd_req_t *request) {
   sockaddr_storage peer{};
   socklen_t length = sizeof(peer);
   if (getpeername(httpd_req_to_sockfd(request), reinterpret_cast<sockaddr *>(&peer), &length) != 0)
-    return false;
-  const auto ipv4 = socket_ipv4(peer, length);
+    return 0;
+  return socket_ipv4(peer, length);
+}
+
+bool from_hotspot_client(httpd_req_t *request) {
+  const auto ipv4 = peer_address(request);
   if (!ipv4)
     return false;
 
@@ -168,17 +172,27 @@ bool from_hotspot_client(httpd_req_t *request) {
 bool authorize(httpd_req_t *request, const char *content_policy = default_content_policy) {
   set_response_headers(request, content_policy);
   const auto station = network(request).address().ipv4;
-  if (!station || local_address(request) != station || hotspot_socket(request) ||
-      (authorization.empty() && !matches_station_host(request, station))) {
+  const auto local = local_address(request);
+  const bool lan = station && local == station && !hotspot_socket(request) &&
+                   (!authorization.empty() || matches_station_host(request, station));
+  bool tailnet = false;
+#if NATIVE_TAILSCALE
+  if (!lan && station && local != station && !hotspot_socket(request)) {
+    char host[258]{};
+    tailnet = httpd_req_get_hdr_value_str(request, "Host", host, sizeof(host)) == ESP_OK &&
+              tailscale_allows_admin(ntohl(local), ntohl(peer_address(request)), host);
+  }
+#endif
+  if (!lan && !tailnet) {
     httpd_resp_send_err(request, HTTPD_404_NOT_FOUND, "Settings are unavailable on this connection.");
     return false;
   }
-  if (authorization.empty()) {
-    if (request->method != HTTP_POST || same_origin(request))
-      return true;
+  if ((tailnet || authorization.empty()) && request->method == HTTP_POST && !same_origin(request)) {
     httpd_resp_send_err(request, HTTPD_403_FORBIDDEN, "Open settings on the frame to make changes.");
     return false;
   }
+  if (authorization.empty())
+    return true;
   std::array<char, auth_capacity> header{};
   if (httpd_req_get_hdr_value_str(request, "Authorization", header.data(), header.size()) == ESP_OK &&
       std::strlen(header.data()) == authorization.size()) {

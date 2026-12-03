@@ -30,6 +30,7 @@ void resume_tailscale_after_wireguard();
 void update_tailscale_network(uint32_t station_lease);
 void set_tailscale_photo_url(std::string_view url);
 uint32_t tailscale_generation();
+bool tailscale_allows_admin(uint32_t local, uint32_t peer, std::string_view host);
 bool use_tailscale_for(std::string_view url);
 TailscaleRoute tailscale_route_for(std::string_view url);
 TailscaleStatus tailscale_status();

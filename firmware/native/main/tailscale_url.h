@@ -33,6 +33,20 @@ constexpr bool same_dns_name(std::string_view first, std::string_view second) {
   return true;
 }
 
+constexpr bool is_tailnet_ipv4(uint32_t address) {
+  return (address & 0xffc00000U) == 0x64400000U;
+}
+
+constexpr bool matches_tailnet_admin(uint32_t local, uint32_t peer, uint32_t frame, std::string_view host,
+                                     std::string_view frame_address, std::string_view frame_name) {
+  if (!is_tailnet_ipv4(frame) || local != frame || !is_tailnet_ipv4(peer))
+    return false;
+  if (host.ends_with(":80"))
+    host.remove_suffix(3);
+  return (!frame_address.empty() && host == frame_address) ||
+         (!frame_name.empty() && same_dns_name(host, frame_name));
+}
+
 // The experimental photo transport accepts one Tailscale peer, addressed by
 // its IPv4 address or full MagicDNS name. Ports and paths remain part of the URL.
 inline TailnetHost tailnet_host(std::string_view url) {
@@ -68,7 +82,7 @@ inline TailnetHost tailnet_host(std::string_view url) {
     if (octet != 3)
       rest.remove_prefix(dot + 1);
   }
-  return (address & 0xffc00000U) == 0x64400000U ? TailnetHost{hostname, address} : TailnetHost{};
+  return is_tailnet_ipv4(address) ? TailnetHost{hostname, address} : TailnetHost{};
 }
 
 }  // namespace espframe::native
