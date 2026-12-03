@@ -1082,12 +1082,12 @@ to {
   margin-top:16px
 }
 
-.wireguard .disconnected {
+.disconnected {
   background:var(--surface2);
   color:var(--text2)
 }
 
-.wireguard .disconnected .dot {
+.disconnected .dot {
   background:currentColor
 }
 

@@ -38,6 +38,7 @@ let wifi = { current: '2.12.8', latest: '', status: 'idle' }
 let wireguard = { running: false, connected: false, restart_required: false }
 const uploadedTarget = { offset: 0x410000, elf_sha256: 'a'.repeat(64) }
 let uploadedBootChecks = 0
+let immichStatus = 'responding'
 let tailscale = { state: 'off', enabled: false, immich: 'needs_url' }
 let failFirstTailscaleRead = true
 let tailscaleSession
@@ -164,6 +165,16 @@ const browserTest = String.raw`
     const rating = () => setting(card('Filters').closest('.card'), 'Filter by Rating')
     if (rating().tabIndex !== -1) throw new Error('Rating became available before discovery')
     await until(() => rating().tabIndex === 0, 'Immich to report support for structured filters')
+    const immichBadge = () => card('Connection').closest('.card-header').querySelector('.disclosure-badge')
+    await until(() => immichBadge().textContent.trim() === 'Connected to Immich', 'the connected Immich badge')
+    if (immichBadge().classList.contains('disconnected') || !immichBadge().getClientRects().length)
+      throw new Error('The connected Immich badge is not visible in green')
+    await fetch('/test/immich-unreachable', { method: 'POST' })
+    await until(() => immichBadge().textContent.trim() === 'Unable to connect', 'the unreachable Immich badge')
+    if (!immichBadge().classList.contains('disconnected') ||
+        getComputedStyle(immichBadge()).color !== getComputedStyle(immichBadge().querySelector('.dot')).backgroundColor)
+      throw new Error('The unreachable Immich badge is not grey')
+
     if (card('Tailscale')) throw new Error('Tailscale appeared outside Connection')
     if (performance.getEntriesByType('resource').some(entry => entry.name.endsWith('/espframe/api/v1/tailscale')))
       throw new Error('The collapsed Connection card polled Tailscale')
@@ -651,6 +662,11 @@ const server = createServer(async (req, res) => {
         wireguard = { running: true, connected: true, handshake_age: 5, restart_required: false }
       }
       return json({ status: 'accepted', restart_required: true })
+    case '/espframe/api/v1/status':
+      return json({ api_version: 1, immich: immichStatus })
+    case '/test/immich-unreachable':
+      immichStatus = 'unreachable'
+      return res.writeHead(204).end()
     case '/espframe/api/v1/wireguard':
       return json(wireguard)
     case '/espframe/api/v1/tailscale':

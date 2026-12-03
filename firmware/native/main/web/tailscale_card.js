@@ -1,5 +1,5 @@
 window.espframeTailscaleSettings = function ({
-  el, makeInlineDisclosure, setStatus, toggleSettingRow, updateTunnelBadge, wireguardSelected, lockWireguard,
+  el, makeInlineDisclosure, setStatus, toggleSettingRow, updateConnectionBadge, wireguardSelected, lockWireguard,
 }) {
   const path = "/espframe/api/v1/tailscale";
   const sessionKey = "espframe-tailscale-enrollment";
@@ -100,7 +100,7 @@ window.espframeTailscaleSettings = function ({
     toggle.setAttribute("aria-disabled", String(options.disabled));
     hint.hidden = !blocked;
     disclosure.style.display = enabled || posting ? "" : "none";
-    updateTunnelBadge(badge, enabled, current?.state === "connected");
+    updateConnectionBadge(badge, enabled, current?.state === "connected");
     lockWireguard(!current || enabled || posting || current.state === "changing", !current);
   }
 

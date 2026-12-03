@@ -1794,6 +1794,17 @@
     connBody.appendChild(productSelectSettingField("Connection Timeout", "conn_timeout"));
     connBody.appendChild(connStatus);
     if (S2.wireguard_available) connBody.appendChild(makeWireguardSettings());
+    nativeAdminOnly: if (nativeAdmin && window["espframeWatchImmich"]) {
+      var immichBadge = el("span", "disclosure-badge");
+      immichBadge.style.display = "none";
+      var connectionCard = makeCollapsibleCard("Connection", connBody, true, immichBadge);
+      window["espframeWatchImmich"](connectionCard, function(state) {
+        var result = state && !state.restarting ? state.immich : "";
+        var known = ["responding", "waiting_for_network", "rejected", "unreachable", "request_failed"].includes(result);
+        updateConnectionBadge(immichBadge, known, result === "responding", "Connected to Immich", "Unable to connect");
+      });
+      return connectionCard;
+    }
     return makeCollapsibleCard("Connection", connBody, true);
   }
   function saveAndVerifyWireguardPrivateKey(value) {
@@ -1817,10 +1828,10 @@
   function wireguardSensorOn(value) {
     return value === true || value === "true" || value === "ON";
   }
-  function updateTunnelBadge(badge, enabled, connected) {
+  function updateConnectionBadge(badge, enabled, connected, connectedText = "Connected", disconnectedText = "Disconnected") {
     badge.style.display = enabled ? "" : "none";
     badge.classList.toggle("disconnected", !connected);
-    var message = connected ? "Connected" : "Disconnected";
+    var message = connected ? connectedText : disconnectedText;
     if (enabled && badge.textContent.trim() !== message)
       setStatus(badge, message, connected ? "green" : "");
   }
@@ -1830,7 +1841,7 @@
     var connected = running && wireguardSensorOn(S2.wireguard_connected);
     var age = running ? I(S2.wireguard_handshake_age) : "";
     statusEl.title = age ? "Last handshake " + age : "";
-    updateTunnelBadge(statusEl, !!S2.wireguard_enabled, connected);
+    updateConnectionBadge(statusEl, !!S2.wireguard_enabled, connected);
   }
   function updateWireguardStatusFromPage() {
     updateWireguardStatus(document.getElementById("wireguard-status"));
@@ -2075,7 +2086,7 @@
           makeInlineDisclosure,
           setStatus,
           toggleSettingRow,
-          updateTunnelBadge,
+          updateConnectionBadge,
           wireguardSelected: function() {
             return !!S2.wireguard_enabled || wireguardSensorOn(S2.wireguard_tunnel_enabled);
           },

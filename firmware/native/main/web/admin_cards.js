@@ -27,10 +27,11 @@ window.espframeNativeUrl = function (url) {
   return hasPath && url.endsWith("/api") ? url : url + "/api";
 };
 
-window.espframeWatchWireguard = function (card, receive) {
+function watchAdminStatus(card, path, receive, interval, unavailable) {
   let timer;
   let reading = false;
   let refreshRequested = false;
+  let supported = true;
 
   async function read() {
     clearTimeout(timer);
@@ -42,24 +43,34 @@ window.espframeWatchWireguard = function (card, receive) {
     reading = true;
     try {
       if (document.hidden || !card.offsetWidth) return;
-      const response = await fetch("/espframe/api/v1/wireguard", {
+      const response = await fetch(path, {
         cache: "no-store", signal: AbortSignal.timeout(2500),
       });
       if (response.ok) {
         const values = await response.json();
         if (card.isConnected) receive(values);
+      } else if (unavailable && card.isConnected) {
+        supported = response.status !== 404;
+        unavailable();
       }
     } catch (_) {
+      if (card.isConnected) unavailable?.();
       // The frame can be restarting to apply the saved tunnel settings.
     } finally {
       reading = false;
-      if (card.isConnected) timer = setTimeout(read, refreshRequested ? 0 : 3000);
+      if (supported && card.isConnected) timer = setTimeout(read, refreshRequested ? 0 : interval);
       refreshRequested = false;
     }
   }
   timer = setTimeout(read, 0);
   return read;
-};
+}
+
+window.espframeWatchWireguard = (card, receive) =>
+  watchAdminStatus(card, "/espframe/api/v1/wireguard", receive, 3000);
+
+window.espframeWatchImmich = (card, receive) =>
+  watchAdminStatus(card, "/espframe/api/v1/status", receive, 5000, () => receive(null));
 
 window.espframeShowLogs = (() => {
   let active = false;
