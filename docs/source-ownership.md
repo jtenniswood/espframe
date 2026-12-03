@@ -17,7 +17,7 @@ files and makes bundled third-party code explicit.
 - **Vendored** components are local copies of upstream projects needed by the
   firmware. Each entry records its upstream revision, license, and the reason
   the local copy differs.
-- **External build assets** are downloaded by ESPHome while compiling. They
+- **External build assets** are downloaded during compilation. They
   are not runtime dependencies of the finished device.
 
 Authored roots can contain a more specific generated or vendored path. The

@@ -1,15 +1,15 @@
 ---
-title: ESPHome Manual Setup for EspFrame
-description: Install EspFrame firmware from the ESPHome dashboard when you want full control over YAML substitutions and local builds.
+title: Manual Setup for EspFrame
+description: Install EspFrame firmware from the Device Builder dashboard when you want full control over YAML substitutions and local builds.
 ---
 
-# ESPHome Manual Setup for EspFrame
+# Manual Setup for EspFrame
 
-For advanced users: install via the ESPHome dashboard instead of the web installer to control substitutions and YAML.
+Build the legacy firmware locally to customize YAML substitutions. See the [legacy firmware build instructions](https://github.com/jtenniswood/espframe/tree/main/builds#build-the-legacy-firmware-locally) for toolchain details.
 
 ## Create a configuration
 
-[Identify your display](/install#choose-the-correct-panel-firmware), then create `esphome.yaml` in the ESPHome dashboard. Use this example for V1:
+[Identify your display](/install#choose-the-correct-panel-firmware), then create `espframe.yaml` in the Device Builder dashboard. Use this example for V1:
 
 ```yaml
 substitutions:
@@ -37,11 +37,7 @@ For your chosen hardware version, replace the `files` line as follows:
 
 For V3, also use `name: "immich-frame-10inch-v3"` and `friendly_name: "Espframe 10inch V3"`.
 
-Add `secrets.yaml` with `wifi_ssid` and `wifi_password`, then:
-
-```bash
-esphome run esphome.yaml
-```
+Add `secrets.yaml` with `wifi_ssid` and `wifi_password`, then select **Install** for the frame in the dashboard.
 
 First build takes a few minutes; OTA updates are faster.
 
@@ -50,7 +46,7 @@ First build takes a few minutes; OTA updates are faster.
 For a repeatable custom build, use a full Espframe commit SHA for both
 `packages.espframe.ref` and the `espframe_component_ref` substitution. Copy
 the configurator from that same commit into the directory containing your
-top-level `esphome.yaml`:
+top-level `espframe.yaml`:
 
 ```bash
 ESPFRAME_REV="<full Espframe commit SHA>"
@@ -81,7 +77,7 @@ continues to use the hosted configurator.
 
 ### Optional user-managed Home Assistant key
 
-By default, Home Assistant 2026.8+ provisions a unique ESPHome API encryption key on first connection and the frame preserves it across OTA updates. Advanced users who want to manage that key in their ESPHome configuration can override the package configuration:
+By default, Home Assistant 2026.8+ provisions a unique encryption key on first connection and the frame preserves it across OTA updates. Advanced users who want to manage that key in their YAML configuration can override the package configuration:
 
 ```yaml
 api:
@@ -89,10 +85,10 @@ api:
     key: !secret api_encryption_key
 ```
 
-Add a unique 32-byte base64 key as `api_encryption_key` in `secrets.yaml`; generate one with `openssl rand -base64 32`. Never reuse the Immich API key here. Changing this value later requires reconfiguring the ESPHome integration in Home Assistant.
+Add a unique 32-byte base64 key as `api_encryption_key` in `secrets.yaml`; generate one with `openssl rand -base64 32`. Never reuse the Immich API key here. Changing this value later requires reconfiguring the frame in Home Assistant.
 
-::: info ESPHome version
-Use ESPHome `2026.11.1` for local builds.
+::: info Build tool version
+Use version `2026.11.1` for local builds.
 :::
 
 ## Substitutions

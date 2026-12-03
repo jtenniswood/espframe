@@ -9,7 +9,7 @@ Quick answers about the EspFrame Immich photo frame, supported Guition display, 
 
 ## What is EspFrame?
 
-EspFrame is source-available, non-commercial ESPHome firmware that turns a supported Guition ESP32-P4 touchscreen into a digital photo frame for a self-hosted Immich library. It connects directly to your Immich server and shows photos on the display. Read the [project overview](/) and [project overview](/).
+EspFrame is source-available, non-commercial firmware that turns a supported Guition ESP32-P4 touchscreen into a digital photo frame for a self-hosted Immich library. It connects directly to your Immich server and shows photos on the display. Read the [project overview](/).
 
 ## Which display does EspFrame support?
 
@@ -21,7 +21,7 @@ The documented supported hardware is the Guition ESP32-P4 10-inch JC8012P4A1. Ot
 
 ## Do I need Home Assistant to use EspFrame?
 
-No. EspFrame connects directly to Immich and works without Home Assistant, a hub, or a cloud service. Home Assistant integration is optional for ESPHome controls and dashboard visibility. See the [Home Assistant integration guide](/home-assistant).
+No. EspFrame connects directly to Immich and works without Home Assistant, a hub, or a cloud service. Home Assistant integration is optional for dashboard controls and automations. See the [Home Assistant integration guide](/home-assistant).
 
 ## Do I need a self-hosted Immich server?
 
@@ -63,9 +63,9 @@ Open the device web interface, select Device, and expand Firmware in the System 
 
 Start with All Photos, confirm the Immich server URL and read-only API key, and check that the selected albums, people, tags, or date filters match photos in Immich. Follow [troubleshooting missing photos](/troubleshooting#photos-do-not-appear) and review [photo source filters](/photo-sources).
 
-## Can I build EspFrame manually with ESPHome?
+## Can I build EspFrame manually? {#can-i-build-espframe-manually-with-esphome}
 
-Yes. The [manual setup guide](/manual-setup) explains how to install from the ESPHome dashboard and configure substitutions for a local build.
+Yes. The [manual setup guide](/manual-setup) explains how to configure YAML substitutions and install a local build of the legacy firmware.
 
 ## Can I use EspFrame commercially?
 

@@ -37,7 +37,7 @@ export function addDiscoveryMetadata(pageData: {
         .replace(/[*_]/g, '')
         .replace(/\s+/g, ' ')
         .trim()
-      return { question: question.trim(), answer }
+      return { question: question.replace(/\s+\{#[^}]+\}\s*$/, '').trim(), answer }
     }).filter((item) => item.question && item.answer)
 
     pageData.frontmatter.head.push([

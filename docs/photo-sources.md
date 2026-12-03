@@ -165,7 +165,7 @@ Use **Portrait Pairing** to display compatible portrait photos side-by-side on l
 
 Portrait pairing is disabled while the screen is in portrait rotation.
 
-**Pairing Range** measures the gap between the two photos in calendar days. On ESPHome, fixed ranges search the same day first and widen the search if needed. **Any Time** searches across all eligible dates and limits the number of pages it checks for each portrait. Your photo source and any configured date filter still apply.
+**Pairing Range** measures the gap between the two photos in calendar days. On legacy firmware, fixed ranges search the same day first and widen the search if needed. **Any Time** searches across all eligible dates and limits the number of pages it checks for each portrait. Your photo source and any configured date filter still apply.
 
 Turn on **Show Paired Portraits Only** to skip a portrait when a complete pair cannot be loaded. Landscape photos continue to display normally. While EspFrame searches for another eligible photo, the last successfully displayed photo stays on screen.
 

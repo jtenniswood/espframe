@@ -28,8 +28,7 @@ EspFrame is for people who want their photos out in the room, not hidden on a ph
 - **Control it from the frame or a browser**  
   Use simple touch gestures to wake, sleep, or advance to the next photo, and swipe between image sets. Open the built-in web page on your phone or computer to change the photo filter, timing, brightness, Immich settings, and display options.
 
-- **Use Home Assistant if you want to, but it is not required**  
-  EspFrame works by itself. If you already use Home Assistant, it can also appear there as an ESPHome device for dashboard controls, automations, and updates.
+- **Optional Home Assistant integration.** Add EspFrame to Home Assistant for dashboard controls, automations, and updates.
 
 ## Who This Is For
 
@@ -89,21 +88,10 @@ To improve display wording or add a language, see the
 # Docs site (live reload)
 npm ci
 npm run docs:dev
-
-# Compile firmware locally
-docker run --rm -v "${PWD}:/config" ghcr.io/esphome/esphome:2026.11.1 compile /config/builds/guition-esp32-p4-jc8012p4a1.factory.yaml
-docker run --rm -v "${PWD}:/config" ghcr.io/esphome/esphome:2026.11.1 compile /config/builds/guition-esp32-p4-jc8012p4a1-v2.factory.yaml
-docker run --rm -v "${PWD}:/config" ghcr.io/esphome/esphome:2026.11.1 compile /config/builds/guition-esp32-p4-jc8012p4a1-v3.factory.yaml
 ```
 
-For ESPHome 2026.11.1, you can pass `-s esp32_hosted_legacy_reset false` before
-`compile` to omit the deprecated Wi-Fi coprocessor reset setting. ESPHome
-2026.10 requires that setting.
-
-ESPHome 2026.11.1 builds the P4 host with ESP-Hosted 3.1.0 by default. If you're
-building with ESPHome 2026.10 for a frame that already reports `3.1.0` under
-**ESP32-C6: Current Firmware**, add `-s esp32_hosted_use_v3 true` before `compile`
-to match the P4 host driver to the installed coprocessor firmware.
+See the [native firmware build instructions](firmware/native/README.md#build) or
+the [legacy firmware build instructions](builds/README.md).
 
 ### In-Development Firmware Features
 

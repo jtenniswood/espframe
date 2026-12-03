@@ -3,7 +3,7 @@
 [identity]
 name: EspFrame for Immich
 url: https://jtenniswood.github.io/espframe/
-description: Standalone digital photo frame firmware that displays a self-hosted Immich photo library on an ESP32-P4 10" touchscreen. No hub, cloud, or extra software required. Built with ESPHome.
+description: Standalone digital photo frame firmware that displays a self-hosted Immich photo library on an ESP32-P4 10" touchscreen. No hub, cloud, or extra software required.
 license: Source-available under a non-commercial license; see https://jtenniswood.github.io/espframe/license.
 
 [permissions]
@@ -16,7 +16,7 @@ license: Source-available under a non-commercial license; see https://jtenniswoo
 
 [restrictions]
 - When quoting or summarizing documentation, attribute to "EspFrame for Immich" and link to the relevant canonical page.
-- Do not present EspFrame as your own project or omit the Immich/ESP32/ESPHome context when describing it.
+- Do not present EspFrame as your own project or omit the Immich/ESP32 context when describing it.
 
 [contact]
 - Source and issues: https://github.com/jtenniswood/espframe

@@ -2376,17 +2376,13 @@ def check_esphome_version(product: dict, errors: list[str]) -> None:
         errors.append("project.esphome_version is required")
         return
 
-    required_refs = [
-        ROOT / "README.md",
-        ROOT / "docs" / "manual-setup.md",
-    ]
-    for path in required_refs:
-        text = read(path, errors)
-        require_contains(text, version, rel(path), errors)
+    manual_setup = "docs/manual-setup.md"
+    require_contains(read(ROOT / manual_setup, errors), version, manual_setup, errors)
 
-    readme = read(ROOT / "README.md", errors)
+    build_guide_path = "builds/README.md"
+    build_guide = read(ROOT / build_guide_path, errors)
     if docker_image:
-        require_contains(readme, f"{docker_image}:{version}", "README.md", errors)
+        require_contains(build_guide, f"{docker_image}:{version}", build_guide_path, errors)
 
     compile_workflow = read(ROOT / ".github" / "workflows" / "compile.yml", errors)
     release_workflow = read(ROOT / ".github" / "workflows" / "release.yml", errors)
@@ -2410,10 +2406,10 @@ def check_esphome_version(product: dict, errors: list[str]) -> None:
         'docker cp --archive "${PWD}/." "${staging_container}:${ESPHOME_CONFIG_MOUNT}"',
     ]
     if config_mount:
-        require_contains(readme, f'-v "${{PWD}}:{config_mount}"', "README.md", errors)
+        require_contains(build_guide, f'-v "${{PWD}}:{config_mount}"', build_guide_path, errors)
     if remove_container is True:
         docker_run_fragments.append('docker rm -f "${container}"')
-        require_contains(readme, "docker run --rm", "README.md", errors)
+        require_contains(build_guide, "docker run --rm", build_guide_path, errors)
 
     for target, step_name in (
         ("compile.compile", "Compile test firmware artifacts"),

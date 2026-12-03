@@ -138,7 +138,6 @@ def check_screen_rotation_metadata(product: dict, errors: list[str]) -> None:
         str(value).strip() for value in project.get("screen_rotation_developer_options", []) if str(value).strip()
     ]
     native_mapping = project.get("screen_rotation_native_mapping", {})
-    feature_source = str(project.get("screen_rotation_feature_source", "")).strip()
     rotation_behavior = str(project.get("screen_rotation_behavior", "")).strip()
     developer_behavior = str(project.get("screen_rotation_developer_behavior", "")).strip()
 
@@ -158,8 +157,6 @@ def check_screen_rotation_metadata(product: dict, errors: list[str]) -> None:
     developer_yaml = read(ROOT / "common" / "addon" / "developer_features.yaml", errors)
     web_template = read_web_source(errors)
 
-    if feature_source:
-        require_contains(screen_docs, feature_source, "docs/screen-settings.md", errors)
     if rotation_behavior:
         require_contains(screen_docs, rotation_behavior, "docs/screen-settings.md", errors)
     if developer_behavior:

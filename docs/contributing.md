@@ -25,7 +25,7 @@ Create a focused branch from `main` and review the complete diff before submitti
 npm run check:pr
 ```
 
-For ESPHome YAML changes, or C++ changes that are not covered by host-side checks, compile the affected firmware profile too. A successful check or compile confirms that the project builds; it does not replace testing on a physical display when the change affects device behavior.
+For Firmware YAML changes, or C++ changes that are not covered by host-side checks, compile the affected firmware profile too. A successful check or compile confirms that the project builds; it does not replace testing on a physical display when the change affects device behavior.
 
 The [pull request template](https://github.com/jtenniswood/espframe/blob/main/.github/pull_request_template.md) asks for the user-visible result, checks actually run, firmware and device testing status, and known limitations. Include screenshots for visible web interface changes. For device behavior changes, name the affected panel revision and the physical checks reviewers should perform.
 

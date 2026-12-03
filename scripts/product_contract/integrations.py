@@ -161,16 +161,17 @@ def check_home_assistant_metadata(product: dict, errors: list[str]) -> None:
         for label, text in docs_to_check:
             require_contains(text, name, label, errors)
     if requirement:
-        require_contains(readme, requirement, "README.md", errors)
+        require_contains(readme.lower(), requirement.lower(), "README.md", errors)
         require_contains(home_assistant_docs, requirement, "docs/home-assistant.md", errors)
     if url:
         require_contains(home_assistant_docs, url, "docs/home-assistant.md", errors)
     if platform:
-        for label, text in (
-            ("README.md", readme),
-            ("docs/home-assistant.md", home_assistant_docs),
-        ):
-            require_contains(text, platform, label, errors)
+        require_contains(
+            home_assistant_docs,
+            f"https://my.home-assistant.io/redirect/config_flow_start/?domain={platform.lower()}",
+            "docs/home-assistant.md manual setup link",
+            errors,
+        )
     if isinstance(features, list):
         for feature in features:
             if not isinstance(feature, str) or not feature.strip():
