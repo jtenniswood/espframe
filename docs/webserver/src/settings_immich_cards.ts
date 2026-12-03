@@ -262,8 +262,8 @@
     function showRestart(pending) {
       restartNotice.style.display = pending ? "" : "none";
     }
-    function saved(message = "Saved") {
-      setStatus(status, message, "green", 3000);
+    function saved() {
+      setStatus(status, "");
       if (restartRequired === undefined) showRestart(true);
     }
     function saveWireguardSetting(key, value) {
@@ -382,7 +382,7 @@
       });
       row.appendChild(button("Remove", "btn btn-secondary", function () {
         saveAndVerifyWireguardPrivateKey("").then(function () {
-          saved("Private key removed");
+          saved();
           showKeyInput();
         }, function () {
           failed("Failed to remove private key");
@@ -412,7 +412,7 @@
           saveBtn.disabled = true;
           saveBtn.textContent = "Saving\u2026";
           saveAndVerifyWireguardPrivateKey(value).then(function () {
-            saved("Private key saved");
+            saved();
             showKeyMasked();
           }, function () {
             saveBtn.disabled = false;

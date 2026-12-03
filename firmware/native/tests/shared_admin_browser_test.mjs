@@ -176,6 +176,7 @@ const browserTest = String.raw`
     if (getComputedStyle(panel).display !== 'none') throw new Error('The VPN settings panel appeared while disabled')
     vpnSwitch.click()
     await until(() => getComputedStyle(notice).display !== 'none', 'restart notice after saving WireGuard')
+    if (vpn.querySelector('.status').textContent.trim()) throw new Error('A successful WireGuard toggle displayed a save status')
     if (getComputedStyle(panel).display === 'none' || panelToggle.getAttribute('aria-expanded') !== 'false')
       throw new Error('VPN settings did not start in a collapsed panel')
     panelToggle.click()
@@ -189,6 +190,7 @@ const browserTest = String.raw`
     vpn.querySelector('input[type="password"]').value = privateKey
     button(vpn, 'Save').click()
     await until(() => vpn.querySelector('.key-mask'), 'the saved WireGuard key to be masked')
+    if (vpn.querySelector('.status').textContent.trim()) throw new Error('A successful WireGuard key change displayed a save status')
     if (vpn.querySelector('input[type="password"]')) throw new Error('WireGuard key remained in the form')
     button(vpn, 'Restart now').click()
     await until(() => vpn.querySelector('#wireguard-status').textContent.includes('Connected'), 'WireGuard status after restart')
