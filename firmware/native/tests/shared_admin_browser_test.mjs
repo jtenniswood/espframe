@@ -22,7 +22,6 @@ const deviceActions = []
 const logPositions = []
 const releaseRequests = []
 const wifiRequests = []
-const uploadedImages = []
 const unexpected = []
 let restartPending = false
 let restartsObserved = 0
@@ -33,11 +32,8 @@ let configurationTag = 0
 let lastConfiguration
 let unchangedReads = 0
 let release = { current: 'v0.1.0-preview.9', versions: [], status: 'idle', available: true }
-let releaseFeedOffline = false
 let wifi = { current: '2.12.8', latest: '', status: 'idle' }
 let wireguard = { running: false, connected: false, restart_required: false }
-const uploadedTarget = { offset: 0x410000, elf_sha256: 'a'.repeat(64) }
-let uploadedBootChecks = 0
 let immichStatus = 'responding'
 let tailscale = { state: 'off', enabled: false, immich: 'needs_url' }
 let failFirstTailscaleRead = true
@@ -392,6 +388,9 @@ const browserTest = String.raw`
     const firmware = openCard('Firmware')
     const disclosures = [...firmware.querySelectorAll('.inline-disclosure-button')]
     const disclosure = name => disclosures.find(el => el.firstChild.textContent === name)
+    if (disclosure('Upload firmware file') || firmware.querySelector('input[type="file"]')) {
+      throw new Error('Manual firmware upload is still available')
+    }
     disclosure('WiFi firmware').click()
     const wifiFirmware = disclosure('WiFi firmware').closest('.inline-disclosure')
     const wifiToggle = wifiFirmware.querySelector('[role="switch"]')
@@ -442,23 +441,6 @@ const browserTest = String.raw`
         button(updates, 'Install Update') || previous.querySelector('select').value !== 'v1.18.0') {
       throw new Error('The stable Firmware card did not show the latest and previous stable versions')
     }
-    disclosure('Upload firmware file').click()
-    const upload = disclosure('Upload firmware file').closest('.inline-disclosure')
-    const image = field(upload, 'Native firmware image')
-    const installFile = button(upload, 'Install update and restart')
-    await until(() => !installFile.disabled && upload.textContent.includes('Choose v2-ota.bin') &&
-      updates.textContent.includes('Firmware release information is unavailable.'), 'file upload without a release feed')
-    const chooseFirmware = (bytes) => {
-      const transfer = new DataTransfer()
-      transfer.items.add(new File([bytes], 'v2-ota.bin', { type: 'application/octet-stream' }))
-      image.files = transfer.files
-    }
-    chooseFirmware('invalid image')
-    installFile.click()
-    await until(() => upload.textContent.includes('The firmware image failed validation.') && !installFile.disabled, 'an upload rejection and retry')
-    chooseFirmware('native image')
-    installFile.click()
-    await until(() => upload.textContent.includes('The frame passed its startup checks.'), 'a verified boot of the uploaded image')
     await until(async () => {
       const response = await fetch('/espframe/api/v1/configuration')
       const { values } = await response.json()
@@ -730,7 +712,6 @@ const server = createServer(async (req, res) => {
       release = { ...release, current: 'v2.0.0', versions: [], status: 'ready' }
       return res.writeHead(204).end()
     case releasePath:
-      if (releaseFeedOffline) return res.writeHead(503).end()
       if (req.method === 'POST') {
         const chunks = []
         for await (const chunk of req) chunks.push(chunk)
@@ -756,23 +737,8 @@ const server = createServer(async (req, res) => {
         return res.writeHead(202).end()
       }
       return json(wifi)
-    case '/api/playback':
-      assert.equal(req.method, 'GET')
-      releaseFeedOffline = true
-      return json({ firmware_update: true, board_revision: 'v2' })
     case '/api/firmware':
-      if (req.method === 'POST') {
-        assert.equal(req.headers['content-type'], 'application/octet-stream')
-        const chunks = []
-        for await (const chunk of req) chunks.push(chunk)
-        const bytes = Buffer.concat(chunks).toString()
-        uploadedImages.push(bytes)
-        if (bytes === 'invalid image') return res.writeHead(400).end('The firmware image failed validation.')
-        return json({ staged: true, target: uploadedTarget })
-      }
-      if (uploadedImages.includes('native image')) {
-        return json({ running: uploadedTarget, boot_verified: ++uploadedBootChecks > 1 })
-      }
+      assert.equal(req.method, 'GET')
       ++bootChecks
       if (bootChecks > 1) release.status = 'ready'
       return json({ boot_verified: bootChecks > 1 })
@@ -838,8 +804,6 @@ try {
     { api_version: 1, reset_epoch: 3, values: { immich_url: 'https://backup-photos.test/api', brightness_day: 77,
       interval: '47 seconds', schedule_wake_timeout: 83, portrait_pair_framing: 'Fit', c6_auto_update: true } },
   ])
-  assert.deepEqual(uploadedImages, ['invalid image', 'native image'])
-  assert.ok(uploadedBootChecks >= 2)
   assert.deepEqual(deviceActions, ['reboot', 'reboot', 'customization'])
   assert.deepEqual(logPositions, [0, 1, 1, 2, 3, 0])
   assert.deepEqual(releaseRequests, ['', '', 'v0.1.0-preview.10', 'v0.1.0-preview.8', ''])
@@ -849,7 +813,7 @@ try {
   assert.ok(bootChecks > 2)
   assert.deepEqual(unexpected, [])
   assert.deepEqual(tailscaleActions, ['connect', 'disconnect', 'connect', 'disconnect'])
-  console.log('Shared admin verified VPN switching, photo sources, display settings, firmware, backups, logs and resets')
+  console.log('Shared admin verified VPN switching, photo sources, display settings, firmware updates, backups, logs and resets')
 } finally {
   server.close()
 }

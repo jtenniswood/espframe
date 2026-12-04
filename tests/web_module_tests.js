@@ -59,7 +59,7 @@ for (const [placeholder, filename] of Object.entries(modules)) {
 }
 
 assert.equal(/__ESPFRAME_[A-Z0-9_]+__/.test(publicApp), false, "public app must not contain generator placeholders");
-for (const nativeControl of ["Upload firmware file", "Photo source presets", "Exact duration (seconds)"]) {
+for (const nativeControl of ["Photo source presets", "Exact duration (seconds)"]) {
   assert.ok(nativeAdminApp.includes(nativeControl), `native admin must include ${nativeControl}`);
   assert.ok(!publicApp.includes(nativeControl), `ESPHome app must exclude ${nativeControl}`);
 }
