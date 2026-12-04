@@ -24,6 +24,10 @@ struct FirmwareBootStatus {
   std::optional<FirmwareImage> running;
   std::optional<FirmwareImage> rejected;
   bool boot_verified{};
+
+  bool allows_release_install(const std::array<uint8_t, 32> &elf_sha256, bool manual_install) const {
+    return manual_install || !rejected || rejected->elf_sha256 != elf_sha256;
+  }
 };
 
 bool can_update_firmware();

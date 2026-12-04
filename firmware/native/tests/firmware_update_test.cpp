@@ -304,8 +304,14 @@ int main(int argc, char **argv) {
   const auto returned_to_ota = firmware_boot_status();
   assert(returned_to_ota.running && returned_to_ota.running->offset == alternate_slot.address &&
          returned_to_ota.boot_verified && returned_to_ota.rejected == staged);
+  assert(!returned_to_ota.allows_release_install(staged.elf_sha256, false));
+  assert(returned_to_ota.allows_release_install(staged.elf_sha256, true));
+  auto different_build = staged.elf_sha256;
+  different_build.front() ^= 1;
+  assert(returned_to_ota.allows_release_install(different_build, false));
   fake.invalid_state = ESP_OTA_IMG_VALID;
-  assert(!firmware_boot_status().rejected);
+  const auto no_rejection = firmware_boot_status();
+  assert(!no_rejection.rejected && no_rejection.allows_release_install(staged.elf_sha256, false));
 
   fake.pending = true;
   espframe::native::start_firmware_boot_check();

@@ -112,9 +112,8 @@ std::optional<std::vector<NativeRelease>> fetch_releases() {
   return read_release_index(json, NATIVE_BOARD, stable);
 }
 
-bool install(const NativeRelease &release) {
-  const auto rejected = firmware_boot_status().rejected;
-  if (rejected && release.elf_sha256 == rejected->elf_sha256)
+bool install(const NativeRelease &release, bool manual_install) {
+  if (!firmware_boot_status().allows_release_install(release.elf_sha256, manual_install))
     return false;
   const auto url = std::string(feed) + release.version + "/" NATIVE_BOARD "-ota.bin";
   Download reader;
@@ -195,7 +194,7 @@ void run(void *context) {
         const std::lock_guard lock(mutex);
         status = "installing";
       }
-      if (install(*image)) {
+      if (install(*image, manual_install)) {
         {
           const std::lock_guard lock(mutex);
           status = "restarting";
