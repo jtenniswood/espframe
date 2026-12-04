@@ -24,6 +24,12 @@ inline constexpr int panel_height = 1280;
 inline constexpr int slide_width = panel_height;
 inline constexpr int slide_height = panel_width;
 inline constexpr int pixel_count = panel_width * panel_height;
+// Optional caches leave room for relay and netmap allocations during a photo decode.
+#if NATIVE_TAILSCALE
+inline constexpr unsigned tunnel_reserve_bytes = pixel_count * sizeof(uint16_t);
+#else
+inline constexpr unsigned tunnel_reserve_bytes = 0;
+#endif
 inline constexpr int portrait_pair_width = slide_width / 2;
 
 enum class ScreenRotation : uint8_t { Normal, UpsideDown, Clockwise, Counterclockwise };

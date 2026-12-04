@@ -22,10 +22,16 @@ if(SWIPE_TRIAL_IMMICH)
     list(APPEND platform_source live_trial.cpp stock_frame_identity.cpp)
 endif()
 
+set(admin_text web/admin_cards.js web/admin/app.js)
+if(NATIVE_TAILSCALE)
+    set(admin_text "")
+    list(APPEND platform_source native_tailscale.cpp native_tailscale_peer.c)
+endif()
+
 idf_component_register(
     SRCS app.cpp clock_overlay.cpp clock_settings.cpp daylight.cpp display.cpp frame_blend.cpp frame_blitter.cpp immich.cpp immich_http.cpp
          immich_memories.cpp immich_selection.cpp improv_serial.cpp native_configuration.cpp native_network.cpp native_release_index.cpp native_release_updates.cpp p4_jpeg_decoder.cpp
-         playback_trace.cpp preview_decoder.cpp preview_prefetch.cpp
+         playback_trace.cpp memory_trace.cpp preview_decoder.cpp preview_prefetch.cpp
          photo_caption.cpp photo_controls.cpp recovery_card.cpp screen_tone.cpp settings.cpp touch.cpp
          firmware_update.cpp usb_setup.cpp web_settings.cpp
          ${platform_source}
@@ -40,7 +46,7 @@ idf_component_register(
                   app_update bootloader_support esp_app_format libjpeg-turbo-esp32 libwebp-esp32 home_assistant lwip
                   esphome__libsodium
     EMBED_TXTFILES web/native_settings.html web/native_settings.css web/shared_settings.js
-                   web/admin_preview.html web/admin_cards.js web/admin/app.js
+                   web/admin_preview.html ${admin_text}
                    web/recovery.html web/recovery.css web/recovery.js
                    "${repo_root}/docs/public/webserver/style.css"
                    "../installer/setup.css"
@@ -51,6 +57,21 @@ idf_component_register(
 idf_component_get_property(wireguard_lib esphome__wireguard COMPONENT_LIB)
 # Four configured networks and the library's entry for the frame address.
 target_compile_definitions(${wireguard_lib} PRIVATE CONFIG_WIREGUARD_MAX_SRC_IPS=5)
+if(NATIVE_TAILSCALE)
+    idf_build_get_property(python PYTHON)
+    function(embed_admin_script output)
+        set(packer "${CMAKE_CURRENT_LIST_DIR}/../tools/pack_admin_script.py")
+        set(asset "${CMAKE_CURRENT_BINARY_DIR}/${output}")
+        add_custom_command(OUTPUT "${asset}"
+            COMMAND "${python}" "${packer}" "${asset}" ${ARGN}
+            WORKING_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}"
+            DEPENDS "${packer}" ${ARGN} VERBATIM)
+        target_add_binary_data(${COMPONENT_LIB} "${asset}" BINARY)
+    endfunction()
+    embed_admin_script(admin_cards.js.gz web/admin_cards.js web/tailscale_card.js)
+    embed_admin_script(admin_app.js.gz web/admin/app.js)
+    include(../tools/namespace_wireguard.cmake)
+endif()
 
 # Emit native RGB565 words directly, avoiding a second pass through PSRAM.
 idf_component_get_property(webp_lib libwebp-esp32 COMPONENT_LIB)
@@ -86,6 +107,8 @@ else()
 endif()
 target_compile_definitions(${COMPONENT_LIB} PRIVATE NATIVE_BOARD="${SWIPE_BOARD}" SWIPE_TRACE=$<BOOL:${SWIPE_TRACE}>
                                                    NATIVE_LEGACY_MIGRATION=$<BOOL:${NATIVE_LEGACY_MIGRATION}>
+                                                   NATIVE_MEMORY_TRACE=$<BOOL:${NATIVE_MEMORY_TRACE}>
+                                                   NATIVE_TAILSCALE=$<BOOL:${NATIVE_TAILSCALE}>
                                                    SWIPE_LINKED_SCANOUT=$<BOOL:${SWIPE_LINKED_SCANOUT}>
                                                    NATIVE_HOSTNAME="${default_hostname}" NATIVE_FRIENDLY_NAME="${default_friendly_name}"
                                                    SWIPE_ESPHOME_TRIAL=$<BOOL:${SWIPE_ESPHOME_TRIAL}>

@@ -1,0 +1,32 @@
+--- a/ml_wg_mgr.c
++++ b/ml_wg_mgr.c
+@@ -709,6 +709,7 @@
+ #endif
+     wireguardif_set_udp_output(netif, wg_udp_output_cb, ml);
+     wireguardif_set_udp_output_pbuf(netif, wg_udp_output_pbuf_cb, ml);
++    wireguardif_force_derp_output(netif, true);
+
+     /* On cellular AT socket bridge, force all WG output through DERP relay.
+      * AT sockets are TCP-only, so direct UDP is impossible.
+@@ -2363,7 +2364,7 @@
+     if (!ml || !ml->wg_netif) return;
+     struct netif *netif = (struct netif *)ml->wg_netif;
+     bool at_ready = ml_at_socket_is_ready();
+-    wireguardif_force_derp_output(netif, at_ready);
++    wireguardif_force_derp_output(netif, true);
+     ESP_LOGI(TAG, "WG transport updated: force_derp=%d (%s)",
+              at_ready, at_ready ? "AT socket" : "PPP/WiFi");
+ #else
+--- a/ml_net_io.c
++++ b/ml_net_io.c
+@@ -52,6 +52,10 @@
+ static void route_udp_packet(microlink_t *ml, uint8_t *data, size_t len,
+                               uint32_t src_ip, uint16_t src_port) {
+     pkt_type_t type = classify_packet(data, len);
++    if (type != PKT_STUN) {
++        free(data);
++        return;
++    }
+
+     /* Per-packet trace, kept at DEBUG. At INFO this line is emitted for every
+      * tunnelled packet, and the UART write blocks the receive task for roughly

@@ -1,0 +1,13 @@
+# The P4 host has no Wi-Fi supplicant to select these PSA primitives.
+CONFIG_MBEDTLS_CHACHA20_C=y
+CONFIG_MBEDTLS_CHACHAPOLY_C=y
+CONFIG_ML_CTRL_TLS=y
+CONFIG_ML_PACKET_FILTER_ENFORCE=y
+CONFIG_ML_LOG_LEVEL_WARN=y
+# Espframe already owns its UI, Wi-Fi and OTA lifecycle.
+# CONFIG_ML_ENABLE_CONFIG_HTTPD is not set
+# CONFIG_ML_OTA_ROLLBACK is not set
+# One Immich peer is prioritized even on a large tailnet. Bound other active
+# sessions and the flash-backed peer cache without limiting netmap parsing.
+CONFIG_ML_MAX_PEERS=4
+CONFIG_ML_NVS_MAX_PEERS=16

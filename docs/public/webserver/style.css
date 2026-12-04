@@ -1079,15 +1079,17 @@ to {
   display:none
 }
 
-#wireguard-status {
-  background:var(--surface2);
-  color:var(--text2);
-  white-space:normal;
-  line-height:1.25
+.wireguard + .wireguard {
+  margin-top:16px
 }
 
-#wireguard-status .dot.orange {
-  background:var(--text2)
+.disconnected {
+  background:var(--surface2);
+  color:var(--text2)
+}
+
+.disconnected .dot {
+  background:currentColor
 }
 
 .disclosure-badge-dot {
