@@ -192,7 +192,6 @@ Use **Immich → Filters → Photo source presets** to select All photos,
 Favourites, a standalone album by link or ID, On This Day, or Custom filters.
 Combine filters in **Filters** and adjust On This Day in **Memories**. Choose
 **Custom** in **Frequency** or **Night Schedule** to enter an exact duration.
-Use **Device → Firmware → Upload firmware file** to install a local image.
 Under **Firmware → WiFi firmware**, see the current and latest compatible
 Wi-Fi chip firmware, check manually, or install an available update. The
 separate **Auto Update** switch applies to the Wi-Fi chip and is included
@@ -282,13 +281,6 @@ flash erase.
 
 Open **Device → Firmware** to check for and install published Native Preview
 releases or configure automatic updates.
-
-Download the installer artifact for the build you want to use. Open
-**Device → Firmware → Upload firmware file**, select `v1-ota.bin`, `v2-ota.bin` or
-`v3-ota.bin` for the revision shown, then select **Install update and restart**. Use
-images from builds you trust. The package includes SHA-256 checksums for those
-files. The prototype checks image integrity and board identity and accepts
-unsigned firmware.
 
 To install a local build over Wi-Fi, use the native OTA API. Verify the
 SHA-256 checksum of the accompanying `v1-ota.bin`, `v2-ota.bin`, or
