@@ -150,7 +150,12 @@ window.espframeTailscaleSettings = function ({
       // Retry when the frame is reachable.
     } finally {
       reading = false;
-      if (start === revision) schedule(!current || current.state === "changing" ? 800 : 3000);
+      if (start === revision) {
+        schedule(!current || current.state === "changing" ? 800 : 3000);
+      } else if (!posting) {
+        // The POST's scheduled read may have returned while this read was still in flight.
+        schedule();
+      }
     }
   }
 
