@@ -1855,7 +1855,7 @@
     "node_package_cache": "npm",
     "node_install_command": "npm ci",
     "local_check_command": "npm run check:pr",
-    "docs_build_command": "npm run docs:build",
+    "docs_build_command": "python3 docs/.vitepress/legacy-redirects.py",
     "github_actions_node24_env": "FORCE_JAVASCRIPT_ACTIONS_TO_NODE24",
     "github_actions_runner": "ubuntu-latest",
     "github_workflow_job_runners": {
@@ -1901,13 +1901,13 @@
     },
     "github_workflow_path_filters": {
       "docs_push": [
-        "docs/**",
+        "docs/.vitepress/legacy-redirects.py",
+        "docs/public/**",
         "product/**",
         "scripts/firmware_release.py",
         "scripts/product_config.py",
         "scripts/native_preview_releases.py",
-        "package.json",
-        "package-lock.json",
+        "scripts/native_stable_releases.py",
         ".github/workflows/docs.yml"
       ]
     },

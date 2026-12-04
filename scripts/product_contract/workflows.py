@@ -16,7 +16,7 @@ WORKFLOW_ACTION_TARGETS = {
     "checkout": (".github/workflows/release.yml", ".github/workflows/docs.yml", ".github/workflows/compile.yml"),
     "deploy_pages": (".github/workflows/docs.yml",),
     "download_artifact": (".github/workflows/release.yml", ".github/workflows/docs.yml"),
-    "setup_node": (".github/workflows/docs.yml", ".github/workflows/compile.yml", ".github/workflows/release.yml"),
+    "setup_node": (".github/workflows/compile.yml", ".github/workflows/release.yml"),
     "upload_artifact": (".github/workflows/release.yml", ".github/workflows/docs.yml", ".github/workflows/compile.yml"),
     "upload_pages_artifact": (".github/workflows/docs.yml",),
 }
@@ -2523,7 +2523,7 @@ def check_node_version(product: dict, errors: list[str]) -> None:
     setup_node_inputs = {"node-version": version}
     if package_cache:
         setup_node_inputs["cache"] = package_cache
-    for target in ("compile.validate", "docs.build-docs", "release.assemble-candidate"):
+    for target in ("compile.validate", "release.assemble-candidate"):
         check_workflow_action_step_inputs(
             target,
             setup_node_action,
@@ -2534,7 +2534,7 @@ def check_node_version(product: dict, errors: list[str]) -> None:
             errors,
         )
     if install_command:
-        for target in ("compile.validate", "docs.build-docs", "release.assemble-candidate"):
+        for target in ("compile.validate", "release.assemble-candidate"):
             check_workflow_job_run_command(target, install_command, workflow_texts, errors)
     if local_check_command:
         check_workflow_job_run_command("compile.validate", local_check_command, workflow_texts, errors)
