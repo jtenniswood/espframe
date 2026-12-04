@@ -2,6 +2,9 @@
 
 #include "live_trial.h"
 #include "native_wireguard.h"
+#include "memory_trace.h"
+#include "native_tailscale.h"
+#include "tailscale_url.h"
 #include "ntp_server_names.h"
 #include "settings.h"
 #include "setup_dns.h"
@@ -88,13 +91,29 @@ uint32_t NativeNetwork::photo_connection() const {
   const bool ready = !photo_needs_time_.load(std::memory_order_relaxed) ||
                      photo_time_ready_.load(std::memory_order_acquire);
   const auto lease = ready ? station_lease() : 0;
+  if (!lease)
+    return 0;
+#if NATIVE_TAILSCALE
+  if (photo_uses_tailscale())
+    return tailscale_generation();
+#endif
   // Give Immich transfers a new connection ID after the tunnel route is removed.
-  return lease && wireguard_stopped_live() ? lease ^ (uint32_t{1} << 31) : lease;
+  return wireguard_stopped_live() ? lease ^ (uint32_t{1} << 31) : lease;
 }
+
+#if NATIVE_TAILSCALE
+bool NativeNetwork::photo_uses_tailscale() const {
+  return photo_uses_tailnet_.load(std::memory_order_acquire) && !tailscale_blocked_by_wireguard();
+}
+#endif
 
 void NativeNetwork::use_photo_connection(const PhotoConnectionSettings &connection) {
   const bool https = connection.immich_url.starts_with("https://");
   photo_needs_time_.store(https, std::memory_order_relaxed);
+#if NATIVE_TAILSCALE
+  set_tailscale_photo_url(connection.immich_url);
+  photo_uses_tailnet_.store(!tailnet_host(connection.immich_url).hostname.empty(), std::memory_order_release);
+#endif
   set_wireguard_photo_url(connection.immich_url);
   if (https || connection.prepared_slides_need_time())
     request_time_sync();
@@ -455,7 +474,13 @@ void NativeNetwork::connect_loop_(WifiCredentials saved) {
   uint32_t ntp_revision = 0;
   const bool https = settings_->immich_url.starts_with("https://");
   const bool wireguard_enabled = !SWIPE_ESPHOME_TRIAL && configure_wireguard(settings_->wireguard, settings_->immich_url);
-  const bool need_time_at_boot = https || wireguard_enabled || settings_->prepared_slides_need_time() || settings_->clock.show ||
+#if NATIVE_TAILSCALE
+  if (start_tailscale(identity_.hostname, settings_->immich_url, wireguard_enabled, settings_->reset_epoch))
+    request_time_sync();
+  photo_uses_tailnet_.store(!tailnet_host(settings_->immich_url).hostname.empty(), std::memory_order_release);
+#endif
+  const bool need_time_at_boot = https || wireguard_enabled ||
+                                 settings_->prepared_slides_need_time() || settings_->clock.show ||
                                  settings_->schedule.enabled || settings_->brightness_day != settings_->night_brightness() ||
                                  settings_->tone.needs_time() || settings_->needs_local_date();
   bool sntp_started = false;
@@ -465,6 +490,9 @@ void NativeNetwork::connect_loop_(WifiCredentials saved) {
 #endif
   uint32_t events = 0;
   uint32_t last_lease = 0;
+#if NATIVE_MEMORY_TRACE
+  int64_t next_memory_sample = 0;
+#endif
   StationRetry retry;
   RecoveryWindow recovery;
   int64_t next_hotspot_attempt = 0;
@@ -626,6 +654,26 @@ void NativeNetwork::connect_loop_(WifiCredentials saved) {
       poll_wireguard(ready ? station_lease() : 0);
       wait = std::min(wait, pdMS_TO_TICKS(2000));
     }
+#if NATIVE_TAILSCALE
+    if (wireguard_enabled && wireguard_stopped_live())
+      resume_tailscale_after_wireguard();
+    if (!tailscale_blocked_by_wireguard()) {
+      const bool ready = connected && !hotspot && clock_time_is_valid(std::time(nullptr));
+      update_tailscale_network(ready ? station_lease() : 0);
+      if (connected && !hotspot && sntp_started && !ready)
+        wait = std::min(wait, pdMS_TO_TICKS(500));
+    }
+#endif
+#if NATIVE_MEMORY_TRACE
+    constexpr int64_t memory_interval_us = 10'000'000;
+    if (now >= next_memory_sample) {
+      trace_memory("running");
+      next_memory_sample = now + memory_interval_us;
+    }
+    wait = std::min(wait, pdMS_TO_TICKS(std::max<int64_t>(1, (next_memory_sample - now + 999) / 1000)));
+#endif
+    if (lease != last_lease)
+      trace_memory(connected ? "wifi-connected" : "wifi-disconnected");
     last_lease = lease;
     events = 0;
     xTaskNotifyWait(0, UINT32_MAX, &events, wait);

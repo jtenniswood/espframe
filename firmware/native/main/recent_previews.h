@@ -80,7 +80,7 @@ class RecentPreviews {
       entry->interrupted = entry->interrupted && !may_evict;
       return;
     }
-    constexpr size_t free_for_decode = 8 * 1024 * 1024;
+    constexpr size_t free_for_decode = 8 * 1024 * 1024 + tunnel_reserve_bytes;
     while (this->used_ + data.size() > this->byte_limit_ ||
            heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < free_for_decode + data.size()) {
       if (!may_evict || this->used_ == 0)

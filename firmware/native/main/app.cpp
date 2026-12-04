@@ -22,6 +22,7 @@
 #include "slide_cache.h"
 #include "slide_dwell.h"
 #include "slide_prefetch.h"
+#include "memory_trace.h"
 #include "slideshow_interval.h"
 #include "slideshow_progress_ring.h"
 #include "slideshow_transition.h"
@@ -253,7 +254,9 @@ bool decode_photo(const EncodedPhoto &photo, uint16_t *pixels, jpeg_decoder_hand
 
 void allocate_slide_buffers(SlideCache::Buffers &buffers, size_t first, size_t last) {
   constexpr size_t bytes = pixel_count * sizeof(uint16_t);
-  constexpr size_t decode_and_download_reserve = 10 * 1024 * 1024;
+  // Keep one extra frame's worth of headroom in the Tailscale build. The
+  // relay and netmap can allocate while a preview is downloading or decoding.
+  constexpr size_t decode_and_download_reserve = 10 * 1024 * 1024 + tunnel_reserve_bytes;
   constexpr auto caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
   for (size_t slot = first; slot < last; ++slot) {
     const bool extra = slot >= SlideCache::minimum_capacity;
@@ -644,6 +647,7 @@ void run(void *) {
   PhotoCaptionSample last_caption;
   const auto cache_slots = static_cast<unsigned>(cache.size());
   ESP_LOGI(tag, "Decoded photo cache: %u slides", cache_slots);
+  trace_memory("display-ready");
   if constexpr (trial_immich)
     record_live_trial_cache(cache_slots, 0);
   TouchReader touch;

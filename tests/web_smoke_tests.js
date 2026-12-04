@@ -1289,17 +1289,10 @@ function smokeAssertionsForScenario(scenario) {
           input.value = value;
           input.dispatchEvent(new Event("change", { bubbles: true }));
         }
-        // Tunnel status stays hidden until the firmware reports its sensors, then follows live events.
+        // The switch hides the badge while off, and the badge follows live events while on.
         const tunnelStatus = document.getElementById("wireguard-status");
         if (!tunnelStatus || tunnelStatus.style.display !== "none") throw new Error("Tunnel status should be hidden before sensors report");
         const emitState = (id, value) => window.__smoke.eventSource.dispatch("state", { id, value });
-        emitState("binary_sensor/WireGuard: Tunnel Enabled", true);
-        emitState("binary_sensor/WireGuard: Connected", true);
-        emitState("sensor/WireGuard: Handshake Age", 12);
-        await waitFor(() => tunnelStatus.style.display !== "none" && tunnelStatus.textContent.includes("Connected") &&
-          tunnelStatus.title.includes("12s ago"), 3000, "tunnel connected status");
-        emitState("binary_sensor/WireGuard: Connected", false);
-        await waitFor(() => tunnelStatus.textContent.includes("Not connected"), 3000, "tunnel disconnected status");
         function cardButton(text) {
           const button = Array.from(card.querySelectorAll("button")).find((item) => item.textContent.trim() === text);
           if (!button) throw new Error("WireGuard button not found: " + text);
@@ -1341,6 +1334,13 @@ function smokeAssertionsForScenario(scenario) {
 
         toggle.click();
         await waitFor(() => latestConfigurationValue("WireGuard: Enabled").value === true, 4000, "enable save");
+        emitState("binary_sensor/WireGuard: Tunnel Enabled", true);
+        emitState("binary_sensor/WireGuard: Connected", true);
+        emitState("sensor/WireGuard: Handshake Age", 12);
+        await waitFor(() => tunnelStatus.style.display !== "none" && tunnelStatus.textContent.trim() === "Connected" &&
+          tunnelStatus.title.includes("12s ago"), 3000, "tunnel connected status");
+        emitState("binary_sensor/WireGuard: Connected", false);
+        await waitFor(() => tunnelStatus.textContent.trim() === "Disconnected", 3000, "tunnel disconnected status");
 
         // The private key is write-only: only whether it is set reaches the page.
         const keyInput = fieldByLabel("Frame Private Key").querySelector("input");
