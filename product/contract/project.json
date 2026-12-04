@@ -1624,7 +1624,7 @@
   "compile_firmware_artifact_prefix": "firmware-test-",
   "compile_firmware_output_dir": "output",
   "compile_firmware_version_prefix": "pr",
-  "docs_dist_output_path": "docs/.vitepress/dist",
+  "docs_dist_output_path": "pages-source/docs/.vitepress/dist",
   "docs_deploy_path": "dist",
   "github_pages_environment": "github-pages",
   "github_pages_concurrency_group": "pages",

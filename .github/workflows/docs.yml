@@ -40,8 +40,15 @@ jobs:
         startsWith(github.event.workflow_run.display_title, 'Publish native preview ')))
     runs-on: espframe
     timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: pages-source
     steps:
+      # Keep the full Pages source checkout separate from the sparse checkout
+      # used by the firmware jobs on the same self-hosted runners.
       - uses: actions/checkout@v7
+        with:
+          path: pages-source
 
       - name: Stage legacy redirects and public assets
         run: python3 docs/.vitepress/legacy-redirects.py
@@ -62,7 +69,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: docs-dist
-          path: docs/.vitepress/dist
+          path: pages-source/docs/.vitepress/dist
 
   download-firmware:
     name: Download Firmware
