@@ -2354,7 +2354,7 @@ def test_workflow_action_usage_checks_expected_workflows() -> None:
 
     assert errors == [
         ".github/workflows/docs.yml uses are missing product metadata actions: actions/deploy-pages@v5",
-        ".github/workflows/docs.yml uses contain actions missing from product metadata: actions/cache@v6",
+        ".github/workflows/docs.yml uses contain actions missing from product metadata: actions/setup-node@v6, actions/cache@v6",
         ".github/workflows/compile.yml uses are missing product metadata actions: actions/setup-node@v6",
     ]
 

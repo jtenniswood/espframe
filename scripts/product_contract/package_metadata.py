@@ -33,6 +33,7 @@ PACKAGE_SCRIPT_COMMANDS = (
     ("test:web-modules", "node tests/web_module_tests.js", "tests/web_module_tests.js"),
     ("test:web-smoke", "node tests/web_smoke_tests.js", "tests/web_smoke_tests.js"),
     ("test:web-smoke-cli", "node tests/web_smoke_cli_tests.js", "tests/web_smoke_cli_tests.js"),
+    ("test:legacy-pages", "python3 tests/docs_redirect_tests.py", "tests/docs_redirect_tests.py"),
     ("test:workflow-contract", "python3 tests/workflow_contract_tests.py", "tests/workflow_contract_tests.py"),
 )
 
@@ -74,7 +75,7 @@ PACKAGE_SCRIPT_STEPS = (
             "npm run test:workflow-contract",
             "npm run test:budgets",
             "npm run test:firmware-logic",
-            "npm run docs:build",
+            "npm run test:legacy-pages",
         ),
     ),
     (

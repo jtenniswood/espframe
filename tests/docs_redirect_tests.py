@@ -1,59 +1,68 @@
 #!/usr/bin/env python3
-"""Check the generated redirects and preserve the build's non-docs files."""
+"""Check the firmware Pages artifact without building the VitePress site."""
 
 import runpy
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from xml.etree import ElementTree
 
 
 ROOT = Path(__file__).resolve().parents[1]
-write_redirects = runpy.run_path(str(ROOT / "docs/.vitepress/legacy-redirects.py"))["write_redirects"]
+stage_pages = runpy.run_path(str(ROOT / "docs/.vitepress/legacy-redirects.py"))["stage_pages"]
 
 
-class LegacyRedirectTests(unittest.TestCase):
-    def test_redirects_docs_and_preserves_device_files(self):
+class LegacyPagesTests(unittest.TestCase):
+    def test_stages_redirects_and_copies_public_assets(self):
         with TemporaryDirectory() as temp:
             root = Path(temp)
-            docs, dist = root / "docs", root / "dist"
+            public, output = root / "public", root / "output"
             routes = {
                 "index": "",
                 "install": "install",
+                "translations": "translations",
                 "screens/jc8012p4a1-v2": "screens/jc8012p4a1-v2",
                 "immich-photo-frame": "",
                 "c6-recovery": "firmware-update",
             }
-            untouched = {
-                "404.html": "custom 404",
-                "public-page.html": "public HTML",
-                "firmware/manifest.json": '{"version":"stable"}',
-                "native-preview/index.json": '{"version":"preview"}',
-                "native-stable/index.json": '{"version":"native"}',
-                "webserver/app.js": "device JavaScript",
+            assets = {
+                "ai.txt": b"discovery data",
+                "public-page.html": b"public HTML",
+                "firmware/beta/manifest.json": b'{"version":"beta"}',
+                "webserver/app.js": b"device JavaScript",
+                "webserver/style.css": b"device stylesheet",
             }
-            for route in [*routes, "404"]:
-                source = docs / f"{route}.md"
-                source.parent.mkdir(parents=True, exist_ok=True)
-                source.write_text("Original docs", encoding="utf-8")
-            for name, original in {**{f"{route}.html": "Old HTML" for route in routes}, **untouched}.items():
-                page = dist / name
-                page.parent.mkdir(parents=True, exist_ok=True)
-                page.write_text(original, encoding="utf-8")
+            for name, original in assets.items():
+                path = public / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(original)
 
-            self.assertEqual(write_redirects(docs, dist), len(routes))
+            stage_pages(public, output)
 
             for route, target in routes.items():
                 with self.subTest(route=route):
-                    html = (dist / f"{route}.html").read_text(encoding="utf-8")
+                    html = (output / f"{route}.html").read_text(encoding="utf-8")
                     self.assertIn(f'rel="canonical" href="https://espframe.com/{target}"', html)
                     self.assertIn("window.location.replace(target.href)", html)
                     self.assertIn("target.search = window.location.search", html)
-                    self.assertIn("<noscript><meta http-equiv=\"refresh\"", html)
-            old_overview = (dist / "immich-photo-frame.html").read_text(encoding="utf-8")
-            self.assertIn('"#privacy-model": "#privacy"', old_overview)
-            for name, original in untouched.items():
+                    self.assertIn('<noscript><meta http-equiv="refresh"', html)
+            overview = (output / "immich-photo-frame.html").read_text(encoding="utf-8")
+            self.assertIn('"#privacy-model": "#privacy"', overview)
+            for name, original in assets.items():
                 with self.subTest(asset=name):
-                    self.assertEqual((dist / name).read_text(encoding="utf-8"), original)
+                    self.assertEqual((output / name).read_bytes(), original)
+
+            sitemap = ElementTree.parse(output / "sitemap.xml")
+            urls = {entry.text for entry in sitemap.findall(".//{*}loc")}
+            self.assertIn("https://jtenniswood.github.io/espframe/", urls)
+            self.assertIn("https://jtenniswood.github.io/espframe/install", urls)
+            self.assertNotIn("https://jtenniswood.github.io/espframe/immich-photo-frame", urls)
+            not_found = (output / "404.html").read_text(encoding="utf-8")
+            self.assertIn('href="https://espframe.com/"', not_found)
+            self.assertNotIn("window.location.replace", not_found)
+
+            with self.assertRaises(FileExistsError):
+                stage_pages(public, output)
 
 
 if __name__ == "__main__":
