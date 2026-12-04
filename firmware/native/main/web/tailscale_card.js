@@ -1,5 +1,6 @@
 window.espframeTailscaleSettings = function ({
-  el, makeInlineDisclosure, setStatus, toggleSettingRow, updateConnectionBadge, wireguardSelected, lockWireguard,
+  el, makeInlineDisclosure, setStatus, toggleSettingRow, updateConnectionBadge,
+  card, updateHeaderBadge, wireguardSelected, lockWireguard,
 }) {
   const path = "/espframe/api/v1/tailscale";
   const sessionKey = "espframe-tailscale-enrollment";
@@ -100,7 +101,9 @@ window.espframeTailscaleSettings = function ({
     toggle.setAttribute("aria-disabled", String(options.disabled));
     hint.hidden = !blocked;
     disclosure.style.display = enabled || posting ? "" : "none";
-    updateConnectionBadge(badge, enabled, current?.state === "connected");
+    const connected = current?.state === "connected";
+    updateConnectionBadge(badge, enabled, connected);
+    updateHeaderBadge(enabled, connected);
     lockWireguard(!current || enabled || posting || current.state === "changing", !current);
   }
 
@@ -138,7 +141,7 @@ window.espframeTailscaleSettings = function ({
     reading = true;
     const start = revision;
     try {
-      if (document.hidden || !section.offsetWidth) return;
+      if (document.hidden || !(card || section).offsetWidth) return;
       const response = await fetch(path, { headers, cache: "no-store", signal: AbortSignal.timeout(2500) });
       if (!response.ok) throw Error("Tailscale status");
       const state = await response.json();

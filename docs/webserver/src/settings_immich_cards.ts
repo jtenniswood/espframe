@@ -183,18 +183,28 @@
     connBody.appendChild(productSelectSettingField("Connection Timeout", "conn_timeout"));
 
     connBody.appendChild(connStatus);
-    if (S.wireguard_available) connBody.appendChild(makeWireguardSettings());
     nativeAdminOnly: if (nativeAdmin && window["espframeWatchImmich"]) {
-      var immichBadge = el("span", "disclosure-badge");
-      immichBadge.style.display = "none";
-      var connectionCard = makeCollapsibleCard("Connection", connBody, true, immichBadge);
+      var badges = el("div", "card-header-right");
+      badges.style.flexWrap = "wrap";
+      badges.style.justifyContent = "flex-end";
+      var immichBadge = makeConnectionHeaderBadge("immich-connection-badge");
+      var wireguardBadge = makeConnectionHeaderBadge("wireguard-connection-badge");
+      var tailscaleBadge = makeConnectionHeaderBadge("tailscale-connection-badge");
+      badges.append(immichBadge, wireguardBadge, tailscaleBadge);
+      var connectionCard = makeCollapsibleCard("Connection", connBody, true, badges);
+      if (S.wireguard_available) {
+        connBody.appendChild(makeWireguardSettings({
+          card: connectionCard, wireguard: wireguardBadge, tailscale: tailscaleBadge
+        }));
+      }
       window["espframeWatchImmich"](connectionCard, function (state) {
         var result = state && !state.restarting ? state.immich : "";
         var known = ["responding", "waiting_for_network", "rejected", "unreachable", "request_failed"].includes(result);
-        updateConnectionBadge(immichBadge, known, result === "responding", "Connected to Immich", "Unable to connect");
+        updateConnectionBadge(immichBadge, known, result === "responding", "Immich", "Unable to connect");
       });
       return connectionCard;
     }
+    if (S.wireguard_available) connBody.appendChild(makeWireguardSettings());
     return makeCollapsibleCard("Connection", connBody, true);
 
   }
@@ -233,24 +243,37 @@
       setStatus(badge, message, connected ? "green" : "");
   }
 
-  function updateWireguardStatus(statusEl) {
+  function makeConnectionHeaderBadge(id: string) {
+    var badge = el("span", "disclosure-badge");
+    badge.id = id;
+    badge.style.display = "none";
+    return badge;
+  }
+
+  function updateVpnHeaderBadge(badge: HTMLElement, name: string, enabled: boolean, connected: boolean) {
+    updateConnectionBadge(badge, enabled, connected, name, name);
+    badge.title = name + (connected ? " connected" : " disconnected");
+  }
+
+  function updateWireguardStatus(statusEl, headerBadge?: HTMLElement) {
     if (!statusEl) return;
     var running = wireguardSensorOn(S.wireguard_tunnel_enabled);
     var connected = running && wireguardSensorOn(S.wireguard_connected);
     var age = running ? formatWireguardHandshakeAge(S.wireguard_handshake_age) : "";
     statusEl.title = age ? "Last handshake " + age : "";
     updateConnectionBadge(statusEl, !!S.wireguard_enabled, connected);
+    nativeAdminOnly: if (headerBadge) updateVpnHeaderBadge(headerBadge, "WireGuard", !!S.wireguard_enabled, connected);
   }
 
   function updateWireguardStatusFromPage() {
     updateWireguardStatus(document.getElementById("wireguard-status"));
   }
 
-  function makeWireguardSettings() {
+  function makeWireguardSettings(header?: { card: HTMLElement; wireguard: HTMLElement; tailscale: HTMLElement }) {
     var body = el("div", "wireguard");
     var tunnelStatus = el("div", "disclosure-badge");
     tunnelStatus.id = "wireguard-status";
-    updateWireguardStatus(tunnelStatus);
+    updateWireguardStatus(tunnelStatus, header?.wireguard);
     var status = el("div", "status mb-12");
     var restartNotice = el("div", "reset-backup-notice mb-12");
     showRestart(false);
@@ -298,12 +321,12 @@
       setValue: function (value) { S.wireguard_enabled = value; },
       details: panel,
       onChange: function () {
-        updateWireguardStatus(tunnelStatus);
+        updateWireguardStatus(tunnelStatus, header?.wireguard);
         saveSetting("wireguard_enabled", !!S.wireguard_enabled).then(function () {
           saved();
           nativeAdminOnly: if (refreshWireguardStatus) refreshWireguardStatus();
           nativeAdminOnly: if (tailscale) tailscale.refresh();
-        }, () => updateWireguardStatus(tunnelStatus));
+        }, () => updateWireguardStatus(tunnelStatus, header?.wireguard));
       }
     };
     var enabled = toggleSettingRow(wireguardToggle);
@@ -451,14 +474,14 @@
 
     body.append(panel, status, restartNotice);
     nativeAdminOnly: if (nativeAdmin) {
-      refreshWireguardStatus = window["espframeWatchWireguard"](body, function (state) {
+      refreshWireguardStatus = window["espframeWatchWireguard"](header?.card || body, function (state) {
         restartRequired = state.restart_required;
         if (restartRequired !== undefined) showRestart(restartRequired);
         var runningChanged = S.wireguard_tunnel_enabled !== state.running;
         S.wireguard_connected = state.connected;
         S.wireguard_tunnel_enabled = state.running;
         S.wireguard_handshake_age = state.handshake_age;
-        updateWireguardStatus(tunnelStatus);
+        updateWireguardStatus(tunnelStatus, header?.wireguard);
         if (runningChanged && tailscale) tailscale.refresh();
       });
       if (window["espframeTailscaleSettings"]) {
@@ -468,6 +491,10 @@
         enabled.field.appendChild(lockHint);
         tailscale = window["espframeTailscaleSettings"]({
           el, makeInlineDisclosure, setStatus, toggleSettingRow, updateConnectionBadge,
+          card: header?.card,
+          updateHeaderBadge: function (enabled, connected) {
+            if (header) updateVpnHeaderBadge(header.tailscale, "Tailscale", enabled, connected);
+          },
           wireguardSelected: function () { return !!S.wireguard_enabled || wireguardSensorOn(S.wireguard_tunnel_enabled); },
           lockWireguard: function (locked, checking) {
             wireguardToggle.disabled = locked && !S.wireguard_enabled;

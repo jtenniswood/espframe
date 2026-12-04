@@ -165,8 +165,8 @@ const browserTest = String.raw`
     const rating = () => setting(card('Filters').closest('.card'), 'Filter by Rating')
     if (rating().tabIndex !== -1) throw new Error('Rating became available before discovery')
     await until(() => rating().tabIndex === 0, 'Immich to report support for structured filters')
-    const immichBadge = () => card('Connection').closest('.card-header').querySelector('.disclosure-badge')
-    await until(() => immichBadge().textContent.trim() === 'Connected to Immich', 'the connected Immich badge')
+    const immichBadge = () => document.querySelector('#immich-connection-badge')
+    await until(() => immichBadge().textContent.trim() === 'Immich', 'the connected Immich badge')
     if (immichBadge().classList.contains('disconnected') || !immichBadge().getClientRects().length)
       throw new Error('The connected Immich badge is not visible in green')
     await fetch('/test/immich-unreachable', { method: 'POST' })
@@ -176,8 +176,11 @@ const browserTest = String.raw`
       throw new Error('The unreachable Immich badge is not grey')
 
     if (card('Tailscale')) throw new Error('Tailscale appeared outside Connection')
-    if (performance.getEntriesByType('resource').some(entry => entry.name.endsWith('/espframe/api/v1/tailscale')))
-      throw new Error('The collapsed Connection card polled Tailscale')
+    const tailscaleHeaderBadge = () => document.querySelector('#tailscale-connection-badge')
+    const wireguardHeaderBadge = () => document.querySelector('#wireguard-connection-badge')
+    const badgeHidden = badge => getComputedStyle(badge).display === 'none'
+    if (!badgeHidden(tailscaleHeaderBadge()) || !badgeHidden(wireguardHeaderBadge()))
+      throw new Error('An off VPN appeared in the Connection header')
     const connectionCard = openCard('Connection')
     const tailscaleSwitch = setting(connectionCard, 'Connect through Tailscale')
     const vpnSwitch = setting(connectionCard, 'Connect through WireGuard')
@@ -188,13 +191,11 @@ const browserTest = String.raw`
     if (approval.getClientRects().length || approval.hasAttribute('href'))
       throw new Error('The approval link was visible before enrollment')
     await until(() => tailscaleSwitch.getAttribute('aria-disabled') === 'false', 'the initial enrollment status')
-    const badgeHidden = badge => getComputedStyle(badge).display === 'none'
-    const checkBadge = (badge, connected) => {
-      const expected = connected ? 'Connected' : 'Disconnected'
-      if (badgeHidden(badge) || badge.textContent.trim() !== expected ||
+    const checkBadge = (badge, connected, name = connected ? 'Connected' : 'Disconnected') => {
+      if (badgeHidden(badge) || badge.textContent.trim() !== name ||
           badge.classList.contains('disconnected') === connected ||
           getComputedStyle(badge.querySelector('.dot')).backgroundColor !== getComputedStyle(badge).color)
-        throw new Error('Incorrect tunnel badge for ' + expected)
+        throw new Error('Incorrect tunnel badge for ' + name)
     }
     if (!badgeHidden(tailscaleBadge) ||
         getComputedStyle(tailscaleSettings).display !== 'none')
@@ -216,6 +217,7 @@ const browserTest = String.raw`
         approval.closest('.backup-row').getBoundingClientRect().height < approval.getBoundingClientRect().height)
       throw new Error('Tailscale sign-in did not match the shared help text and button styles')
     checkBadge(tailscaleBadge, false)
+    checkBadge(tailscaleHeaderBadge(), false, 'Tailscale')
     if (tailscaleSwitch.getAttribute('aria-checked') !== 'true' ||
         vpnSwitch.getAttribute('aria-disabled') !== 'true' || approval.target !== '_blank' ||
         !approval.rel.includes('noreferrer'))
@@ -224,8 +226,14 @@ const browserTest = String.raw`
     if (vpnSwitch.getAttribute('aria-checked') !== 'false') throw new Error('WireGuard enabled during Tailscale enrollment')
     const otherBrowser = await fetch('/espframe/api/v1/tailscale')
     if ((await otherBrowser.json()).login_url) throw new Error('Approval link leaked outside the enrollment tab')
+    card('Connection').click()
     await fetch('/test/approve-tailscale', { method: 'POST' })
-    await until(() => tailscaleBadge.textContent.trim() === 'Connected', 'Tailscale approval')
+    await until(() => !tailscaleHeaderBadge().classList.contains('disconnected') &&
+      tailscaleHeaderBadge().getClientRects().length, 'Tailscale approval in the collapsed Connection card')
+    checkBadge(tailscaleHeaderBadge(), true, 'Tailscale')
+    if (tailscaleHeaderBadge().parentElement !== immichBadge().parentElement)
+      throw new Error('Tailscale appeared outside the Connection header badge group')
+    openCard('Connection')
     checkBadge(tailscaleBadge, true)
     const [address, reachability] = tailscaleSettings.querySelectorAll('p')
     if (address.textContent !== '100.64.0.5' || reachability.textContent !== 'Immich is reachable.' ||
@@ -257,6 +265,8 @@ const browserTest = String.raw`
     vpnSwitch.click()
     await until(() => getComputedStyle(notice).display !== 'none', 'restart notice after saving WireGuard')
     checkBadge(tunnel, false)
+    checkBadge(wireguardHeaderBadge(), false, 'WireGuard')
+    if (!badgeHidden(tailscaleHeaderBadge())) throw new Error('The disabled Tailscale badge remained visible')
     if (vpn.querySelector('.status').textContent.trim()) throw new Error('A successful WireGuard toggle displayed a save status')
     if (getComputedStyle(panel).display === 'none' || panelToggle.getAttribute('aria-expanded') !== 'false')
       throw new Error('VPN settings did not start in a collapsed panel')
@@ -276,6 +286,7 @@ const browserTest = String.raw`
     button(vpn, 'Restart now').click()
     await until(() => vpn.querySelector('#wireguard-status').textContent.includes('Connected'), 'WireGuard status after restart')
     checkBadge(tunnel, true)
+    checkBadge(wireguardHeaderBadge(), true, 'WireGuard')
     if (!tunnel.title.includes('handshake')) throw new Error('WireGuard handshake age was missing')
     if (getComputedStyle(notice).display !== 'none') throw new Error('Restart notice remained after reboot')
     await until(() => tailscaleSwitch.getAttribute('aria-disabled') === 'true', 'WireGuard to block Tailscale')
@@ -515,7 +526,7 @@ const browserTest = String.raw`
     await until(() => liveBadge.textContent.includes('Connected'), 'the connected WireGuard badge')
     liveVpnSwitch.click()
     await until(async () => await savedValue('wireguard_enabled', false) &&
-      badgeHidden(liveBadge) && getComputedStyle(liveNotice).display === 'none',
+      badgeHidden(liveBadge) && badgeHidden(wireguardHeaderBadge()) && getComputedStyle(liveNotice).display === 'none',
       'the tunnel to disconnect and the restart notice to clear')
     const afterWireguard = setting(openCard('Connection'), 'Connect through Tailscale')
     await until(() => afterWireguard.getAttribute('aria-disabled') === 'false', 'live WireGuard disconnect to unlock Tailscale')

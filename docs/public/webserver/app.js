@@ -1801,7 +1801,7 @@
     if (enabled && badge.textContent.trim() !== message)
       setStatus(badge, message, connected ? "green" : "");
   }
-  function updateWireguardStatus(statusEl) {
+  function updateWireguardStatus(statusEl, headerBadge) {
     if (!statusEl) return;
     var running = wireguardSensorOn(S2.wireguard_tunnel_enabled);
     var connected = running && wireguardSensorOn(S2.wireguard_connected);
@@ -1812,11 +1812,11 @@
   function updateWireguardStatusFromPage() {
     updateWireguardStatus(document.getElementById("wireguard-status"));
   }
-  function makeWireguardSettings() {
+  function makeWireguardSettings(header) {
     var body = el("div", "wireguard");
     var tunnelStatus = el("div", "disclosure-badge");
     tunnelStatus.id = "wireguard-status";
-    updateWireguardStatus(tunnelStatus);
+    updateWireguardStatus(tunnelStatus, header == null ? void 0 : header.wireguard);
     var status = el("div", "status mb-12");
     var restartNotice = el("div", "reset-backup-notice mb-12");
     showRestart(false);
@@ -1868,10 +1868,10 @@
       },
       details: panel,
       onChange: function() {
-        updateWireguardStatus(tunnelStatus);
+        updateWireguardStatus(tunnelStatus, header == null ? void 0 : header.wireguard);
         saveSetting("wireguard_enabled", !!S2.wireguard_enabled).then(function() {
           saved();
-        }, () => updateWireguardStatus(tunnelStatus));
+        }, () => updateWireguardStatus(tunnelStatus, header == null ? void 0 : header.wireguard));
       }
     };
     var enabled = toggleSettingRow(wireguardToggle);
