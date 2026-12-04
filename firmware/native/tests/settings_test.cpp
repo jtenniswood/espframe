@@ -548,7 +548,11 @@ int main() {
   assert(current.read());
   assert(current.immich_key == "next-key" && current.slide_seconds == 2);
   assert(current.clock.show && current.clock.format == "12 Hour" && current.clock.timezone == "America/New_York (GMT-5)");
-  assert(current.metadata.needs_time() && !current.metadata.show_location && current.metadata.month_before_day);
+  assert(current.metadata.needs_time() && !current.metadata.show_location &&
+         std::string_view{current.metadata.taken_format()} == "January 1, 2026");
+  assert(Settings::save_playback(R"({"immich_url":"http://photos.test","photo_metadata_date_taken_format":"January 2026"})"));
+  assert(current.read());
+  assert(std::string_view{current.metadata.taken_format()} == "January 2026");
   assert(current.tone.base_enabled && current.tone.base_amount == 32);
   assert(current.tone.night_enabled && current.tone.night_amount == 65);
   assert(current.brightness_day == 42);

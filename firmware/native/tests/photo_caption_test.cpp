@@ -31,9 +31,10 @@ int main(int argc, char **argv) {
   photo.capture_day = sys_days{year(2024)/2/29};
   std::strcpy(photo.city.data(), "São Paulo");
   std::strcpy(photo.country.data(), "Brazil");
+  using TakenFormat = PhotoMetadataSettings::TakenFormat;
   PhotoMetadataSettings settings;
   assert(photo_caption_date(photo, settings, {}) == "29 February, 2024");
-  settings.month_before_day = true;
+  settings.taken_style = TakenFormat::MonthFirst;
   assert(photo_caption_date(photo, settings, {}) == "February 29, 2024");
   settings.relative = true;
   std::tm local{};
@@ -42,23 +43,27 @@ int main(int argc, char **argv) {
   local.tm_mday = 1;
   assert(photo_caption_date(photo, settings, local) == "1 day ago");
   assert(photo_caption_date(photo, settings, {}) == "February 29, 2024");
-  settings.month_before_day = false;
+  settings.taken_style = TakenFormat::DayFirst;
   assert(photo_caption_date(photo, settings, {}) == "29 February, 2024");
   assert(photo_caption_date(PhotoMetadata{}, settings, {}).empty());
 
   settings.language = find_espframe_language("de");
   assert(photo_caption_date(photo, settings, local) == "vor 1 Tag");
   assert(photo_caption_date(photo, settings, {}) == "29 Februar, 2024");
+  settings.taken_style = TakenFormat::MonthYear;
+  assert(photo_caption_date(photo, settings, {}) == "Februar 2024");
+  assert(photo_caption_date(photo, settings, local) == "vor 1 Tag");
+  settings.taken_style = TakenFormat::DayFirst;
   settings.language = find_espframe_language("ru");
   assert(photo_caption_date(photo, settings, {}) == "29 Февраль, 2024");
   settings.language = find_espframe_language("he");
   assert(photo_caption_date(photo, settings, {}) == "2024 ,ראורבפ 29");
-  settings.month_before_day = true;
+  settings.taken_style = TakenFormat::MonthFirst;
   assert(photo_caption_date(photo, settings, {}) == "2024 ,29 ראורבפ");
   local.tm_mday = 12;
   assert(photo_caption_date(photo, settings, local) == "םימי 12 ינפל");
   settings.language = 0;
-  settings.month_before_day = false;
+  settings.taken_style = TakenFormat::DayFirst;
   local.tm_mday = 1;
 
   constexpr uint16_t background = 0x53a9;
@@ -100,6 +105,7 @@ int main(int argc, char **argv) {
   paint(date_as_location.data(), location_photo, location_style, ScreenRotation::Normal, false);
   assert(date_as_location == capture_date_only);
 
+  settings.taken_style = TakenFormat::MonthYear;
   for (size_t language = 1; language < espframe_i18n_catalogue::LANGUAGE_COUNT; ++language) {
     settings.language = static_cast<uint8_t>(language);
     auto localized = blank;

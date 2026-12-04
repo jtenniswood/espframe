@@ -2112,6 +2112,9 @@ static void test_device_translations() {
   assert(format_photo_date_full(2026, 3, 1) == "1 März, 2026");
   assert(format_photo_date_month_day_year(2026, 10, 8) == "Oktober 8, 2026");
   assert(format_photo_date(2026, 12) == "Dez 2026");
+  assert(format_photo_date_month_year(2026, 12) == "Dezember 2026");
+  assert(format_photo_date_month_year(2026, 0).empty());
+  assert(format_photo_date_month_year(0, 12).empty());
   assert(format_photo_date_full(2026, 0, 1).empty());
   assert(format_photo_age(2026, 4, 21, 2026, 4, 21) == "heute");
   assert(format_photo_age(2026, 4, 20, 2026, 4, 21) == "vor 1 Tag");

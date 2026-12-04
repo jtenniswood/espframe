@@ -323,7 +323,12 @@ void read_trial_presentation(nvs_handle_t storage, Settings &settings) {
   settings.metadata.show_date = read_presentation_preference<uint8_t>(storage, "2745824589", 1) != 0;
   settings.metadata.show_location = read_presentation_preference<uint8_t>(storage, "3081973308", 1) != 0;
   settings.metadata.relative = read_presentation_preference<uint32_t>(storage, "3825872665", 1) == 0;
-  settings.metadata.month_before_day = read_presentation_preference<uint32_t>(storage, "1950842049", 0) == 1;
+  using TakenFormat = PhotoMetadataSettings::TakenFormat;
+  switch (read_presentation_preference<uint32_t>(storage, "1950842049", 0)) {
+    case 1: settings.metadata.taken_style = TakenFormat::MonthFirst; break;
+    case 2: settings.metadata.taken_style = TakenFormat::MonthYear; break;
+    default: settings.metadata.taken_style = TakenFormat::DayFirst; break;
+  }
   settings.display_mode = read_presentation_preference<uint32_t>(storage, "3596795592", 0) == 1 ? DisplayMode::Fit
                                                                                                 : DisplayMode::Fill;
   settings.pair_framing = PairFraming::Fill;

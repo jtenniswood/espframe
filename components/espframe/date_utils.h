@@ -275,6 +275,11 @@ inline std::string format_photo_date(int year, int month) {
   return "";
 }
 
+inline std::string format_photo_date_month_year(int year, int month, size_t language = espframe_language_index()) {
+  if (year <= 0 || month < 1 || month > 12) return "";
+  return std::string(espframe_i18n(MONTH_NAMES_FULL[month], language)) + " " + std::to_string(year);
+}
+
 inline std::string format_photo_date_full(int year, int month, int day, size_t language = espframe_language_index()) {
   if (!is_valid_date_parts(year, month, day)) return "";
   return std::to_string(day) + " " + std::string(espframe_i18n(MONTH_NAMES_FULL[month], language)) + ", " + std::to_string(year);

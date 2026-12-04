@@ -180,9 +180,12 @@ std::string photo_caption_date(const PhotoMetadata &metadata, const PhotoMetadat
   std::string date;
   if (settings.relative && local)
     date = format_photo_age(year, month, number, local->tm_year + 1900, local->tm_mon + 1, local->tm_mday, language);
+  else if (settings.taken_style == PhotoMetadataSettings::TakenFormat::MonthYear)
+    date = format_photo_date_month_year(year, month, language);
+  else if (settings.taken_style == PhotoMetadataSettings::TakenFormat::MonthFirst)
+    date = format_photo_date_month_day_year(year, month, number, language);
   else
-    date = settings.month_before_day ? format_photo_date_month_day_year(year, month, number, language)
-                                     : format_photo_date_full(year, month, number, language);
+    date = format_photo_date_full(year, month, number, language);
   if (std::string_view{espframe_i18n_catalogue::LANGUAGES[language]} == "he")
     return hebrew_date_visual_order(date);
   return date;
