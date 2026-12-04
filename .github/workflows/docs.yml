@@ -54,6 +54,9 @@ jobs:
       - name: Build docs
         run: npm run docs:build
 
+      - name: Prepare legacy docs redirects
+        run: python3 docs/.vitepress/legacy-redirects.py
+
       - name: Stage native preview update feed
         env:
           GH_TOKEN: ${{ github.token }}
