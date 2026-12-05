@@ -1,0 +1,84 @@
+# Standalone hardware test. Production firmware supplies its own renderer.
+esphome:
+  name: espframe-xiao-panel-test
+  friendly_name: Espframe XIAO Panel Test
+
+packages:
+  device: !include device/device.yaml
+
+wifi:
+  ap:
+    ssid: Espframe Panel Test
+  reboot_timeout: 0s
+
+captive_portal:
+
+web_server:
+  version: 3
+  local: true
+
+globals:
+  - id: invert_test_pattern
+    type: bool
+    initial_value: 'false'
+  - id: refresh_started_at
+    type: uint32_t
+    initial_value: '0'
+
+button:
+  - platform: template
+    name: Refresh Test Pattern
+    on_press:
+      - script.execute: refresh_test_pattern
+
+script:
+  - id: refresh_test_pattern
+    mode: single
+    then:
+      - lambda: id(refresh_started_at) = millis();
+      - component.update: frame_panel
+      - wait_until:
+          condition:
+            lambda: return !id(frame_panel).is_updating();
+          timeout: 130s
+      - lambda: |-
+          if (id(frame_panel).is_updating() || id(frame_panel).status_has_warning()) {
+            ESP_LOGW("panel_test", "Check panel power, wiring, and BUSY polarity");
+          } else {
+            ESP_LOGI("panel_test", "Refresh and panel sleep completed in %u ms",
+                     static_cast<unsigned>(millis() - id(refresh_started_at)));
+            id(invert_test_pattern) = !id(invert_test_pattern);
+          }
+      - delay: 180s
+
+display:
+  - id: !extend frame_panel
+    lambda: |-
+      const Color white(255, 255, 255);
+      const Color black(0, 0, 0);
+      const Color foreground = id(invert_test_pattern) ? white : black;
+      const Color background = id(invert_test_pattern) ? black : white;
+      const int width = it.get_width();
+      const int height = it.get_height();
+      it.fill(background);
+      it.rectangle(0, 0, width, height, foreground);
+
+      // One through four bars identify the corners clockwise.
+      for (int corner = 0; corner < 4; ++corner) {
+        const int x = corner == 1 || corner == 2 ? width - 50 : 12;
+        const int y = corner >= 2 ? height - 28 : 12;
+        for (int bar = 0; bar <= corner; ++bar)
+          it.filled_rectangle(x + bar * 8, y, 4, 16, foreground);
+      }
+
+      it.filled_rectangle(width / 4, height / 4, width / 4, height / 4, black);
+      it.filled_rectangle(width / 2, height / 4, width / 4, height / 4, white);
+      it.rectangle(width / 4, height / 4, width / 2, height / 4, foreground);
+
+      constexpr uint8_t threshold[4][4] = {
+          {0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+      for (int x = width / 4; x < width * 3 / 4; ++x) {
+        const int level = (x - width / 4) * 17 / (width / 2);
+        for (int y = height * 5 / 8; y < height * 3 / 4; ++y)
+          it.draw_pixel_at(x, y, level > threshold[y % 4][x % 4] ? black : white);
+      }

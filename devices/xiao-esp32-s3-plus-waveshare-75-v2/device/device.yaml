@@ -1,0 +1,32 @@
+esp32:
+  variant: esp32s3
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+
+psram:
+  mode: octal
+  speed: 80MHz
+
+logger:
+  hardware_uart: USB_SERIAL_JTAG
+
+spi:
+  clk_pin: GPIO7  # D8
+  mosi_pin: GPIO9  # D10
+
+display:
+  - platform: epaper_spi
+    id: frame_panel
+    model: Waveshare-7.5in-V2
+    dimensions:
+      width: 800
+      height: 480
+    cs_pin: GPIO2  # D1
+    dc_pin: GPIO4  # D3
+    reset_pin: GPIO5  # D4
+    busy_pin:
+      number: GPIO6  # D5
+      inverted: true
+    full_update_every: 1
+    update_interval: never
