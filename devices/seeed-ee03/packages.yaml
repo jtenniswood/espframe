@@ -8,4 +8,5 @@ substitutions:
 
 packages:
   device: !include device/device.yaml
+  immich_filter: !include ../../common/addon/immich_filter.yaml
   player: !include device/player.yaml

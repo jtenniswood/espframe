@@ -17,6 +17,17 @@ esphome:
           if (!id(immich_api_key_value).empty()) id(immich_key).publish_state("********");
       - component.update: firmware_device_sensor
       - component.update: firmware_version_sensor
+      - wait_until:
+          condition:
+            lambda: return id(immich_filter_boot_restore_complete);
+      - lambda: |-
+          if (id(ee03_album_seeded)) return;
+          id(ee03_album_seeded) = true;
+          const auto album = valid_uuid_csv("${immich_album_id}");
+          if (album.empty() || !id(immich_album_ids).state.empty() ||
+              id(photo_source_select).current_option() != "All Photos") return;
+          id(immich_album_ids).publish_state(album);
+          id(immich_albums_enabled).turn_on();
   project:
     name: jtenniswood.immich-frame
     version: "${firmware_version}"
@@ -27,6 +38,11 @@ wifi:
   reboot_timeout: 0s
 
 captive_portal:
+
+# Date filters need time even though the EE03 never draws a clock.
+time:
+  - platform: sntp
+    id: sntp_time
 
 ota:
   - platform: esphome
@@ -41,11 +57,35 @@ update:
 
 
 http_request:
+  id: http_req
   verify_ssl: ${immich_verify_ssl}
   follow_redirects: false
   timeout: 20s
 
 globals:
+  - id: immich_filter_config
+    type: ImmichFilterConfig
+  - id: ee03_filter_branch
+    type: ImmichFilterBranch
+  - id: ee03_filter_group_index
+    type: uint8_t
+    initial_value: '0'
+  - id: ee03_album_order_index
+    type: int
+    initial_value: '0'
+  - id: ee03_memories_state
+    type: ImmichRequestState
+  - id: ee03_album_pages
+    type: esphome::espframe::EPaperAlbumPages
+  - id: ee03_metadata_scope
+    type: std::string
+  - id: ee03_album_seeded
+    type: bool
+    restore_value: true
+    initial_value: 'false'
+  - id: ee03_metadata_page
+    type: uint32_t
+    initial_value: '1'
   - id: immich_api_key_value
     type: std::string
     restore_value: true
@@ -108,6 +148,12 @@ text:
           id(immich_settings_changed).execute();
 
 text_sensor:
+  - platform: template
+    name: "Immich: Server Version"
+    id: immich_server_version
+    internal: true
+    update_interval: never
+
   - platform: template
     name: "Firmware: Device"
     id: firmware_device_sensor
@@ -202,12 +248,14 @@ interval:
     then:
       - lambda: |-
           using Action = esphome::espframe::EPaperSchedule::Action;
-          if (id(fetch_photo).is_running() || id(start_preview).is_running() || id(compose_photo).is_running() ||
+          if (id(fetch_photo).is_running() || id(ee03_fetch_filtered).is_running() ||
+              id(ee03_fetch_memories).is_running() || id(start_preview).is_running() || id(compose_photo).is_running() ||
               id(incoming_image).is_downloading() || id(refresh_panel).is_running()) return;
 
           const bool configured = is_valid_http_url(normalize_immich_base_url(id(immich_url).state)) &&
                                   !id(immich_api_key_value).empty();
-          const bool can_fetch = configured && wifi::global_wifi_component->is_connected();
+          const bool can_fetch = configured && id(immich_filter_boot_restore_complete) &&
+                                 wifi::global_wifi_component->is_connected();
           switch (esphome::espframe::epaper_schedule().next_action(millis(), can_fetch)) {
             case Action::FETCH_PHOTO:
               id(fetch_photo).execute();
@@ -221,14 +269,34 @@ interval:
           }
 
 script:
+  - id: flush_slots_and_refetch
+    then:
+      - script.stop: fetch_photo
+      - script.stop: ee03_fetch_filtered
+      - script.stop: ee03_fetch_memories
+      - script.stop: start_preview
+      - script.stop: compose_photo
+      - lambda: |-
+          id(incoming_image).abort_download();
+          id(ee03_filter_group_index) = 0;
+          id(ee03_album_order_index) = 0;
+          id(ee03_album_pages).clear();
+          id(ee03_metadata_scope).clear();
+          id(ee03_metadata_page) = 1;
+          esphome::espframe::epaper_schedule().request_next();
   - id: immich_settings_changed
     then:
       - script.stop: fetch_photo
+      - script.stop: ee03_fetch_filtered
+      - script.stop: ee03_fetch_memories
       - script.stop: start_preview
       - script.stop: compose_photo
       - lambda: |-
           id(incoming_image).abort_download();
           id(immich_generation_known) = false;
+          id(ee03_album_pages).clear();
+          id(ee03_metadata_scope).clear();
+          id(immich_server_version).publish_state("Unknown");
           esphome::espframe::epaper_schedule().request_next();
   - id: start_preview
     then:
@@ -248,6 +316,69 @@ script:
       - lambda: esphome::espframe::epaper_schedule().begin_fetch();
       - if:
           condition:
+            lambda: return id(immich_memories_active);
+          then:
+            - script.execute: ee03_fetch_memories
+          else:
+            - script.execute: ee03_fetch_filtered
+  - id: ee03_fetch_memories
+    mode: single
+    then:
+      - if:
+          condition:
+            lambda: return !id(sntp_time).now().is_valid();
+          then:
+            - script.execute: photo_fetch_failed
+            - script.stop: ee03_fetch_memories
+      - lambda: |-
+          id(ee03_memories_state).begin_memory_search(
+              immich_memories_window_days(id(immich_memories_window).current_option()));
+      - repeat:
+          count: !lambda return id(ee03_memories_state).memory_window_radius * 2 + 1;
+          then:
+            - if:
+                condition:
+                  lambda: return !id(ee03_memories_state).memory_request_failed;
+                then:
+                  - http_request.get:
+                      url: !lambda |-
+                        const auto now = id(sntp_time).now();
+                        return normalize_immich_base_url(id(immich_url).state) +
+                            "/api/memories?type=on_this_day&for=" +
+                            immich_format_iso_date_offset(now.year, now.month, now.day_of_month,
+                                id(ee03_memories_state).memory_window_offset);
+                      request_headers:
+                        Accept: application/json
+                        x-api-key: !lambda 'return id(immich_api_key_value).c_str();'
+                      on_response:
+                        - lambda: |-
+                            id(ee03_memories_state).memory_request_failed = response->status_code != 200 ||
+                                !esphome::espframe::sample_immich_memories(response.get(), id(http_req)->get_timeout(),
+                                    id(ee03_memories_state), id(photo_orientation_filter).current_option());
+                      on_error:
+                        - lambda: id(ee03_memories_state).memory_request_failed = true;
+                  - lambda: id(ee03_memories_state).advance_memory_window();
+            - delay: 1ms
+      - lambda: |-
+          auto &state = id(ee03_memories_state);
+          if (state.memory_request_failed || !is_valid_immich_uuid(state.memory_asset_id)) {
+            if (id(immich_memories_fallback).state) id(ee03_fetch_filtered).execute();
+            else id(photo_fetch_failed).execute();
+            return;
+          }
+          if (state.memory_asset_id == id(shown_photo)) {
+            esphome::espframe::epaper_schedule().keep_current_photo(millis());
+            return;
+          }
+          id(incoming_photo) = state.memory_asset_id;
+          id(incoming_url) = normalize_immich_base_url(id(immich_url).state) + "/api/assets/" +
+              state.memory_asset_id + "/thumbnail?size=preview";
+          id(start_preview).execute();
+  - id: ee03_fetch_filtered
+    mode: single
+    then:
+      - if:
+          condition:
             lambda: return !id(immich_generation_known);
           then:
             - http_request.get:
@@ -264,15 +395,47 @@ script:
                           parse_immich_server_version(body, &version, &generation)) {
                         id(immich_generation) = static_cast<uint8_t>(generation);
                         id(immich_generation_known) = true;
+                        id(immich_server_version).publish_state(version);
                       }
       - if:
           condition:
             lambda: return !id(immich_generation_known);
           then:
             - script.execute: photo_fetch_failed
-            - script.stop: fetch_photo
+            - script.stop: ee03_fetch_filtered
+      - script.execute: sync_immich_filter_config
+      - if:
+          condition:
+            lambda: |-
+              const auto &config = id(immich_filter_config);
+              const bool relative_without_time = !id(immich_memories_active) &&
+                id(immich_date_filter_enabled).state &&
+                id(immich_date_filter_mode).current_option() == "Relative Range" &&
+                !id(sntp_time).now().is_valid();
+              return relative_without_time || immich_filter_has_missing_enabled_ids(config) ||
+                !immich_filter_location_is_valid(config) ||
+                (static_cast<ImmichApiGeneration>(id(immich_generation)) == ImmichApiGeneration::V31_FLAT &&
+                 immich_filter_requires_v32(config));
+          then:
+            - script.execute: photo_fetch_failed
+            - script.stop: ee03_fetch_filtered
+      - lambda: |-
+          const auto &config = id(immich_filter_config);
+          const auto generation = static_cast<ImmichApiGeneration>(id(immich_generation));
+          id(ee03_filter_branch) = select_immich_filter_branch(config,
+              id(ee03_filter_group_index), id(ee03_album_order_index),
+              id(immich_album_order).current_option(), generation);
+          if (immich_filter_branch_uses_metadata_search(id(ee03_filter_branch), generation)) {
+            id(ee03_metadata_scope) = build_immich_filter_search_body(
+                config, id(ee03_filter_branch), generation, 5, false, true, 1);
+            id(ee03_metadata_page) = id(ee03_album_pages).page_for(id(ee03_metadata_scope));
+          }
       - http_request.post:
-          url: !lambda return normalize_immich_base_url(id(immich_url).state) + "/api/search/random";
+          url: !lambda |-
+            const bool metadata = immich_filter_branch_uses_metadata_search(id(ee03_filter_branch),
+                static_cast<ImmichApiGeneration>(id(immich_generation)));
+            return normalize_immich_base_url(id(immich_url).state) +
+                (metadata ? "/api/search/metadata" : "/api/search/random");
           capture_response: true
           max_response_buffer_size: 32kB
           request_headers:
@@ -280,19 +443,38 @@ script:
             Content-Type: application/json
             x-api-key: !lambda 'return id(immich_api_key_value).c_str();'
           body: !lambda |-
-            ImmichFilterConfig filters;
-            ImmichFilterBranch branch;
-            branch.album_ids = valid_uuid_csv("${immich_album_id}");
-            return build_immich_filter_search_body(filters, branch,
-                static_cast<ImmichApiGeneration>(id(immich_generation)), 1, false);
+            const auto generation = static_cast<ImmichApiGeneration>(id(immich_generation));
+            const auto &branch = id(ee03_filter_branch);
+            const auto &config = id(immich_filter_config);
+            const bool metadata = immich_filter_branch_uses_metadata_search(branch, generation);
+            const bool orientation_filter = id(photo_orientation_filter).current_option() != "Any";
+            return build_immich_filter_search_body(config, branch, generation, metadata || orientation_filter ? 5 : 1,
+                false, metadata, id(ee03_metadata_page));
           on_response:
             - lambda: |-
                 ImmichAssetMeta asset;
-                const std::string url = response->status_code == 200
-                    ? parse_immich_asset(body, normalize_immich_base_url(id(immich_url).state), &asset)
-                    : std::string();
-                if (url.empty() || asset.asset_id == id(shown_photo)) {
+                const auto generation = static_cast<ImmichApiGeneration>(id(immich_generation));
+                const bool metadata = immich_filter_branch_uses_metadata_search(id(ee03_filter_branch), generation);
+                const auto base = normalize_immich_base_url(id(immich_url).state);
+                const std::string orientation = id(photo_orientation_filter).current_option();
+                std::string url;
+                if (response->status_code == 200) {
+                  if (metadata) {
+                    url = parse_immich_metadata_asset(body, base, &asset, orientation);
+                    size_t count = 0;
+                    if (parse_immich_metadata_item_count(body, &count)) {
+                      id(ee03_album_pages).advance(id(ee03_metadata_scope), id(ee03_metadata_page), count >= 5);
+                    }
+                  } else {
+                    url = parse_immich_asset(body, base, &asset, orientation);
+                  }
+                }
+                if (url.empty()) {
                   id(photo_fetch_failed).execute();
+                  return;
+                }
+                if (asset.asset_id == id(shown_photo)) {
+                  esphome::espframe::epaper_schedule().keep_current_photo(millis());
                   return;
                 }
                 id(incoming_photo) = asset.asset_id;

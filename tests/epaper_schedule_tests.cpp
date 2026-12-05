@@ -1,3 +1,4 @@
+#include "components/espframe/epaper_album_pages.h"
 #include "components/espframe/epaper_schedule.h"
 
 #include <cassert>
@@ -6,6 +7,29 @@ using esphome::espframe::EPaperSchedule;
 using Action = EPaperSchedule::Action;
 
 int main() {
+  esphome::espframe::EPaperAlbumPages album_pages;
+  assert(album_pages.page_for("family") == 1);
+  album_pages.advance("family", 1, true);
+  album_pages.advance("trips", 1, true);
+  album_pages.advance("trips", 2, true);
+  assert(album_pages.page_for("family") == 2);
+  assert(album_pages.page_for("trips") == 3);
+  album_pages.advance("trips", 3, false);
+  assert(album_pages.page_for("trips") == 1);
+  assert(album_pages.page_for("family") == 2);
+  album_pages.clear();
+  assert(album_pages.page_for("family") == 1);
+
+  {
+    esphome::espframe::EPaperSchedule player;
+    player.start_refresh(1000);
+    player.finish_refresh(1000, true);
+    player.keep_current_photo(901000);
+    assert(player.next_action(1800999, true) == esphome::espframe::EPaperSchedule::Action::NONE);
+    assert(player.next_action(1801000, true) == esphome::espframe::EPaperSchedule::Action::FETCH_PHOTO);
+    assert(player.next_action(86401000, true) == esphome::espframe::EPaperSchedule::Action::REFRESH_LAST_FRAME);
+  }
+
   EPaperSchedule schedule;
   assert(schedule.next_action(0, false) == Action::NONE);
   assert(schedule.next_action(0, true) == Action::FETCH_PHOTO);

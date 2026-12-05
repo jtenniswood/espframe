@@ -1,0 +1,58 @@
+# Refill the Guition slideshow after its shared photo filters change.
+script:
+  - id: flush_slots_and_refetch
+    mode: single
+    then:
+      - script.stop: immich_fetch_memory_into_slot
+      - script.stop: immich_fetch_memory_window_day
+      - script.stop: immich_fetch_memory_asset
+      - script.stop: immich_memory_fallback_or_empty
+      - script.stop: immich_memory_request_failed
+      - script.execute: sync_immich_filter_config
+      - delay: 1ms
+      - lambda: |-
+          id(immich_request_state).empty_branch_attempts = 0;
+          id(immich_request_state).empty_id_attempts = 0;
+          id(immich_request_state).reuse_active_filter_branch = false;
+          id(immich_request_state).filter_apply_pending = true;
+          id(immich_request_state).invalidate_photo_source_requests();
+      - if:
+          condition:
+            lambda: |-
+              const auto &config = id(immich_filter_config);
+              return immich_filter_has_missing_enabled_ids(config) ||
+                !immich_filter_location_is_valid(config) ||
+                (id(immich_request_state).api_generation == ImmichApiGeneration::V31_FLAT &&
+                 immich_filter_requires_v32(config));
+          then:
+            - logger.log:
+                level: DEBUG
+                tag: immich
+                format: "Photo source apply deferred until source IDs are restored"
+            - script.execute:
+                id: show_photo_source_empty_state
+                memories_source: false
+            - script.execute: immich_retry_config_ready
+            - script.stop: flush_slots_and_refetch
+      - script.execute: hide_photo_source_empty_state
+      - lambda: |-
+          id(immich_request_state).filter_apply_pending = false;
+          // Album metadata fallback pages depend on the active source and
+          // filters, so discard their RAM-only cursors whenever this applies.
+          id(immich_request_state).reset_album_metadata_fallbacks();
+          id(immich_candidate_pool).clear();
+          // A flush discards every slot, so it has to discard the work that was
+          // filling them too. Clearing `ready` while leaving fetch_in_flight set
+          // orphans the flag: request_prefetch() and the slideshow interval both
+          // gate on it, so the refill this flush is about to request either
+          // defers or never runs at all. Abort the downloads and clear the
+          // tracking first.
+          id(immich_img_0).abort_download();
+          id(immich_img_1).abort_download();
+          id(immich_img_2).abort_download();
+          id(immich_portrait_left).abort_download();
+          id(immich_portrait_right).abort_download();
+          id(immich_portrait_preload_left).abort_download();
+          id(immich_portrait_preload_right).abort_download();
+          id(espframe_core).slideshow().invalidate_filter_slots();
+      - script.execute: immich_fetch_into_slot

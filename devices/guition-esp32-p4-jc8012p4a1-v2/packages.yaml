@@ -25,6 +25,7 @@ packages:
   connectivity: !include ../../common/addon/connectivity.yaml
   immich_config: !include ../../common/addon/immich_config.yaml
   immich_filter: !include ../../common/addon/immich_filter.yaml
+  immich_filter_slots: !include ../../common/addon/immich_filter_slots.yaml
   backlight: !include ../../common/addon/backlight.yaml
   backlight_sched: !include ../../common/addon/backlight_schedule.yaml
   time_sync: !include ../../common/addon/time.yaml

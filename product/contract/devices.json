@@ -98,6 +98,10 @@
         "path": "../../common/addon/immich_filter.yaml"
       },
       {
+        "alias": "immich_filter_slots",
+        "path": "../../common/addon/immich_filter_slots.yaml"
+      },
+      {
         "alias": "backlight",
         "path": "../../common/addon/backlight.yaml"
       },
@@ -338,6 +342,10 @@
       {
         "alias": "immich_filter",
         "path": "../../common/addon/immich_filter.yaml"
+      },
+      {
+        "alias": "immich_filter_slots",
+        "path": "../../common/addon/immich_filter_slots.yaml"
       },
       {
         "alias": "backlight",
@@ -584,6 +592,10 @@
         "path": "../../common/addon/immich_filter.yaml"
       },
       {
+        "alias": "immich_filter_slots",
+        "path": "../../common/addon/immich_filter_slots.yaml"
+      },
+      {
         "alias": "backlight",
         "path": "../../common/addon/backlight.yaml"
       },
@@ -776,6 +788,10 @@
       {
         "alias": "device",
         "path": "device/device.yaml"
+      },
+      {
+        "alias": "immich_filter",
+        "path": "../../common/addon/immich_filter.yaml"
       },
       {
         "alias": "player",
