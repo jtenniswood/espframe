@@ -543,7 +543,19 @@
           status.textContent = "Next photo queued for the next available refresh.";
         }).catch(function () { status.textContent = "Could not queue the next photo."; });
       }));
-      dispBody.append(playback, status);
+      var playbackStatus = el("div", "status");
+      playbackStatus.id = "ee03-playback-status";
+      playbackStatus.setAttribute("role", "status");
+      playbackStatus.textContent = ee03PlaybackStatus;
+      dispBody.append(playback, playbackStatus, status);
+      if (!ee03PlaybackStatus) {
+        safeGet(eid("text_sensor", "Photos: Playback Status")).then(function (state) {
+          if (state && !ee03PlaybackStatus) {
+            ee03PlaybackStatus = state.value || state.state || "";
+            playbackStatus.textContent = ee03PlaybackStatus;
+          }
+        });
+      }
       safeGet(eid("switch", "Pause Slideshow")).then(function (state) {
         if (state) updatePause(state.value === true || state.state === "ON");
       });

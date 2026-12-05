@@ -4,7 +4,10 @@
     if (!d || !d.id) return;
     var id = d.id;
     var stateSpec = ENTITY_STATE_MAP[id];
-    if (id === "update/Firmware: Update") {
+    if (id === "text_sensor/Photos: Playback Status") {
+      var status = document.getElementById("ee03-playback-status");
+      if (status) status.textContent = ee03PlaybackStatus;
+    } else if (id === "update/Firmware: Update") {
       refreshFirmwareUi();
     } else if (stateSpec && stateSpec.key === "firmware_device") {
       S.firmware_versions_loaded = false;

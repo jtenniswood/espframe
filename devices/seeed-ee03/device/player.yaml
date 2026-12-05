@@ -94,6 +94,12 @@ globals:
   - id: ee03_setup_card
     type: bool
     initial_value: 'false'
+  - id: ee03_photo_unavailable
+    type: bool
+    initial_value: 'false'
+  - id: ee03_panel_update_failed
+    type: bool
+    initial_value: 'false'
   - id: immich_filter_config
     type: ImmichFilterConfig
   - id: ee03_filter_branch
@@ -180,6 +186,12 @@ text:
 
 text_sensor:
   - platform: template
+    name: "Photos: Playback Status"
+    id: ee03_playback_status
+    entity_category: diagnostic
+    update_interval: never
+
+  - platform: template
     name: "Immich: Server Version"
     id: immich_server_version
     internal: true
@@ -214,6 +226,7 @@ button:
 switch:
   - platform: template
     name: Pause Slideshow
+    id: ee03_pause_slideshow
     optimistic: true
     restore_mode: RESTORE_DEFAULT_OFF
     on_turn_on:
@@ -279,14 +292,32 @@ interval:
     then:
       - lambda: |-
           using Action = esphome::espframe::EPaperSchedule::Action;
-          if (id(fetch_photo).is_running() || id(ee03_fetch_filtered).is_running() ||
-              id(ee03_fetch_memories).is_running() || id(start_preview).is_running() || id(compose_photo).is_running() ||
-              id(incoming_image).is_downloading() || id(refresh_panel).is_running()) return;
-
+          const bool fetching = id(fetch_photo).is_running() || id(ee03_fetch_filtered).is_running() ||
+                                id(ee03_fetch_memories).is_running() || id(start_preview).is_running() ||
+                                id(compose_photo).is_running() || id(incoming_image).is_downloading();
+          const bool updating_panel = id(refresh_panel).is_running();
+          const bool wifi_connected = wifi::global_wifi_component->is_connected();
           const bool configured = is_valid_http_url(normalize_immich_base_url(id(immich_url).state)) &&
                                   !id(immich_api_key_value).empty();
-          const bool can_fetch = configured && id(immich_filter_boot_restore_complete) &&
-                                 wifi::global_wifi_component->is_connected();
+          const char *status = "Waiting for the next photo";
+          if (updating_panel)
+            status = "Sending image to panel";
+          else if (id(ee03_panel_update_failed) || id(frame_panel).is_failed())
+            status = "Panel update failed. Check the display connection.";
+          else if (!wifi_connected)
+            status = "Waiting for Wi-Fi";
+          else if (!configured)
+            status = "Connect Immich to show photos";
+          else if (fetching)
+            status = "Fetching an Immich photo";
+          else if (id(ee03_photo_unavailable))
+            status = "Photo unavailable. Check the Immich connection and photo filters.";
+          else if (id(ee03_pause_slideshow).state)
+            status = "Slideshow paused";
+          if (id(ee03_playback_status).state != status) id(ee03_playback_status).publish_state(status);
+
+          if (fetching || updating_panel) return;
+          const bool can_fetch = configured && id(immich_filter_boot_restore_complete) && wifi_connected;
           switch (esphome::espframe::epaper_schedule().next_action(millis(), can_fetch)) {
             case Action::FETCH_PHOTO:
               id(fetch_photo).execute();
@@ -309,6 +340,7 @@ script:
       - script.stop: compose_photo
       - lambda: |-
           id(incoming_image).abort_download();
+          id(ee03_photo_unavailable) = false;
           id(ee03_filter_group_index) = 0;
           id(ee03_album_order_index) = 0;
           id(ee03_album_pages).clear();
@@ -324,6 +356,7 @@ script:
       - script.stop: compose_photo
       - lambda: |-
           id(incoming_image).abort_download();
+          id(ee03_photo_unavailable) = false;
           id(immich_generation_known) = false;
           id(ee03_album_pages).clear();
           id(ee03_metadata_scope).clear();
@@ -339,6 +372,7 @@ script:
   - id: photo_fetch_failed
     then:
       - lambda: |-
+          id(ee03_photo_unavailable) = true;
           ESP_LOGW("epaper", "Photo unavailable; keeping the last frame");
           esphome::espframe::epaper_schedule().fetch_failed(millis());
   - id: fetch_photo
@@ -398,6 +432,7 @@ script:
             return;
           }
           if (state.memory_asset_id == id(shown_photo)) {
+            id(ee03_photo_unavailable) = false;
             esphome::espframe::epaper_schedule().keep_current_photo(millis());
             return;
           }
@@ -505,6 +540,7 @@ script:
                   return;
                 }
                 if (asset.asset_id == id(shown_photo)) {
+                  id(ee03_photo_unavailable) = false;
                   esphome::espframe::epaper_schedule().keep_current_photo(millis());
                   return;
                 }
@@ -561,13 +597,16 @@ script:
           timeout: 130s
       - lambda: |-
           if (id(frame_panel).is_in_loop_state() || id(frame_panel).status_has_warning() || id(frame_panel).is_failed()) {
+            id(ee03_panel_update_failed) = true;
             ESP_LOGW("epaper", "Panel refresh failed");
             id(frame_to_draw).reset();
             esphome::espframe::epaper_schedule().start_refresh(millis());
             if (id(refresh_is_photo)) esphome::espframe::epaper_schedule().request_next();
             return;
           }
+          id(ee03_panel_update_failed) = false;
           if (id(refresh_is_photo)) {
+            id(ee03_photo_unavailable) = false;
             id(shown_photo) = id(incoming_photo);
             id(last_frame) = std::move(id(frame_to_draw));
           }

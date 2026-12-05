@@ -1887,6 +1887,11 @@ function smokeAssertionsForScenario(scenario) {
           expandCard("Frequency");
           requireSelectIncludes("Slideshow Interval", ["3 minutes", "15 minutes", "24 hours"]);
           requireSelectExcludes("Slideshow Interval", ["15 seconds", "2 minutes"]);
+          const playbackStatus = document.querySelector("#ee03-playback-status");
+          for (const value of ["Fetching an Immich photo", "Sending image to panel", "Panel update failed."]) {
+            window.__smoke.eventSource.dispatch("state", { name_id: "text_sensor/Photos: Playback Status", value });
+            await waitFor(() => playbackStatus.textContent === value, 4000, "EE03 playback status " + value);
+          }
           clickButton("Next Photo");
           await waitFor(() => window.__smoke.posts.some(url => url.includes("Next Photo/press")),
             4000, "next photo request");
