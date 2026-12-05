@@ -240,6 +240,12 @@ void OnlineImage::update() {
 
   ESP_LOGD(TAG, "Starting download");
   size_t total_size = this->downloader_->content_length;
+  if (this->max_download_size_ && (total_size == 0 || total_size > this->max_download_size_)) {
+    ESP_LOGW(TAG, "Image content length %zu is missing or exceeds limit %zu", total_size, this->max_download_size_);
+    this->end_connection_();
+    this->download_error_callback_.call();
+    return;
+  }
 
   ImageFormat resolved = this->detect_format_();
 
