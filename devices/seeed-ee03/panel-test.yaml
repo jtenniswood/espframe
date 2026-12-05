@@ -1,0 +1,61 @@
+# EE03 bench firmware. A manual refresh keeps the panel unchanged during Wi-Fi setup.
+esphome:
+  name: espframe-ee03-panel-test
+  friendly_name: Espframe EE03 Panel Test
+
+packages:
+  device: !include device/device.yaml
+
+wifi:
+  ap:
+    ssid: Espframe EE03 Panel Test
+  reboot_timeout: 0s
+
+captive_portal:
+
+web_server:
+  version: 3
+  local: true
+
+globals:
+  - id: reverse_gradient
+    type: bool
+    initial_value: 'false'
+
+button:
+  - platform: template
+    name: Refresh Grayscale Test
+    on_press:
+      - script.execute: refresh_test_pattern
+
+script:
+  - id: refresh_test_pattern
+    mode: single
+    then:
+      - component.update: frame_panel
+      - lambda: id(reverse_gradient) = !id(reverse_gradient);
+      - delay: 3min
+
+display:
+  - id: !extend frame_panel
+    lambda: |-
+      const Color white(255, 255, 255);
+      const Color black(0, 0, 0);
+      const int width = it.get_width();
+      const int height = it.get_height();
+      it.fill(white);
+      it.rectangle(0, 0, width, height, black);
+
+      for (int corner = 0; corner < 4; ++corner) {
+        const int x = corner == 1 || corner == 2 ? width - 60 : 16;
+        const int y = corner >= 2 ? height - 36 : 16;
+        for (int bar = 0; bar <= corner; ++bar)
+          it.filled_rectangle(x + bar * 10, y, 5, 20, black);
+      }
+
+      for (int column = 0; column < 16; ++column) {
+        const uint8_t gray = (id(reverse_gradient) ? 15 - column : column) * 17;
+        const int x = (column + 2) * width / 20;
+        const int next_x = (column + 3) * width / 20;
+        it.filled_rectangle(x, height / 3, next_x - x, height / 3, Color(gray, gray, gray));
+      }

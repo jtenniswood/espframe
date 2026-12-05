@@ -1,0 +1,27 @@
+esp32:
+  variant: esp32s3
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+
+psram:
+  mode: octal
+  speed: 80MHz
+
+# The EE03 uses the UART pins for panel power enable and chip select.
+logger:
+  hardware_uart: USB_SERIAL_JTAG
+
+spi:
+  clk_pin: GPIO7
+  miso_pin: GPIO8
+  mosi_pin: GPIO9
+
+display:
+  - platform: it8951
+    id: frame_panel
+    model: Seeed-EE03
+    enable_pin: GPIO43
+    grayscale: true
+    update_mode: GC16
+    update_interval: never
