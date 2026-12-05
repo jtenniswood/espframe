@@ -9,12 +9,14 @@ import esphome.final_validate as fv
 from esphome.const import CONF_ID, CONF_SETUP_PRIORITY
 from esphome.core import CORE
 
+CONF_DISPLAY_KIND = "display_kind"
 CONF_MEMORY_DIAGNOSTICS = "memory_diagnostics"
 CONF_MEMORY_BEFORE_ID = "memory_before_id"
 CONF_MEMORY_AFTER_ID = "memory_after_id"
 
 CODEOWNERS = ["@jtenniswood"]
 DEPENDENCIES = ["json", "web_server_base"]
+AUTO_LOAD = ["time"]
 
 espframe_ns = cg.esphome_ns.namespace("espframe")
 EspFrameComponent = espframe_ns.class_("EspFrameComponent", cg.Component)
@@ -24,6 +26,7 @@ MemorySetupProbe = espframe_ns.class_("MemorySetupProbe", cg.Component)
 CONFIG_SCHEMA = cv.Schema(
     {
         cv.GenerateID(): cv.declare_id(EspFrameComponent),
+        cv.Optional(CONF_DISPLAY_KIND): cv.one_of("it8951"),
         cv.Optional(CONF_MEMORY_DIAGNOSTICS, default=False): cv.boolean,
         cv.GenerateID(CONF_MEMORY_BEFORE_ID): cv.declare_id(MemorySetupProbe),
         cv.GenerateID(CONF_MEMORY_AFTER_ID): cv.declare_id(MemorySetupProbe),
@@ -69,6 +72,8 @@ def _register_psram_bss_component():
 async def to_code(config):
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
+    if CONF_DISPLAY_KIND in config:
+        cg.add(var.set_display_kind(config[CONF_DISPLAY_KIND]))
     # Make the helper functions and structs available to YAML lambdas generated
     # for the device package.
     cg.add_global(cg.RawStatement('#include "esphome/components/espframe/espframe_component.h"'))

@@ -214,6 +214,7 @@ const scenarios = [
   { name: "refresh-startup-legacy-snapshot", configured: true, width: 1280, height: 900, slowStartup: true, legacyConfigurationSnapshot: true },
   { name: "refresh-startup-late", configured: true, width: 1280, height: 900, slowStartup: true, startupDelayMs: 5000 },
   { name: "refresh-startup-pending", configured: true, width: 1280, height: 900, slowStartup: true, startupDelayMs: 5000, noStartupSse: true },
+  { name: "ee03-wizard", configured: false, epaper: true, width: 1280, height: 900 },
   { name: "wizard", configured: false, width: 1280, height: 900 },
   { name: "wizard-delayed-identity", configured: false, width: 390, height: 900, identity: true, delayedIdentity: true },
   { name: "wizard-delayed-identity-legacy", configured: false, width: 390, height: 900, identity: false, delayedIdentity: true },
@@ -245,6 +246,14 @@ const scenarios = [
   { name: "screen-tone-schedule", configured: true, width: 1280, height: 900 },
   { name: "daily-settings-controls", configured: true, width: 1280, height: 900 },
   { name: "wireguard-settings", configured: true, wireguardAvailable: true, width: 1280, height: 900 },
+  {
+    name: "ee03-settings",
+    configured: true,
+    width: 1280,
+    height: 900,
+    epaper: true,
+    importFixture: { version: 3, frequency: { interval: "15 seconds" }, screen: { brightness_day: 90 } }
+  },
   { name: "backup-import-success", configured: true, width: 1280, height: 900, importFixture: validBackupFixture },
   { name: "backup-import-key-guidance", configured: true, apiKeyConfigured: false, width: 1280, height: 900, importFixture: validBackupFixture },
   { name: "backup-import-read-failure", configured: true, width: 1280, height: 900, importFixture: validBackupFixture, fileReadFailure: true },
@@ -497,6 +506,9 @@ function browserScriptForScenario(scenario) {
         if (key === "api_key" || key === "wireguard_private_key") return;
         if (Object.prototype.hasOwnProperty.call(endpointValues, name)) values[key] = endpointValues[name];
       });
+      if (${JSON.stringify(!!scenario.epaper)}) {
+        return { display_kind: "it8951", immich_url: values.immich_url, interval: values.interval };
+      }
       return values;
     }
 
@@ -1860,6 +1872,34 @@ function smokeAssertionsForScenario(scenario) {
             if (document.querySelector(".frame-reconnect-dialog")) throw new Error("Clearing back to boot default needs no restart");
             if (document.documentElement.scrollWidth > window.innerWidth + 4) throw new Error("Name card overflows mobile viewport");
           }
+        } else if (${JSON.stringify(scenario.name === "ee03-wizard")}) {
+          await waitFor(() => buttonByText("Connect"), 8000, "EE03 connection step");
+          setInputByLabel("Immich Server URL", "setup.photos.example.com/");
+          setInputByLabel("API Key", "setup-api-key");
+          clickButton("Connect");
+          await waitFor(() => pageText().includes("Frequency"), 8000, "EE03 settings after connection");
+          if (document.querySelector(".wizard-steps") || pageText().includes("Clock & timezone"))
+            throw new Error("EE03 onboarding asked for LCD clock settings");
+        } else if (${JSON.stringify(!!scenario.epaper)}) {
+          await waitFor(() => pageText().includes("Frequency"), 8000, "EE03 playback controls");
+          clickTab("Immich");
+          expandCard("Frequency");
+          requireSelectIncludes("Slideshow Interval", ["3 minutes", "15 minutes", "24 hours"]);
+          requireSelectExcludes("Slideshow Interval", ["15 seconds", "2 minutes"]);
+          clickButton("Next Photo");
+          await waitFor(() => window.__smoke.posts.some(url => url.includes("Next Photo/press")),
+            4000, "next photo request");
+          clickButton("Pause");
+          await waitFor(() => buttonByText("Resume"), 4000, "pause playback");
+          clickTab("Device");
+          if (["Screen Brightness", "Screen Tone", "Night Schedule", "Portrait Pairing", "Connection Timeout",
+            "WiFi firmware", "Previous firmware", "Slideshow Progress Ring"].some(name => pageText().includes(name)))
+            throw new Error("Unsupported LCD or WiFi coprocessor settings are visible on the EE03");
+          clickButton("Import");
+          await waitFor(() => pageText().includes("Backup restored successfully"), 8000, "EE03 backup import");
+          requireLatestPostValue("EE03 restored interval", "Photos: Slideshow Interval", "3 minutes");
+          if (hasConfigurationPost("Screen: Daytime Brightness"))
+            throw new Error("Backup posted an unsupported LCD brightness setting");
         } else if (${JSON.stringify(!!scenario.filterCompatibilityVersion)}) {
           await waitFor(() => pageText().indexOf("Filters") !== -1, 8000, "photo filters");
           await new Promise((resolve) => setTimeout(resolve, 300));

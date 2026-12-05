@@ -19,6 +19,8 @@ class EspFrameComponent : public Component, public ConfigurationUpdateScheduler 
  public:
   EspFrameComponent() : configuration_api_(this, &this->reset_), reset_api_(&this->reset_), identity_api_(&this->identity_) {}
 
+  void set_display_kind(const char *kind) { this->configuration_api_.set_display_kind(kind); }
+
   void setup() override {
     this->reset_.setup();
     this->identity_.setup();

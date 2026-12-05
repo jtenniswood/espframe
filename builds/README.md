@@ -6,6 +6,7 @@ Run the ESPHome build for your display revision from the repository root.
 docker run --rm -v "${PWD}:/config" ghcr.io/esphome/esphome:2026.11.1 compile /config/builds/guition-esp32-p4-jc8012p4a1.factory.yaml
 docker run --rm -v "${PWD}:/config" ghcr.io/esphome/esphome:2026.11.1 compile /config/builds/guition-esp32-p4-jc8012p4a1-v2.factory.yaml
 docker run --rm -v "${PWD}:/config" ghcr.io/esphome/esphome:2026.11.1 compile /config/builds/guition-esp32-p4-jc8012p4a1-v3.factory.yaml
+docker run --rm -v "${PWD}:/config" ghcr.io/esphome/esphome:2026.11.1 compile /config/builds/seeed-ee03.factory.yaml
 ```
 
 For ESPHome 2026.11.1, you can pass `-s esp32_hosted_legacy_reset false` before

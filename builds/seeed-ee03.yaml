@@ -1,0 +1,8 @@
+packages:
+  build: !include seeed-ee03.factory.yaml
+
+external_components:
+  - source:
+      type: local
+      path: ../components
+    components: [captive_portal, remote_image, espframe]

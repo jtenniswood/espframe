@@ -138,6 +138,7 @@ jobs:
             ${{ needs.release-metadata.outputs.release_esphome_cache_key_prefix }}-${{ matrix.slug }}-
 
       - name: Build legacy-layout native firmware
+        if: matrix.chip == 'ESP32-P4'
         env:
           NATIVE_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || inputs.native_candidate_version || format('v0.{0}.{1}', github.run_number, github.run_attempt) }}
           DEVICE_SLUG: ${{ matrix.slug }}

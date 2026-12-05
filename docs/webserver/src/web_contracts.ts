@@ -57,6 +57,7 @@ interface ProductSetting {
 }
 
 interface RuntimeState {
+  display_kind?: "it8951";
   immich_filter_support?: "unknown" | "legacy" | "structured";
   portrait_pair_framing?: string;
   photo_source_mode?: string;

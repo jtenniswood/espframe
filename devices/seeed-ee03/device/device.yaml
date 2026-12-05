@@ -1,3 +1,7 @@
+substitutions:
+  espframe_component_url: "https://github.com/jtenniswood/espframe"
+  espframe_component_ref: "main"
+
 esp32:
   variant: esp32s3
   flash_size: 16MB
@@ -21,7 +25,64 @@ display:
   - platform: it8951
     id: frame_panel
     model: Seeed-EE03
+    dimensions:
+      width: 1872
+      height: 1404
+    cs_pin: GPIO44
+    reset_pin: GPIO38
+    busy_pin: GPIO4
     enable_pin: GPIO43
     grayscale: true
     update_mode: GC16
     update_interval: never
+
+api:
+  encryption:
+  reboot_timeout: 0s
+
+web_server:
+  port: 80
+  version: 3
+  include_internal: true
+  # ESPHome resolves asset includes from the user's main /config directory,
+  # not from this remote package checkout. Use the published app here; local
+  # factory and CI builds override this and embed the same app for offline use.
+  js_url: "https://jtenniswood.github.io/espframe/webserver/app.js"
+  sorting_groups:
+    - id: sg_connection
+      name: "Connection"
+      sorting_weight: 10
+    - id: sg_photos
+      name: "Photos"
+      sorting_weight: 20
+    - id: sg_device
+      name: "Device"
+      sorting_weight: 25
+    - id: sg_screen
+      name: "Screen"
+      sorting_weight: 30
+    - id: sg_clock
+      name: "Clock"
+      sorting_weight: 35
+    - id: sg_firmware
+      name: "Firmware"
+      sorting_weight: 40
+    - id: sg_wifi
+      name: "WiFi"
+      sorting_weight: 45
+    - id: sg_developer
+      name: "Developer"
+      sorting_weight: 90
+
+external_components:
+  - source:
+      type: git
+      url: ${espframe_component_url}
+      ref: ${espframe_component_ref}
+      path: components
+    components: [captive_portal, remote_image, espframe]
+    refresh: 0s
+
+espframe:
+  id: espframe_core
+  display_kind: it8951

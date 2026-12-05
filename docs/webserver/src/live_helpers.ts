@@ -104,7 +104,7 @@
     var f = field(labelText);
     var current = opts.current !== undefined ? opts.current : S[key];
     f.appendChild(
-      selectFromOptions(productSettingOptions(key, opts.includeDeveloper), current, function (v) {
+      selectFromOptions(opts.values || productSettingOptions(key, opts.includeDeveloper), current, function (v) {
         saveSetting(key, v);
         if (opts.onChange) opts.onChange(v);
       }, opts.optionDisplayFn)

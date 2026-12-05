@@ -175,6 +175,8 @@ def check_screen_rotation_metadata(product: dict, errors: list[str]) -> None:
                 continue
             marker = f'screen_rotation_{user_option}: "{native_option}"'
             for device in product["devices"]:
+                if device.get("display_kind") == "it8951":
+                    continue
                 package_yaml = str(device.get("package_yaml", "")).strip()
                 if package_yaml:
                     require_contains(read(ROOT / package_yaml, errors), marker, package_yaml, errors)
