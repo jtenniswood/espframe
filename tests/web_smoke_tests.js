@@ -507,7 +507,8 @@ function browserScriptForScenario(scenario) {
         if (Object.prototype.hasOwnProperty.call(endpointValues, name)) values[key] = endpointValues[name];
       });
       if (${JSON.stringify(!!scenario.epaper)}) {
-        return { display_kind: "it8951", immich_url: values.immich_url, interval: values.interval };
+        const keys = ["immich_url", "interval", "photo_source", "photo_orientation", "memories_window", "memories_fallback"];
+        return Object.fromEntries([["display_kind", "it8951"], ...keys.filter(key => key in values).map(key => [key, values[key]])]);
       }
       return values;
     }
@@ -1891,6 +1892,14 @@ function smokeAssertionsForScenario(scenario) {
             4000, "next photo request");
           clickButton("Pause");
           await waitFor(() => buttonByText("Resume"), 4000, "pause playback");
+          expandCard("Filters");
+          setSelect("Photo Orientation", "Portrait Only");
+          expandCard("Memories");
+          toggleByText("Show Memories Only").click();
+          await waitFor(() => hasConfigurationPost("Photos: Orientation") &&
+            hasConfigurationPost("Photos: Source"), 4000, "EE03 photo source controls");
+          requireLatestPostValue("EE03 orientation", "Photos: Orientation", "Portrait Only");
+          requireLatestPostValue("EE03 On This Day", "Photos: Source", "Memories");
           clickTab("Device");
           if (["Screen Brightness", "Screen Tone", "Night Schedule", "Portrait Pairing", "Connection Timeout",
             "WiFi firmware", "Previous firmware", "Slideshow Progress Ring"].some(name => pageText().includes(name)))

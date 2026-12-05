@@ -44,7 +44,7 @@
   function renderSettingsCardEntriesForTab(tabId) {
     var renderers = settingsCardRenderers();
     var epaperCards = ["makeConnectionCard", "makeFrequencyCard", "makeFrameNameCard",
-      "makeBackupCard", "makeFirmwareCard", "makeResetCard"];
+      "makeBackupCard", "makeFirmwareCard", "makeResetCard", "makeFiltersCard", "makeMemoriesCard"];
     if (!Array.isArray(WEB_UI_CARDS) || !WEB_UI_CARDS.length) return [];
     return WEB_UI_CARDS.filter(function (card) {
       return card && card.tab === tabId &&

@@ -2266,6 +2266,7 @@
   }
   function makeFiltersCard() {
     var body = el("div");
+    if (isEpaperDisplay()) body.appendChild(productSelectSettingField("Photo Orientation", "photo_orientation"));
     var memoriesActive = S2.photo_source === "Memories";
     var filterCard;
     function filtersActive() {
@@ -3973,7 +3974,9 @@
       "makeFrameNameCard",
       "makeBackupCard",
       "makeFirmwareCard",
-      "makeResetCard"
+      "makeResetCard",
+      "makeFiltersCard",
+      "makeMemoriesCard"
     ];
     if (!Array.isArray(WEB_UI_CARDS) || !WEB_UI_CARDS.length) return [];
     return WEB_UI_CARDS.filter(function(card) {

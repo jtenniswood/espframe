@@ -620,6 +620,7 @@
 
   function makeFiltersCard() {
     var body = el("div");
+    if (isEpaperDisplay()) body.appendChild(productSelectSettingField("Photo Orientation", "photo_orientation"));
     var memoriesActive = S.photo_source === "Memories";
     var filterCard: HTMLElement;
     function filtersActive() {

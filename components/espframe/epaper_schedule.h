@@ -45,6 +45,13 @@ class EPaperSchedule {
     this->retry_delay_ = this->retry_delay_ == 0 ? 30'000 : std::min<uint32_t>(900'000, this->retry_delay_ * 2);
     this->next_pending_ |= this->manual_fetch_;
   }
+  // A library can return the current photo again. Keep the slideshow on its
+  // normal cadence without spending an e-paper refresh or resetting maintenance.
+  void keep_current_photo(uint32_t now) {
+    this->last_photo_ = now;
+    this->retry_delay_ = 0;
+  }
+
   void start_refresh(uint32_t now) {
     this->has_refresh_attempt_ = true;
     this->last_refresh_attempt_ = now;
