@@ -62,6 +62,11 @@
       "generator": "scripts/generate_assets.py"
     },
     {
+      "path": "devices/seeed-ee03/packages.yaml",
+      "sources": ["product/contract"],
+      "generator": "scripts/generate_assets.py"
+    },
+    {
       "path": "docs/public/webserver/app.js",
       "sources": ["docs/webserver/src", "product/contract"],
       "generator": "scripts/generate_assets.py"

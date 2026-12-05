@@ -5,6 +5,39 @@ from __future__ import annotations
 from product_contract.common import ROOT, check_relative_path, read, rel, require_contains
 
 
+def check_epaper_hardware(device: dict, device_yaml: str, label: str, errors: list[str]) -> None:
+    slug = device["slug"]
+    require_contains(device_yaml, "platform: it8951", label, errors)
+    require_contains(device_yaml, "update_interval: never", label, errors)
+    require_contains(device_yaml, "grayscale: true", label, errors)
+    require_contains(device_yaml, "update_mode: GC16", label, errors)
+    pins = device.get("hardware_pins", {})
+    if not isinstance(pins, dict):
+        return
+    spi_pins = {
+        "display_clock": "clk_pin",
+        "display_data": "mosi_pin",
+        "display_chip_select": "cs_pin",
+        "display_read": "miso_pin",
+        "display_reset": "reset_pin",
+        "display_busy": "busy_pin",
+        "display_enable": "enable_pin",
+    }
+    used = set()
+    for name, field in spi_pins.items():
+        pin = str(pins.get(name, "")).strip()
+        if not pin:
+            errors.append(f"Device {slug} needs a pin for {name}")
+            continue
+        if pin in used:
+            errors.append(f"Device {slug} uses {pin} more than once for the e-paper panel")
+        used.add(pin)
+        require_contains(device_yaml, f"{field}: {pin}", label, errors)
+    interval = device.get("minimum_refresh_seconds")
+    if type(interval) is not int or interval < 1:
+        errors.append(f"Device {slug} minimum_refresh_seconds must be a positive integer")
+
+
 def check_devices(product: dict, errors: list[str]) -> None:
     seen: set[str] = set()
     for device in product["devices"]:
@@ -15,8 +48,9 @@ def check_devices(product: dict, errors: list[str]) -> None:
         if slug in seen:
             errors.append(f"Duplicate product device slug: {slug}")
         seen.add(slug)
+        epaper = device.get("display_kind") == "it8951"
 
-        for field in (
+        required_fields = (
             "name",
             "esphome_name",
             "friendly_name",
@@ -26,23 +60,23 @@ def check_devices(product: dict, errors: list[str]) -> None:
             "flash_size",
             "framework_type",
             "platformio_flash_mode",
-            "esp32_hosted_variant",
             "psram_mode",
             "psram_speed",
             "display_panel",
-            "lvgl_buffer_size",
-            "lvgl_byte_order",
-            "lvgl_rotation_substitution",
-            "touch_platform",
             "build_yaml",
             "package_yaml",
             "local_yaml",
             "device_yaml",
             "panel_url",
-            "stand_url",
             "public_manifest",
             "public_beta_manifest",
-        ):
+        )
+        if not epaper:
+            required_fields += (
+                "esp32_hosted_variant", "lvgl_buffer_size", "lvgl_byte_order",
+                "lvgl_rotation_substitution", "touch_platform", "stand_url",
+            )
+        for field in required_fields:
             if not str(device.get(field, "")).strip():
                 errors.append(f"Device {slug} is missing {field}")
 
@@ -58,10 +92,10 @@ def check_devices(product: dict, errors: list[str]) -> None:
         for field in ("engineering_sample", "idf_experimental_features"):
             if not isinstance(device.get(field), bool):
                 errors.append(f"Device {slug} {field} must be true or false")
-        if not isinstance(device.get("lvgl_resume_on_input"), bool):
+        if not epaper and not isinstance(device.get("lvgl_resume_on_input"), bool):
             errors.append(f"Device {slug} lvgl_resume_on_input must be true or false")
         sdkconfig_options = device.get("sdkconfig_options", {})
-        if not isinstance(sdkconfig_options, dict) or not sdkconfig_options:
+        if not isinstance(sdkconfig_options, dict) or (not epaper and not sdkconfig_options):
             errors.append(f"Device {slug} sdkconfig_options must be a non-empty object")
         else:
             for option, value in sdkconfig_options.items():
@@ -70,12 +104,12 @@ def check_devices(product: dict, errors: list[str]) -> None:
                 if not isinstance(value, str) or not value.strip():
                     errors.append(f"Device {slug} sdkconfig_options.{option} must be a non-empty string")
         legacy_build_flags = device.get("platformio_build_flags", [])
-        if not isinstance(legacy_build_flags, list) or not legacy_build_flags:
+        if not isinstance(legacy_build_flags, list) or (not epaper and not legacy_build_flags):
             errors.append(f"Device {slug} platformio_build_flags must be a non-empty list")
         elif any(not isinstance(flag, str) or not flag.strip() for flag in legacy_build_flags):
             errors.append(f"Device {slug} platformio_build_flags must only contain non-empty strings")
         build_flags = device.get("build_flags", [])
-        if not isinstance(build_flags, list) or not build_flags:
+        if not isinstance(build_flags, list) or (not epaper and not build_flags):
             errors.append(f"Device {slug} build_flags must be a non-empty list")
         elif any(not isinstance(flag, str) or not flag.strip() for flag in build_flags):
             errors.append(f"Device {slug} build_flags must only contain non-empty strings")
@@ -89,7 +123,9 @@ def check_devices(product: dict, errors: list[str]) -> None:
                 if not isinstance(pin, str) or not pin.strip():
                     errors.append(f"Device {slug} hardware_pins.{pin_name} must be a non-empty string")
         power_rail = device.get("mipi_dsi_power_rail", {})
-        if not isinstance(power_rail, dict):
+        if epaper:
+            power_rail = {}
+        elif not isinstance(power_rail, dict):
             errors.append(f"Device {slug} mipi_dsi_power_rail must be an object")
         else:
             for field in ("id", "voltage"):
@@ -97,7 +133,7 @@ def check_devices(product: dict, errors: list[str]) -> None:
                     errors.append(f"Device {slug} mipi_dsi_power_rail.{field} is required")
             if not isinstance(power_rail.get("channel"), int) or isinstance(power_rail.get("channel"), bool):
                 errors.append(f"Device {slug} mipi_dsi_power_rail.channel must be an integer")
-        if not str(device.get("i2c_frequency", "")).strip():
+        if not epaper and not str(device.get("i2c_frequency", "")).strip():
             errors.append(f"Device {slug} i2c_frequency is required")
         package_includes = device.get("package_includes", [])
         if not isinstance(package_includes, list) or not package_includes:
@@ -127,7 +163,7 @@ def check_devices(product: dict, errors: list[str]) -> None:
                 if not isinstance(value, str) or not value.strip():
                     errors.append(f"Device {slug} package_substitutions.{name} must be a non-empty string")
         font_assets = device.get("font_assets", [])
-        if not isinstance(font_assets, list) or not font_assets:
+        if not isinstance(font_assets, list) or (not epaper and not font_assets):
             errors.append(f"Device {slug} font_assets must be a non-empty list")
         else:
             for font in font_assets:
@@ -141,14 +177,14 @@ def check_devices(product: dict, errors: list[str]) -> None:
                     if not isinstance(font.get(field), int) or isinstance(font.get(field), bool) or font.get(field) < 1:
                         errors.append(f"Device {slug} font_assets.{font.get('id', '<unknown>')}.{field} must be a positive integer")
         location_font_extra_files = device.get("location_font_extra_files", [])
-        if not isinstance(location_font_extra_files, list) or not location_font_extra_files:
+        if not isinstance(location_font_extra_files, list) or (not epaper and not location_font_extra_files):
             errors.append(f"Device {slug} location_font_extra_files must be a non-empty list")
         elif any(not isinstance(font_file, str) or not font_file.strip() for font_file in location_font_extra_files):
             errors.append(f"Device {slug} location_font_extra_files must only contain non-empty strings")
         icon_font = device.get("icon_font", {})
         if not isinstance(icon_font, dict):
             errors.append(f"Device {slug} icon_font must be an object")
-        else:
+        elif icon_font or not epaper:
             for field in ("id", "file"):
                 if not str(icon_font.get(field, "")).strip():
                     errors.append(f"Device {slug} icon_font.{field} is required")
@@ -156,7 +192,7 @@ def check_devices(product: dict, errors: list[str]) -> None:
                 if not isinstance(icon_font.get(field), int) or isinstance(icon_font.get(field), bool) or icon_font.get(field) < 1:
                     errors.append(f"Device {slug} icon_font.{field} must be a positive integer")
         icon_substitutions = device.get("icon_substitutions", {})
-        if not isinstance(icon_substitutions, dict) or not icon_substitutions:
+        if not isinstance(icon_substitutions, dict) or (not epaper and not icon_substitutions):
             errors.append(f"Device {slug} icon_substitutions must be a non-empty object")
         else:
             for name, glyph in icon_substitutions.items():
@@ -351,6 +387,9 @@ def check_devices(product: dict, errors: list[str]) -> None:
                     if isinstance(name, str) and isinstance(glyph, str) and name.strip() and glyph.strip():
                         require_contains(icons_yaml, f'{name}: "{glyph}"', icons_label, errors)
                         require_contains(icons_yaml, f'- "{glyph}"', icons_label, errors)
+        if epaper:
+            check_epaper_hardware(device, device_yaml, rel(ROOT / device_yaml_path), errors)
+            continue
         for needle in (
             "esp_ldo:",
             "platform: ledc",

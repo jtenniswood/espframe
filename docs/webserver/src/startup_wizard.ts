@@ -12,7 +12,7 @@
     var s2 = el("div", "step");
     steps.appendChild(s1);
     steps.appendChild(s2);
-    wrap.appendChild(steps);
+    if (!isEpaperDisplay()) wrap.appendChild(steps);
 
     var body = el("div");
     wrap.appendChild(body);
@@ -63,8 +63,11 @@
         saveAndVerifyConnection({ immich_url: u, api_key: k })
           .then(function () {
             urlInput.value = u;
-            step = 2;
-            showStep();
+            if (isEpaperDisplay()) renderSettings();
+            else {
+              step = 2;
+              showStep();
+            }
           })
           .catch(function () {
             nextBtn.disabled = false;

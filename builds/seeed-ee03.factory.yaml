@@ -1,0 +1,27 @@
+# Secrets-free config for the ESPHome web installer. Boots into AP mode
+# for WiFi setup via captive portal.
+# Compiled by CI — not used locally. Developer builds are in devices/seeed-ee03.
+
+substitutions:
+  name: "espframe-ee03"
+  friendly_name: "Espframe EE03"
+  firmware_version: "0.0.0"
+
+esphome:
+  name_add_mac_suffix: true
+
+packages:
+  espframe: !include ../devices/seeed-ee03/packages.yaml
+
+external_components:
+  - source:
+      type: local
+      path: ../components
+    components: [captive_portal, remote_image, espframe]
+
+web_server:
+  port: 80
+  version: 3
+  js_url: ""
+  css_include: "../docs/public/webserver/style.css"
+  js_include: "../docs/public/webserver/app.js"

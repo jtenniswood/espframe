@@ -47,7 +47,8 @@
       settingSaves.receive(key, value);
       changed ||= S[key] !== previous;
     }
-    if (nativeAdmin) nativeSettings = new Set(Object.keys(snapshot.values));
+    if (nativeAdmin || snapshot.values.display_kind === "it8951")
+      nativeSettings = new Set(Object.keys(snapshot.values));
     receive("api_key_configured", snapshot.api_key_configured);
     var secrets = snapshot.secrets_configured || {};
     receive("wireguard_available", typeof secrets.wireguard_private_key === "boolean");
