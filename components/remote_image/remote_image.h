@@ -122,6 +122,8 @@ class OnlineImage : public PollingComponent,
   void add_on_finished_callback(std::function<void(bool)> &&callback);
   void add_on_error_callback(std::function<void()> &&callback);
 
+  void set_white_fit_margins(bool enabled) { this->white_fit_margins_ = enabled; }
+  void set_max_download_size(size_t size) { this->max_download_size_ = size; }
   void set_fill_mode(bool fill) { this->fill_mode_ = fill; }
   bool is_fill_mode() const { return this->fill_mode_; }
   void set_target_size(int width, int height);
@@ -221,6 +223,8 @@ class OnlineImage : public PollingComponent,
    * Whether the image is stored in big-endian format.
    * This is used to determine how to store 16 bit colors in the buffer.
    */
+  size_t max_download_size_{0};
+  bool white_fit_margins_{false};
   bool is_big_endian_;
   bool fill_mode_{false};
   HorizontalAlignment horizontal_align_{HORIZONTAL_ALIGN_CENTER};

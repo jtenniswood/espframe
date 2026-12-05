@@ -271,6 +271,8 @@ ONLINE_IMAGE_SCHEMA = (
             cv.Optional(CONF_HORIZONTAL_ALIGN, default="CENTER"): cv.one_of(
                 "CENTER", "START", "END", upper=True
             ),
+            cv.Optional("white_fit_margins", default=False): cv.boolean,
+            cv.Optional("max_download_size"): cv.int_range(min=1),
             cv.Optional(CONF_BUFFER_SIZE, default=65536): cv.int_range(256, 524288),
             cv.Optional(CONF_ON_DOWNLOAD_FINISHED): automation.validate_automation(
                 {
@@ -372,6 +374,10 @@ async def to_code(config):
     await cg.register_component(var, config)
     await cg.register_parented(var, config[CONF_HTTP_REQUEST_ID])
 
+    if config["white_fit_margins"]:
+        cg.add(var.set_white_fit_margins(True))
+    if "max_download_size" in config:
+        cg.add(var.set_max_download_size(config["max_download_size"]))
     if config[CONF_FILL]:
         cg.add(var.set_fill_mode(True))
     cg.add(

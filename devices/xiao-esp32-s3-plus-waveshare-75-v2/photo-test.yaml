@@ -1,0 +1,327 @@
+# Developer target for measuring the Immich-to-panel path.
+substitutions:
+  immich_base_url: ""
+  immich_api_key: ""
+  immich_album_id: ""
+  immich_verify_ssl: "true"
+
+esphome:
+  name: espframe-xiao-photo-test
+  friendly_name: Espframe XIAO Photo Test
+  on_boot:
+    priority: -100
+    then:
+      - lambda: |-
+          if (!id(immich_api_key_value).empty()) id(immich_key).publish_state("********");
+  includes:
+    - ../../components/espframe/i18n.h
+    - ../../components/espframe/i18n_generated.h
+    - ../../components/espframe/date_utils.h
+    - ../../components/espframe/immich_filter_config.h
+    - ../../components/espframe/immich_helpers.h
+    - ../../components/espframe/epaper_photo.h
+    - ../../components/espframe/epaper_schedule.h
+
+packages:
+  device: !include device/device.yaml
+
+external_components:
+  - source: ../../components
+    components: [remote_image, captive_portal]
+
+wifi:
+  ap:
+    ssid: Espframe Photo Test
+  reboot_timeout: 0s
+
+captive_portal:
+
+web_server:
+  version: 3
+  local: true
+
+http_request:
+  verify_ssl: ${immich_verify_ssl}
+  follow_redirects: false
+  timeout: 20s
+
+globals:
+  - id: immich_api_key_value
+    type: std::string
+    restore_value: true
+    max_restore_data_length: 254
+    initial_value: '"${immich_api_key}"'
+  - id: incoming_url
+    type: std::string
+  - id: immich_generation
+    type: uint8_t
+    initial_value: '0'
+  - id: immich_generation_known
+    type: bool
+    initial_value: 'false'
+  - id: shown_photo
+    type: std::string
+  - id: incoming_photo
+    type: std::string
+  - id: frame_to_draw
+    type: std::unique_ptr<uint8_t[]>
+  - id: last_frame
+    type: std::unique_ptr<uint8_t[]>
+  - id: refresh_is_photo
+    type: bool
+    initial_value: 'false'
+
+text:
+  - platform: template
+    name: "Connection: Server URL"
+    id: immich_url
+    mode: text
+    restore_value: true
+    initial_value: "${immich_base_url}"
+    min_length: 0
+    max_length: 255
+    set_action:
+      - lambda: |-
+          const std::string url = normalize_immich_base_url(x);
+          if (!is_valid_http_url(url)) {
+            ESP_LOGW("epaper", "Enter a valid Immich URL");
+            return;
+          }
+          id(immich_url).publish_state(url);
+          global_preferences->sync();
+          id(immich_settings_changed).execute();
+
+  - platform: template
+    name: "Connection: API Key"
+    id: immich_key
+    mode: password
+    min_length: 1
+    max_length: 254
+    set_action:
+      - lambda: |-
+          if (x.empty() || x == "********") return;
+          id(immich_api_key_value) = x;
+          id(immich_key).publish_state("********");
+          global_preferences->sync();
+          id(immich_settings_changed).execute();
+
+button:
+  - platform: template
+    name: Next Photo
+    on_press:
+      - lambda: esphome::espframe::epaper_schedule().request_next();
+
+switch:
+  - platform: template
+    name: Pause Slideshow
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - lambda: esphome::espframe::epaper_schedule().set_paused(true);
+    on_turn_off:
+      - lambda: esphome::espframe::epaper_schedule().set_paused(false);
+
+number:
+  - platform: template
+    name: Slideshow Interval
+    unit_of_measurement: min
+    min_value: 3
+    max_value: 1440
+    step: 1
+    initial_value: 15
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: esphome::espframe::epaper_schedule().set_interval(static_cast<uint32_t>(x) * 60000);
+
+remote_image:
+  - id: incoming_image
+    url: http://127.0.0.1/espframe/image-not-loaded
+    resize: 800x480
+    fill: false
+    white_fit_margins: true
+    type: RGB565
+    byte_order: big_endian
+    max_download_size: 1048576
+    formats: [JPEG, WEBP]
+    request_headers:
+      x-api-key: !lambda 'return id(immich_api_key_value).c_str();'
+    on_error:
+      - script.execute: photo_fetch_failed
+    on_download_finished:
+      - script.execute: compose_photo
+
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          using Action = esphome::espframe::EPaperSchedule::Action;
+          if (id(fetch_photo).is_running() || id(start_preview).is_running() || id(compose_photo).is_running() ||
+              id(incoming_image).is_downloading() || id(refresh_panel).is_running()) return;
+
+          const bool configured = is_valid_http_url(normalize_immich_base_url(id(immich_url).state)) &&
+                                  !id(immich_api_key_value).empty();
+          const bool can_fetch = configured && wifi::global_wifi_component->is_connected();
+          switch (esphome::espframe::epaper_schedule().next_action(millis(), can_fetch)) {
+            case Action::FETCH_PHOTO:
+              id(fetch_photo).execute();
+              break;
+            case Action::REFRESH_LAST_FRAME:
+              id(refresh_is_photo) = false;
+              id(refresh_panel).execute();
+              break;
+            case Action::NONE:
+              break;
+          }
+
+script:
+  - id: immich_settings_changed
+    then:
+      - script.stop: fetch_photo
+      - script.stop: start_preview
+      - script.stop: compose_photo
+      - lambda: |-
+          id(incoming_image).abort_download();
+          id(immich_generation_known) = false;
+          esphome::espframe::epaper_schedule().request_next();
+  - id: start_preview
+    then:
+      # Release the search response buffer before opening another connection.
+      - delay: 1ms
+      - lambda: |-
+          id(incoming_image).set_url(id(incoming_url));
+          id(incoming_image).update();
+  - id: photo_fetch_failed
+    then:
+      - lambda: |-
+          ESP_LOGW("epaper", "Photo unavailable; keeping the last frame");
+          esphome::espframe::epaper_schedule().fetch_failed(millis());
+  - id: fetch_photo
+    mode: single
+    then:
+      - lambda: esphome::espframe::epaper_schedule().begin_fetch();
+      - if:
+          condition:
+            lambda: return !id(immich_generation_known);
+          then:
+            - http_request.get:
+                url: !lambda return normalize_immich_base_url(id(immich_url).state) + "/api/server/version";
+                capture_response: true
+                max_response_buffer_size: 1kB
+                request_headers:
+                  x-api-key: !lambda 'return id(immich_api_key_value).c_str();'
+                on_response:
+                  - lambda: |-
+                      std::string version;
+                      ImmichApiGeneration generation;
+                      if (response->status_code == 200 &&
+                          parse_immich_server_version(body, &version, &generation)) {
+                        id(immich_generation) = static_cast<uint8_t>(generation);
+                        id(immich_generation_known) = true;
+                      }
+      - if:
+          condition:
+            lambda: return !id(immich_generation_known);
+          then:
+            - script.execute: photo_fetch_failed
+            - script.stop: fetch_photo
+      - http_request.post:
+          url: !lambda return normalize_immich_base_url(id(immich_url).state) + "/api/search/random";
+          capture_response: true
+          max_response_buffer_size: 32kB
+          request_headers:
+            Accept: application/json
+            Content-Type: application/json
+            x-api-key: !lambda 'return id(immich_api_key_value).c_str();'
+          body: !lambda |-
+            ImmichFilterConfig filters;
+            ImmichFilterBranch branch;
+            branch.album_ids = valid_uuid_csv("${immich_album_id}");
+            return build_immich_filter_search_body(filters, branch,
+                static_cast<ImmichApiGeneration>(id(immich_generation)), 1, false);
+          on_response:
+            - lambda: |-
+                ImmichAssetMeta asset;
+                const std::string url = response->status_code == 200
+                    ? parse_immich_asset(body, normalize_immich_base_url(id(immich_url).state), &asset)
+                    : std::string();
+                if (url.empty() || asset.asset_id == id(shown_photo)) {
+                  id(photo_fetch_failed).execute();
+                  return;
+                }
+                id(incoming_photo) = asset.asset_id;
+                id(incoming_url) = url;
+                id(start_preview).execute();
+          on_error:
+            - script.execute: photo_fetch_failed
+  - id: compose_photo
+    mode: single
+    then:
+      # Leave the remote_image callback before releasing the decoded buffer.
+      - delay: 1ms
+      - lambda: |-
+          using Composer = esphome::espframe::MonochromePhoto<800>;
+          auto &photo = *id(incoming_image);
+          const int width = photo.get_width(), height = photo.get_height();
+          if (width <= 0 || width > 800 || height <= 0 || height > 480) {
+            photo.release();
+            id(photo_fetch_failed).execute();
+            return;
+          }
+
+          id(frame_to_draw).reset(new (std::nothrow) uint8_t[Composer::ROW_BYTES * 480]);
+          if (!id(frame_to_draw)) {
+            photo.release();
+            id(photo_fetch_failed).execute();
+            return;
+          }
+          const int left = (800 - width) / 2, top = (480 - height) / 2;
+          ESP_LOGI("epaper", "Decoded %dx%d; largest PSRAM block %zu, largest internal block %zu",
+                   width, height, heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM),
+                   heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+          static Composer composer;
+          composer.compose(id(frame_to_draw).get(), 480, [&](int x, int y) -> uint8_t {
+            if (x < left || y < top || x >= left + width || y >= top + height) return 255;
+            const Color pixel = photo.get_pixel(x - left, y - top);
+            return esphome::espframe::photo_luminance(pixel.red, pixel.green, pixel.blue);
+          });
+          photo.release();
+          id(refresh_is_photo) = true;
+          id(refresh_panel).execute();
+  - id: refresh_panel
+    mode: single
+    then:
+      - lambda: |-
+          esphome::espframe::epaper_schedule().start_refresh(millis());
+          id(frame_panel).request_full_update();
+      - component.update: frame_panel
+      - wait_until:
+          condition:
+            lambda: return !id(frame_panel).is_updating();
+          timeout: 130s
+      - lambda: |-
+          if (id(frame_panel).is_updating() || id(frame_panel).status_has_warning() || id(frame_panel).is_failed()) {
+            ESP_LOGW("epaper", "Panel refresh failed");
+            id(frame_to_draw).reset();
+            esphome::espframe::epaper_schedule().start_refresh(millis());
+            if (id(refresh_is_photo)) esphome::espframe::epaper_schedule().request_next();
+            return;
+          }
+          if (id(refresh_is_photo)) {
+            id(shown_photo) = id(incoming_photo);
+            id(last_frame) = std::move(id(frame_to_draw));
+          }
+          esphome::espframe::epaper_schedule().finish_refresh(millis(), id(refresh_is_photo));
+
+display:
+  - id: !extend frame_panel
+    lambda: |-
+      const uint8_t *pixels = id(refresh_is_photo) ? id(frame_to_draw).get() : id(last_frame).get();
+      if (!pixels) return;
+      using Composer = esphome::espframe::MonochromePhoto<800>;
+      for (int y = 0; y < it.get_height(); ++y) {
+        for (int x = 0; x < it.get_width(); ++x) {
+          const bool white = Composer::is_white(pixels, x, y);
+          it.draw_pixel_at(x, y, white ? Color(255, 255, 255) : Color(0, 0, 0));
+        }
+      }
