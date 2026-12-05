@@ -28,6 +28,26 @@ esphome:
               id(photo_source_select).current_option() != "All Photos") return;
           id(immich_album_ids).publish_state(album);
           id(immich_albums_enabled).turn_on();
+      - if:
+          condition:
+            lambda: |-
+              return !is_valid_http_url(normalize_immich_base_url(id(immich_url).state)) ||
+                     id(immich_api_key_value).empty();
+          then:
+            - wait_until:
+                condition:
+                  or:
+                    - wifi.connected:
+                    - wifi.ap_active:
+                timeout: 35s
+            - if:
+                condition:
+                  lambda: |-
+                    return !is_valid_http_url(normalize_immich_base_url(id(immich_url).state)) ||
+                           id(immich_api_key_value).empty();
+                then:
+                  - lambda: id(ee03_setup_card) = true;
+                  - script.execute: refresh_panel
   project:
     name: jtenniswood.immich-frame
     version: "${firmware_version}"
@@ -62,7 +82,18 @@ http_request:
   follow_redirects: false
   timeout: 20s
 
+font:
+  - file: "gfonts://Noto Sans@400"
+    id: ee03_setup_font
+    size: 44
+    bpp: 4
+    glyphsets:
+      - GF_Latin_Core
+
 globals:
+  - id: ee03_setup_card
+    type: bool
+    initial_value: 'false'
   - id: immich_filter_config
     type: ImmichFilterConfig
   - id: ee03_filter_branch
@@ -513,6 +544,7 @@ script:
             return esphome::espframe::photo_gray_level(pixel.red, pixel.green, pixel.blue);
           });
           photo.release();
+          id(ee03_setup_card) = false;
           id(refresh_is_photo) = true;
           id(refresh_panel).execute();
   - id: refresh_panel
@@ -521,6 +553,8 @@ script:
       - lambda: |-
           esphome::espframe::epaper_schedule().start_refresh(millis());
       - component.update: frame_panel
+      # The driver drains its command queue before the physical waveform ends.
+      # Keep the scheduled minimum gap between full panel updates.
       - wait_until:
           condition:
             lambda: return !id(frame_panel).is_in_loop_state();
@@ -542,6 +576,28 @@ script:
 display:
   - id: !extend frame_panel
     lambda: |-
+      if (id(ee03_setup_card)) {
+        const Color black(0, 0, 0);
+        const Color white(255, 255, 255);
+        const int x = it.get_width() / 10;
+        const int y = it.get_height() / 4;
+        it.fill(white);
+        it.print(x, y, id(ee03_setup_font), black, "Set up your Espframe");
+        const auto ip = wifi::global_wifi_component->get_ip_addresses()[0];
+        if (wifi::global_wifi_component->is_connected() && ip.is_set()) {
+          char address[esphome::network::IP_ADDRESS_BUFFER_SIZE];
+          it.printf(x, y + 110, id(ee03_setup_font), black,
+                    ip.is_ip4() ? "Open http://%s in a browser." : "Open http://[%s] in a browser.",
+                    ip.str_to(address));
+          it.print(x, y + 200, id(ee03_setup_font), black, "Connect your Immich account.");
+        } else {
+          const auto ssid = wifi::global_wifi_component->get_ap().get_ssid();
+          it.print(x, y + 110, id(ee03_setup_font), black, "Join the frame's Wi-Fi network.");
+          it.printf(x, y + 200, id(ee03_setup_font), black, "%s", ssid.c_str());
+          it.print(x, y + 290, id(ee03_setup_font), black, "Follow the setup page to connect to your Wi-Fi.");
+        }
+        return;
+      }
       const uint8_t *pixels = id(refresh_is_photo) ? id(frame_to_draw).get() : id(last_frame).get();
       if (!pixels) return;
       using Composer = esphome::espframe::GrayscalePhoto<${preview_width}>;
