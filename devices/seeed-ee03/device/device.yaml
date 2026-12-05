@@ -84,7 +84,3 @@ external_components:
       path: components
     components: [captive_portal, remote_image, espframe]
     refresh: 0s
-
-espframe:
-  id: espframe_core
-  display_kind: it8951

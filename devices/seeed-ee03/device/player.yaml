@@ -7,6 +7,10 @@ substitutions:
   immich_album_id: ""
   immich_verify_ssl: "true"
 
+espframe:
+  id: espframe_core
+  display_kind: it8951
+
 esphome:
   name: ${name}
   friendly_name: ${friendly_name}
