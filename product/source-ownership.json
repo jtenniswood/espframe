@@ -246,7 +246,10 @@
     },
     {
       "usage": "Device text fonts",
-      "declarations": ["devices/guition-esp32-p4-jc8012p4a1/assets/fonts.yaml"],
+      "declarations": [
+        "devices/guition-esp32-p4-jc8012p4a1/assets/fonts.yaml",
+        "devices/seeed-ee03/device/player.yaml"
+      ],
       "upstream": "https://fonts.google.com/noto",
       "revision": "ESPHome gfonts provider family and weight selector",
       "license": "OFL-1.1"

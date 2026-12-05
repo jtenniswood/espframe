@@ -1,6 +1,7 @@
 substitutions:
   espframe_component_url: "https://github.com/jtenniswood/espframe"
   espframe_component_ref: "main"
+  ee03_panel_vcom_mv: "1400"
 
 esp32:
   variant: esp32s3
@@ -32,6 +33,7 @@ display:
     reset_pin: GPIO38
     busy_pin: GPIO4
     enable_pin: GPIO43
+    vcom: ${ee03_panel_vcom_mv}
     grayscale: true
     update_mode: GC16
     update_interval: never
