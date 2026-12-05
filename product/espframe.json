@@ -3132,7 +3132,8 @@
       "docs_description": "Choose the display style used when **Date Format** is set to **Date Taken**.",
       "options": [
         "1 January, 2026",
-        "January 1, 2026"
+        "January 1, 2026",
+        "January 2026"
       ],
       "firmware_files": [
         "common/addon/immich_slideshow.yaml"

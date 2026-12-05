@@ -90,6 +90,7 @@ export const MAX_PHOTO_ID_FIELD_LENGTH = 255;
   var LEGACY_DATE_TAKEN_FORMATS = {
     "January 1, 2000": "January 1, 2026",
     "January 1, 2026": "January 1, 2026",
+    "January 2026": "January 2026",
     "Month Day, Year": "January 1, 2026",
     "Month Day Ordinal, Year": "January 1, 2026"
   };

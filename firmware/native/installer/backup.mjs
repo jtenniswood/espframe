@@ -82,7 +82,7 @@ const metadataFields = {
   show_date: [value => typeof value === 'boolean', 'photo_metadata_date_enabled'],
   show_location: [value => typeof value === 'boolean', 'photo_metadata_location_enabled'],
   date_format: [value => ['Date Taken', 'Relative Date'].includes(value), 'photo_metadata_date_format'],
-  date_taken_format: [value => ['1 January, 2026', 'January 1, 2026'].includes(value), 'photo_metadata_date_taken_format'],
+  date_taken_format: [value => ['1 January, 2026', 'January 1, 2026', 'January 2026'].includes(value), 'photo_metadata_date_taken_format'],
 }
 const brightnessTransition = value => ["Immediately", "10 minutes", "30 minutes", "60 minutes", "120 minutes"].includes(value)
 const screenFields = {

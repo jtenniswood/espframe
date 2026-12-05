@@ -1476,7 +1476,7 @@ function smokeAssertionsForScenario(scenario) {
         setSelect("Display Mode", "Fit");
         setSelect("Transition", "Random");
         setSelect("Transition Speed", "Fast");
-        setSelect("Date Taken Format", "January 1, 2026");
+        setSelect("Date Taken Format", "January 2026");
         setSelect("Date Format", "Relative Date");
         toggleByText("Location").click();
         toggleByText("Date").click();
@@ -1635,7 +1635,7 @@ function smokeAssertionsForScenario(scenario) {
             requireLatestPostParam("Display mode", "Photos: Display Mode", "option", "Fit");
             requireLatestPostParam("Transition", "Photos: Transition", "option", "Random");
             requireLatestPostParam("Transition speed", "Photos: Transition Speed", "option", "Fast");
-            requireLatestPostParam("Metadata date taken format", "Device: Metadata Date Taken Format", "option", "January 1, 2026");
+            requireLatestPostParam("Metadata date taken format", "Device: Metadata Date Taken Format", "option", "January 2026");
             requireLatestPostParam("Metadata date format", "Device: Metadata Date Format", "option", "Relative Date");
             requirePostContains("Metadata location toggle", "Device: Metadata Location", "turn_off");
             requirePostContains("Metadata date toggle", "Device: Metadata Date", "turn_off");

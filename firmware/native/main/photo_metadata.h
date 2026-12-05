@@ -24,15 +24,23 @@ struct PhotoMetadataSettings {
   static constexpr std::string_view day_first = "1 January, 2026";
   static constexpr std::string_view month_first = "January 1, 2026";
 
+  static constexpr std::string_view month_year = "January 2026";
+
+  enum class TakenFormat { DayFirst, MonthFirst, MonthYear };
+
   bool show_date{true};
   bool show_location{true};
   bool relative{};
-  bool month_before_day{};
+  TakenFormat taken_style{TakenFormat::DayFirst};
   uint8_t language{};
 
   bool needs_time() const { return show_date && relative; }
   const char *date_format() const { return relative ? relative_date.data() : date_taken.data(); }
-  const char *taken_format() const { return month_before_day ? month_first.data() : day_first.data(); }
+  const char *taken_format() const {
+    if (taken_style == TakenFormat::MonthYear) return month_year.data();
+    if (taken_style == TakenFormat::MonthFirst) return month_first.data();
+    return day_first.data();
+  }
 };
 
 }  // namespace espframe::native

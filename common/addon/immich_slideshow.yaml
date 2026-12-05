@@ -88,6 +88,7 @@ select:
     options:
       - "1 January, 2026"
       - "January 1, 2026"
+      - "January 2026"
     initial_option: "1 January, 2026"
     optimistic: true
     restore_value: true
@@ -1070,7 +1071,9 @@ script:
                 }
               } else {
                 const std::string format = id(photo_metadata_date_taken_format).current_option();
-                if (format == "January 1, 2026" || format == "January 1, 2000" || format == "Month Day, Year") {
+                if (format == "January 2026") {
+                  date_text = format_photo_date_month_year(id(espframe_core).slideshow().state().current_display.year, id(espframe_core).slideshow().state().current_display.month);
+                } else if (format == "January 1, 2026" || format == "January 1, 2000" || format == "Month Day, Year") {
                   date_text = format_photo_date_month_day_year(id(espframe_core).slideshow().state().current_display.year, id(espframe_core).slideshow().state().current_display.month, id(espframe_core).slideshow().state().current_display.day);
                 } else {
                   date_text = format_photo_date_full(id(espframe_core).slideshow().state().current_display.year, id(espframe_core).slideshow().state().current_display.month, id(espframe_core).slideshow().state().current_display.day);

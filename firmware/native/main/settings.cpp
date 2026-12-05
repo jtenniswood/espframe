@@ -299,10 +299,15 @@ bool read_metadata(const cJSON *root, PhotoMetadataSettings &settings) {
       !read_field(root, "photo_metadata_date_format", date, true) ||
       !read_field(root, "photo_metadata_date_taken_format", taken, true) ||
       (date != Format::date_taken && date != Format::relative_date) ||
-      (taken != Format::day_first && taken != Format::month_first))
+      (taken != Format::day_first && taken != Format::month_first && taken != Format::month_year))
     return false;
   settings.relative = date == Format::relative_date;
-  settings.month_before_day = taken == Format::month_first;
+  if (taken == Format::month_year)
+    settings.taken_style = Format::TakenFormat::MonthYear;
+  else if (taken == Format::month_first)
+    settings.taken_style = Format::TakenFormat::MonthFirst;
+  else
+    settings.taken_style = Format::TakenFormat::DayFirst;
   if (const auto *field = cJSON_GetObjectItemCaseSensitive(root, "device_language")) {
     const auto *code = cJSON_GetStringValue(field);
     const auto language = code ? find_espframe_language(code) : espframe_i18n_catalogue::LANGUAGE_COUNT;
