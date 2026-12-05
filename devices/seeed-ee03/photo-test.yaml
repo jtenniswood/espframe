@@ -1,5 +1,7 @@
 # Developer target for measuring the Immich-to-panel path.
 substitutions:
+  preview_width: "768"
+  preview_height: "576"
   immich_base_url: ""
   immich_api_key: ""
   immich_album_id: ""
@@ -137,7 +139,7 @@ number:
 remote_image:
   - id: incoming_image
     url: http://127.0.0.1/espframe/image-not-loaded
-    resize: 936x702
+    resize: ${preview_width}x${preview_height}
     fill: false
     white_fit_margins: true
     type: RGB565
@@ -260,26 +262,26 @@ script:
       # Leave the remote_image callback before releasing the decoded buffer.
       - delay: 1ms
       - lambda: |-
-          using Composer = esphome::espframe::GrayscalePhoto<936>;
+          using Composer = esphome::espframe::GrayscalePhoto<${preview_width}>;
           auto &photo = *id(incoming_image);
           const int width = photo.get_width(), height = photo.get_height();
-          if (width <= 0 || width > 936 || height <= 0 || height > 702) {
+          if (width <= 0 || width > ${preview_width} || height <= 0 || height > ${preview_height}) {
             photo.release();
             id(photo_fetch_failed).execute();
             return;
           }
 
-          id(frame_to_draw).reset(new (std::nothrow) uint8_t[Composer::ROW_BYTES * 702]);
+          id(frame_to_draw).reset(new (std::nothrow) uint8_t[Composer::ROW_BYTES * ${preview_height}]);
           if (!id(frame_to_draw)) {
             photo.release();
             id(photo_fetch_failed).execute();
             return;
           }
-          const int left = (936 - width) / 2, top = (702 - height) / 2;
+          const int left = (${preview_width} - width) / 2, top = (${preview_height} - height) / 2;
           ESP_LOGI("epaper", "Decoded %dx%d; largest PSRAM block %zu, largest internal block %zu",
                    width, height, heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM),
                    heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
-          Composer::compose(id(frame_to_draw).get(), 702, [&](int x, int y) -> uint8_t {
+          Composer::compose(id(frame_to_draw).get(), ${preview_height}, [&](int x, int y) -> uint8_t {
             if (x < left || y < top || x >= left + width || y >= top + height) return 15;
             const Color pixel = photo.get_pixel(x - left, y - top);
             return esphome::espframe::photo_gray_level(pixel.red, pixel.green, pixel.blue);
@@ -316,12 +318,16 @@ display:
     lambda: |-
       const uint8_t *pixels = id(refresh_is_photo) ? id(frame_to_draw).get() : id(last_frame).get();
       if (!pixels) return;
-      using Composer = esphome::espframe::GrayscalePhoto<936>;
-      // A half-resolution preview keeps enough PSRAM free for the grayscale
-      // driver, the compressed download, and the next photo.
-      for (int y = 0; y < 702; ++y) {
-        for (int x = 0; x < 936; ++x) {
+      using Composer = esphome::espframe::GrayscalePhoto<${preview_width}>;
+      // Bound preview resolution to leave room for the WebP decoder and the
+      // native 4-bit panel buffer in PSRAM.
+      for (int y = 0; y < ${preview_height}; ++y) {
+        const int top = y * it.get_height() / ${preview_height};
+        const int bottom = (y + 1) * it.get_height() / ${preview_height};
+        for (int x = 0; x < ${preview_width}; ++x) {
+          const int left = x * it.get_width() / ${preview_width};
+          const int right = (x + 1) * it.get_width() / ${preview_width};
           const uint8_t gray = Composer::gray_value(pixels, x, y);
-          it.filled_rectangle(x * 2, y * 2, 2, 2, Color(gray, gray, gray));
+          it.filled_rectangle(left, top, right - left, bottom - top, Color(gray, gray, gray));
         }
       }
