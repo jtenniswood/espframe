@@ -1,10 +1,17 @@
 # EE03 bench firmware. A manual refresh keeps the panel unchanged during Wi-Fi setup.
+substitutions:
+  ee03_bench_sleep: "false"
+
 esphome:
   name: espframe-ee03-panel-test
   friendly_name: Espframe EE03 Panel Test
 
 packages:
   device: !include device/device.yaml
+
+external_components:
+  - source: ../../components
+    components: [captive_portal]
 
 wifi:
   ap:
@@ -16,11 +23,16 @@ captive_portal:
 web_server:
   version: 3
   local: true
+  js_url: ""
+  css_url: ""
 
 globals:
   - id: reverse_gradient
     type: bool
     initial_value: 'false'
+  - id: bench_refresh_started_at
+    type: uint32_t
+    initial_value: '0'
 
 button:
   - platform: template
@@ -32,12 +44,27 @@ script:
   - id: refresh_test_pattern
     mode: single
     then:
+      - lambda: |-
+          id(bench_refresh_started_at) = millis();
+          ESP_LOGI("panel_bench", "Sending grayscale pattern, controller sleep: %s", "${ee03_bench_sleep}");
       - component.update: frame_panel
-      - lambda: id(reverse_gradient) = !id(reverse_gradient);
+      - wait_until:
+          condition:
+            lambda: return !id(frame_panel).is_in_loop_state();
+          timeout: 130s
+      - lambda: |-
+          const auto elapsed = static_cast<unsigned long>(millis() - id(bench_refresh_started_at));
+          if (id(frame_panel).is_in_loop_state() || id(frame_panel).is_failed() || id(frame_panel).status_has_warning()) {
+            ESP_LOGW("panel_bench", "Controller reported an update failure after %lu ms", elapsed);
+            return;
+          }
+          ESP_LOGI("panel_bench", "Driver queue drained after %lu ms. Check when the panel visibly settles.", elapsed);
+          id(reverse_gradient) = !id(reverse_gradient);
       - delay: 3min
 
 display:
   - id: !extend frame_panel
+    sleep_when_done: ${ee03_bench_sleep}
     lambda: |-
       const Color white(255, 255, 255);
       const Color black(0, 0, 0);
