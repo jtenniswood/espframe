@@ -56,6 +56,7 @@ export function nativeFirmwarePanel(): HTMLElement {
 
   let latest = "";
   let posting = false;
+  let generation = 0;
   let timer: number | undefined;
   let target = "";
 
@@ -89,23 +90,27 @@ export function nativeFirmwarePanel(): HTMLElement {
   }
 
   async function refresh() {
+    const started = generation;
+    if (!panel.isConnected || posting) return;
     try {
+      if (document.hidden) return;
       const response = await fetch(releasesPath, { cache: "no-store", signal: AbortSignal.timeout(2500) });
       if (!response.ok) throw new Error("release_status_unavailable");
       const release: ReleaseStatus = await response.json();
       release.versions = Array.isArray(release.versions) ? release.versions.filter(version => versionPattern.test(version)) : [];
-      show(release);
+      if (started === generation) show(release);
     } catch (_) {
+      if (started !== generation) return;
       clearActions();
       status.textContent = target ? "Waiting for the frame to come back…" : "Firmware release information is unavailable.";
     } finally {
-      window.clearTimeout(timer);
-      if (panel.isConnected) timer = window.setTimeout(refresh, 3000);
+      if (started === generation && panel.isConnected) timer = window.setTimeout(refresh, 3000);
     }
   }
 
   async function request(version: string) {
     if (posting) return;
+    ++generation;
     posting = true;
     window.clearTimeout(timer);
     clearActions();
@@ -124,7 +129,7 @@ export function nativeFirmwarePanel(): HTMLElement {
     } catch (_) {
       posting = false;
       status.textContent = "Could not start the request. Check the frame connection and try again.";
-      timer = window.setTimeout(refresh, 3000);
+      if (panel.isConnected) timer = window.setTimeout(refresh, 3000);
     }
   }
 
@@ -132,6 +137,6 @@ export function nativeFirmwarePanel(): HTMLElement {
   install.onclick = () => void request(latest);
   installed.onclick = () => void request(versions.value);
   clearActions();
-  void refresh();
+  timer = window.setTimeout(refresh, 0);
   return panel;
 }

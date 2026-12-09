@@ -1,3 +1,4 @@
+import { runInNewContext } from 'node:vm'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
@@ -17,6 +18,44 @@ const configuration = '/espframe/api/v1/configuration'
 const resetPath = '/espframe/api/v1/reset'
 const releasePath = '/api/firmware/releases'
 const wifiPath = '/api/firmware/wifi'
+// Drive the timers directly so stale responses can arrive after an install POST.
+{
+  const window = {}
+  const document = { hidden: true }
+  const timers = new Set()
+  const pending = []
+  runInNewContext(cards, {
+    window, document, AbortSignal,
+    setTimeout(callback) { timers.add(callback); return callback },
+    clearTimeout(callback) { timers.delete(callback) },
+    fetch(path, options) {
+      if (options.method === 'POST') return Promise.resolve({ ok: true })
+      return new Promise(resolve => pending.push({ path, resolve }))
+    },
+  })
+  function tick() {
+    const callbacks = [...timers]
+    timers.clear()
+    return Promise.all(callbacks.map(callback => callback()))
+  }
+  const card = { isConnected: true }
+  const state = { c6_available_firmware: '2.12.9' }
+  const noop = () => {}
+  const install = window.espframeNativeWifiFirmware(card, state, noop, noop)
+  window.espframeNativeFirmware(card, state, noop, () => 0, noop)
+  await tick()
+  assert.equal(pending.length, 0, 'hidden tabs should skip both firmware reads')
+  document.hidden = false
+  const reads = tick()
+  assert.deepEqual(pending.map(item => item.path), [wifiPath, releasePath])
+  await install(true)
+  pending[0].resolve({ ok: true, json: async () => ({ current: '2.12.8', status: 'ready' }) })
+  pending[1].resolve({ ok: false })
+  await reads
+  assert.equal(state.c6_firmware_installing, true, 'a pre-install reply cannot report a rollback')
+  assert.equal(timers.size, 2)
+}
+
 const writes = []
 const deviceActions = []
 const logPositions = []
