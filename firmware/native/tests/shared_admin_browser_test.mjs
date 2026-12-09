@@ -61,6 +61,8 @@ const deviceActions = []
 const logPositions = []
 const releaseRequests = []
 const wifiRequests = []
+const wifiNetworkWrites = []
+const wifiNetworks = { primary_ssid: 'Home', backup_ssid: '' }
 const unexpected = []
 let restartPending = false
 let restartsObserved = 0
@@ -593,6 +595,17 @@ const browserTest = String.raw`
     button(clock, 'Advanced').click()
     change(setting(clock, 'NTP Server 2'), 'time.example.test')
     await until(() => savedValue('ntp_server_2', 'time.example.test'), 'the saved NTP server')
+    await until(() => document.querySelector('#wifi-profile'), 'the Wi-Fi settings card')
+    const wifiSettings = openCard('Wi-Fi')
+    const profile = wifiSettings.querySelector('#wifi-profile')
+    const ssid = wifiSettings.querySelector('#wifi-ssid')
+    const password = wifiSettings.querySelector('#wifi-password')
+    if (ssid.value !== 'Home' || password.value) throw new Error('Wi-Fi settings must only load the saved network name')
+    change(profile, 'backup')
+    ssid.value = 'Family & friends'
+    password.value = 'fixture password+'
+    button(wifiSettings, 'Save network').click()
+    await until(() => !password.value && !button(wifiSettings, 'Remove backup').hidden, 'the saved backup network')
     const reboot = button(openCard('Device Reboot'), 'Reboot Screen')
     reboot.click()
     await until(() => !reboot.disabled, 'the reboot action')
@@ -781,6 +794,19 @@ const server = createServer(async (req, res) => {
       ++bootChecks
       if (bootChecks > 1) release.status = 'ready'
       return json({ boot_verified: bootChecks > 1 })
+    case '/espframe/api/v1/wifi':
+      if (req.method === 'POST') {
+        assert.equal(req.headers['content-type'], 'application/x-www-form-urlencoded')
+        const chunks = []
+        for await (const chunk of req) chunks.push(chunk)
+        const fields = Object.fromEntries(new URLSearchParams(Buffer.concat(chunks).toString()))
+        assert.equal(fields.profile, 'backup')
+        wifiNetworkWrites.push(fields)
+        wifiNetworks.backup_ssid = fields.ssid
+      } else {
+        assert.equal(req.method, 'GET')
+      }
+      return json(wifiNetworks)
     case '/espframe/api/v1/identity':
       return json({ name: snapshot.values.frame_name, friendly_name: snapshot.values.frame_name,
         hostname: snapshot.values.frame_name.toLowerCase().replaceAll(' ', '-'), ip_address: '192.168.0.12', restart_required: false })
@@ -847,6 +873,7 @@ try {
   assert.deepEqual(logPositions, [0, 1, 1, 2, 3, 0])
   assert.deepEqual(releaseRequests, ['', '', 'v0.1.0-preview.10', 'v0.1.0-preview.8', ''])
   assert.deepEqual(wifiRequests, ['check', 'install'])
+  assert.deepEqual(wifiNetworkWrites, [{ profile: 'backup', ssid: 'Family & friends', password: 'fixture password+' }])
   assert.equal(restartsObserved, 1)
   assert.ok(unchangedReads > 0, 'idle polling should receive empty 304 replies')
   assert.ok(bootChecks > 2)
