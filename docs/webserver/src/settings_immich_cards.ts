@@ -513,6 +513,11 @@
     return body;
   }
 
+  function updateEpaperPlayback() {
+    if (els.ee03Status) els.ee03Status.textContent = ee03PlaybackStatus;
+    if (els.ee03Pause) els.ee03Pause.textContent = ee03Paused ? "Resume" : "Pause";
+  }
+
   function makeFrequencyCard() {
     var dispBody = el("div");
     nativeAdminOnly: if (nativeAdmin) {
@@ -526,38 +531,32 @@
         values: productSettingOptions("interval").filter(epaperIntervalSupported)
       }));
       var playback = el("div", "fw-actions");
-      var pause = button("Pause", "btn btn-secondary btn-sm", function () {
-        var paused = pause.getAttribute("aria-pressed") === "true";
-        post(eid("switch", "Pause Slideshow") + (paused ? "/turn_off" : "/turn_on")).then(function () {
-          updatePause(!paused);
-        }).catch(function () { status.textContent = "Could not change slideshow playback."; });
+      var pauseUrl = eid("switch", "Pause Slideshow");
+      // post() already reports failed actions in the shared banner.
+      var pause = els.ee03Pause = button("Pause", "btn btn-secondary btn-sm", function () {
+        var paused = !ee03Paused;
+        pause.disabled = true;
+        post(pauseUrl + (paused ? "/turn_on" : "/turn_off")).then(function () {
+          ee03Paused = paused;
+          updateEpaperPlayback();
+        }, function () {}).finally(function () { pause.disabled = false; });
       });
-      function updatePause(paused) {
-        pause.setAttribute("aria-pressed", String(paused));
-        pause.textContent = paused ? "Resume" : "Pause";
-      }
-      var status = el("div", "status");
-      status.setAttribute("role", "status");
       playback.append(pause, button("Next Photo", "btn btn-secondary btn-sm", function () {
         post(eid("button", "Next Photo") + "/press").then(function () {
-          status.textContent = "Next photo queued for the next available refresh.";
-        }).catch(function () { status.textContent = "Could not queue the next photo."; });
+          showBanner("Next photo queued for the next available refresh.");
+        }, function () {});
       }));
-      var playbackStatus = el("div", "status");
-      playbackStatus.id = "ee03-playback-status";
-      playbackStatus.setAttribute("role", "status");
-      playbackStatus.textContent = ee03PlaybackStatus;
-      dispBody.append(playback, playbackStatus, status);
-      if (!ee03PlaybackStatus) {
-        safeGet(eid("text_sensor", "Photos: Playback Status")).then(function (state) {
-          if (state && !ee03PlaybackStatus) {
-            ee03PlaybackStatus = state.value || state.state || "";
-            playbackStatus.textContent = ee03PlaybackStatus;
-          }
-        });
-      }
-      safeGet(eid("switch", "Pause Slideshow")).then(function (state) {
-        if (state) updatePause(state.value === true || state.state === "ON");
+      var status = els.ee03Status = el("div", "status");
+      status.id = "ee03-playback-status";
+      status.setAttribute("role", "status");
+      dispBody.append(playback, status);
+      updateEpaperPlayback();
+      // A live event can arrive before the initial HTTP response.
+      if (!ee03PlaybackStatus) safeGet(eid("text_sensor", "Photos: Playback Status")).then(function (state) {
+        if (state && !ee03PlaybackStatus) collectState({ ...state, id: "text_sensor/Photos: Playback Status" });
+      });
+      if (ee03Paused === null) safeGet(pauseUrl).then(function (state) {
+        if (state && ee03Paused === null) collectState({ ...state, id: "switch/Pause Slideshow" });
       });
     } else if (!nativeAdmin) {
       dispBody.appendChild(productSelectSettingField("Slideshow Interval", "interval"));

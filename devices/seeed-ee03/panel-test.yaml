@@ -81,7 +81,8 @@ display:
       }
 
       for (int column = 0; column < 16; ++column) {
-        const uint8_t gray = (id(reverse_gradient) ? 15 - column : column) * 17;
+        // The IT8951 driver rounds each channel to the nearest multiple of 16.
+        const uint8_t gray = (id(reverse_gradient) ? 15 - column : column) << 4;
         const int x = (column + 2) * width / 20;
         const int next_x = (column + 3) * width / 20;
         it.filled_rectangle(x, height / 3, next_x - x, height / 3, Color(gray, gray, gray));

@@ -219,12 +219,10 @@ class OnlineImage : public PollingComponent,
   const int fixed_height_;
   int target_width_{0};
   int target_height_{0};
-  /**
-   * Whether the image is stored in big-endian format.
-   * This is used to determine how to store 16 bit colors in the buffer.
-   */
+  // A zero limit preserves the default streaming behaviour.
   size_t max_download_size_{0};
   bool white_fit_margins_{false};
+  // Byte order used by the decoder for 16-bit colours.
   bool is_big_endian_;
   bool fill_mode_{false};
   HorizontalAlignment horizontal_align_{HORIZONTAL_ALIGN_CENTER};

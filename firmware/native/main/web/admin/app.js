@@ -1134,6 +1134,7 @@
   }
   var evtSource = null;
   var ee03PlaybackStatus = "";
+  var ee03Paused = null;
   var rendered = false;
   var wizardActive = false;
   var renderTimer = null;
@@ -1279,8 +1280,13 @@
     settingSaves.receive(spec.key, received);
   }
   function collectState(d2) {
-    if (d2 && d2.id === "text_sensor/Photos: Playback Status")
+    if (d2 && d2.id === "text_sensor/Photos: Playback Status") {
       ee03PlaybackStatus = d2.value || d2.state || "";
+      updateEpaperPlayback();
+    } else if (d2 && d2.id === "switch/Pause Slideshow") {
+      ee03Paused = d2.value === true || d2.state === "ON";
+      updateEpaperPlayback();
+    }
     applyEntityToState(d2);
   }
   var INITIAL_FETCH_KEYS = ["firmware_device", "firmware", "photo_source", "memories_window", "memories_fallback", "album_order", "tag_matching", "date_filter_mode", "relative_unit", "photo_orientation", "display_mode", "transition", "transition_speed", "interval", "slideshow_progress_ring_enabled", "conn_timeout", "screen_rotation", "photo_metadata_date_format", "photo_metadata_date_taken_format", "clock_format", "update_frequency", "auto_update", "c6_auto_update", "date_filter_enabled", "date_from", "date_to", "relative_amount", "schedule_enabled", "schedule_on_hour", "schedule_off_hour", "schedule_wake_timeout", "brightness_day", "brightness_night", "brightness_morning_transition", "brightness_evening_transition", "base_tone_enabled", "base_tone", "warm_tones_enabled", "warm_tone_intensity", "warm_tone_override", "portrait_pairing", "portrait_pairing_range", "portrait_pairs_only", "photo_metadata_date_enabled", "photo_metadata_location_enabled", "albums_enabled", "people_enabled", "tags_enabled", "favorites_enabled", "rating_enabled", "location_enabled", "inclusion_matching", "album_matching", "person_matching", "favorite_mode", "minimum_rating", "filter_country", "filter_state", "filter_city", "device_language", "timezone", "ntp_server_1", "ntp_server_2", "ntp_server_3", "wireguard_enabled", "wireguard_endpoint", "wireguard_port", "wireguard_address", "wireguard_netmask", "wireguard_allowed_ips", "wireguard_peer_public_key", "album_ids", "album_labels", "person_ids", "person_labels", "tag_ids", "tag_labels", "excluded_album_ids", "excluded_album_labels", "excluded_person_ids", "excluded_person_labels", "excluded_tag_ids", "excluded_tag_labels", "immich_server_version", "immich_capability_status", "memories_migration_notice", "sunrise", "sunset", "developer_features_enabled", "c6_current_firmware", "c6_available_firmware", "c6_update_status"];
@@ -2141,6 +2147,10 @@
     }
     return body;
   }
+  function updateEpaperPlayback() {
+    if (els.ee03Status) els.ee03Status.textContent = ee03PlaybackStatus;
+    if (els.ee03Pause) els.ee03Pause.textContent = ee03Paused ? "Resume" : "Pause";
+  }
   function makeFrequencyCard() {
     var dispBody = el("div");
     nativeAdminOnly: if (nativeAdmin) {
@@ -2158,46 +2168,38 @@
       ));
     }
     if (isEpaperDisplay()) {
-      let updatePause = function(paused) {
-        pause.setAttribute("aria-pressed", String(paused));
-        pause.textContent = paused ? "Resume" : "Pause";
-      };
       dispBody.appendChild(productSelectSettingField("Slideshow Interval", "interval", {
         values: productSettingOptions("interval").filter(epaperIntervalSupported)
       }));
       var playback = el("div", "fw-actions");
-      var pause = button("Pause", "btn btn-secondary btn-sm", function() {
-        var paused = pause.getAttribute("aria-pressed") === "true";
-        post(eid("switch", "Pause Slideshow") + (paused ? "/turn_off" : "/turn_on")).then(function() {
-          updatePause(!paused);
-        }).catch(function() {
-          status.textContent = "Could not change slideshow playback.";
+      var pauseUrl = eid("switch", "Pause Slideshow");
+      var pause = els.ee03Pause = button("Pause", "btn btn-secondary btn-sm", function() {
+        var paused = !ee03Paused;
+        pause.disabled = true;
+        post(pauseUrl + (paused ? "/turn_on" : "/turn_off")).then(function() {
+          ee03Paused = paused;
+          updateEpaperPlayback();
+        }, function() {
+        }).finally(function() {
+          pause.disabled = false;
         });
       });
-      var status = el("div", "status");
-      status.setAttribute("role", "status");
       playback.append(pause, button("Next Photo", "btn btn-secondary btn-sm", function() {
         post(eid("button", "Next Photo") + "/press").then(function() {
-          status.textContent = "Next photo queued for the next available refresh.";
-        }).catch(function() {
-          status.textContent = "Could not queue the next photo.";
+          showBanner("Next photo queued for the next available refresh.");
+        }, function() {
         });
       }));
-      var playbackStatus = el("div", "status");
-      playbackStatus.id = "ee03-playback-status";
-      playbackStatus.setAttribute("role", "status");
-      playbackStatus.textContent = ee03PlaybackStatus;
-      dispBody.append(playback, playbackStatus, status);
-      if (!ee03PlaybackStatus) {
-        safeGet(eid("text_sensor", "Photos: Playback Status")).then(function(state) {
-          if (state && !ee03PlaybackStatus) {
-            ee03PlaybackStatus = state.value || state.state || "";
-            playbackStatus.textContent = ee03PlaybackStatus;
-          }
-        });
-      }
-      safeGet(eid("switch", "Pause Slideshow")).then(function(state) {
-        if (state) updatePause(state.value === true || state.state === "ON");
+      var status = els.ee03Status = el("div", "status");
+      status.id = "ee03-playback-status";
+      status.setAttribute("role", "status");
+      dispBody.append(playback, status);
+      updateEpaperPlayback();
+      if (!ee03PlaybackStatus) safeGet(eid("text_sensor", "Photos: Playback Status")).then(function(state) {
+        if (state && !ee03PlaybackStatus) collectState({ ...state, id: "text_sensor/Photos: Playback Status" });
+      });
+      if (ee03Paused === null) safeGet(pauseUrl).then(function(state) {
+        if (state && ee03Paused === null) collectState({ ...state, id: "switch/Pause Slideshow" });
       });
     } else if (!nativeAdmin) {
       dispBody.appendChild(productSelectSettingField("Slideshow Interval", "interval"));
@@ -4071,15 +4073,12 @@
     if (!d2 || !d2.id) return;
     var id = d2.id;
     var stateSpec = ENTITY_STATE_MAP[id];
-    if (id === "text_sensor/Photos: Playback Status") {
-      var status = document.getElementById("ee03-playback-status");
-      if (status) status.textContent = ee03PlaybackStatus;
-    } else if (id === "update/Firmware: Update") {
+    if (id === "update/Firmware: Update") {
       refreshFirmwareUi();
     } else if (stateSpec && stateSpec.key === "firmware_device") {
       S2.firmware_versions_loaded = false;
       S2.firmware_version_options = [];
-      fetchPublicFirmwareVersions();
+      if (!isEpaperDisplay()) fetchPublicFirmwareVersions();
     } else if (id === "text_sensor/Firmware: Version") {
       refreshFirmwareUi();
     } else if (stateSpec && (stateSpec.key === "c6_current_firmware" || stateSpec.key === "c6_available_firmware" || stateSpec.key === "c6_update_status" || stateSpec.key === "c6_auto_update")) {

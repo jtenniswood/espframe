@@ -18,6 +18,10 @@ class EPaperSchedule {
   }
   void set_paused(bool paused) { this->paused_ = paused; }
   void request_next() { this->next_pending_ = true; }
+  void source_changed() {
+    this->retry_delay_ = 0;
+    this->request_next();
+  }
 
   bool can_refresh(uint32_t now) const {
     return !this->has_refresh_attempt_ || now - this->last_refresh_attempt_ >= MIN_REFRESH_MS;
@@ -25,14 +29,15 @@ class EPaperSchedule {
 
   Action next_action(uint32_t now, bool can_fetch) const {
     if (!this->can_refresh(now)) return Action::NONE;
-    if (this->has_frame_ && now - this->last_refresh_success_ >= MAINTENANCE_MS)
-      return Action::REFRESH_LAST_FRAME;
-
     const bool scheduled = !this->paused_ &&
                            (!this->has_photo_ || now - this->last_photo_ >= this->interval_);
     const bool can_retry = !this->retry_delay_ || now - this->last_fetch_failure_ >= this->retry_delay_;
     if (can_fetch && can_retry && (this->next_pending_ || scheduled))
       return Action::FETCH_PHOTO;
+    // A new photo also refreshes the panel. Only redraw the previous image
+    // when no photo is due or the source is unavailable.
+    if (this->has_frame_ && now - this->last_refresh_success_ >= MAINTENANCE_MS)
+      return Action::REFRESH_LAST_FRAME;
     return Action::NONE;
   }
 

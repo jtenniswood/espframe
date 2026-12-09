@@ -1897,6 +1897,13 @@ function smokeAssertionsForScenario(scenario) {
             4000, "next photo request");
           clickButton("Pause");
           await waitFor(() => buttonByText("Resume"), 4000, "pause playback");
+          window.__smoke.eventSource.dispatch("state", { name_id: "switch/Pause Slideshow", state: "OFF" });
+          await waitFor(() => buttonByText("Pause"), 4000, "resume from Home Assistant");
+          window.__smoke.eventSource.dispatch("state", { name_id: "switch/Pause Slideshow", value: true });
+          await waitFor(() => buttonByText("Resume"), 4000, "pause from Home Assistant");
+          clickButton("Resume");
+          await waitFor(() => window.__smoke.posts.some(url => url.includes("Pause Slideshow/turn_off")),
+            4000, "resume photo playback");
           expandCard("Filters");
           setSelect("Photo Orientation", "Portrait Only");
           expandCard("Memories");

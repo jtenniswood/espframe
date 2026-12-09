@@ -1,5 +1,6 @@
   var evtSource = null;
   var ee03PlaybackStatus = "";
+  var ee03Paused = null;
   var rendered = false;
   var wizardActive = false;
   var renderTimer = null;
@@ -166,8 +167,13 @@
   }
 
   function collectState(d) {
-    if (d && d.id === "text_sensor/Photos: Playback Status")
+    if (d && d.id === "text_sensor/Photos: Playback Status") {
       ee03PlaybackStatus = d.value || d.state || "";
+      updateEpaperPlayback();
+    } else if (d && d.id === "switch/Pause Slideshow") {
+      ee03Paused = d.value === true || d.state === "ON";
+      updateEpaperPlayback();
+    }
     applyEntityToState(d);
   }
 

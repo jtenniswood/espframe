@@ -27,7 +27,10 @@ int main() {
     player.keep_current_photo(901000);
     assert(player.next_action(1800999, true) == esphome::espframe::EPaperSchedule::Action::NONE);
     assert(player.next_action(1801000, true) == esphome::espframe::EPaperSchedule::Action::FETCH_PHOTO);
-    assert(player.next_action(86401000, true) == esphome::espframe::EPaperSchedule::Action::REFRESH_LAST_FRAME);
+    assert(player.next_action(86401000, true) == Action::FETCH_PHOTO);
+    player.begin_fetch();
+    player.keep_current_photo(86401000);
+    assert(player.next_action(86401001, true) == Action::REFRESH_LAST_FRAME);
   }
 
   EPaperSchedule schedule;
@@ -62,6 +65,27 @@ int main() {
   assert(automatic_retry.next_action(30'500, true) == Action::NONE);
   automatic_retry.set_paused(false);
   assert(automatic_retry.next_action(30'500, true) == Action::FETCH_PHOTO);
+
+  EPaperSchedule changed;
+  changed.begin_fetch();
+  changed.fetch_failed(100);
+  changed.request_next();
+  assert(changed.next_action(200, true) == Action::NONE);
+  changed.source_changed();
+  assert(changed.next_action(200, true) == Action::FETCH_PHOTO);
+  changed.start_refresh(200);
+  changed.finish_refresh(300, true);
+  changed.source_changed();
+  assert(changed.next_action(301, true) == Action::NONE);
+  assert(changed.next_action(180300, true) == Action::FETCH_PHOTO);
+
+  EPaperSchedule daily;
+  daily.set_interval(EPaperSchedule::MAINTENANCE_MS);
+  daily.finish_refresh(0, true);
+  assert(daily.next_action(EPaperSchedule::MAINTENANCE_MS, true) == Action::FETCH_PHOTO);
+  daily.begin_fetch();
+  daily.fetch_failed(EPaperSchedule::MAINTENANCE_MS);
+  assert(daily.next_action(EPaperSchedule::MAINTENANCE_MS, true) == Action::REFRESH_LAST_FRAME);
 
   EPaperSchedule wrapping;
   wrapping.start_refresh(UINT32_MAX - 10);
