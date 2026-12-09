@@ -567,6 +567,14 @@ static void test_smart_filter_helpers() {
   assert(!is_valid_immich_uuid("not-a-uuid"));
   assert(build_valid_uuid_json_array(album1 + ",bad").find("bad") == std::string::npos);
 
+  const std::string mixed = " , bad,  " + album1 + ",," + album2 + " , " + album1 + ",  ,";
+  assert((split_uuid_csv(mixed) == std::vector<std::string>{"bad", album1, album2, album1}));
+  assert((split_valid_uuid_csv(mixed) == std::vector<std::string>{album1, album2, album1}));
+  assert(count_valid_uuids_up_to(mixed, 0) == 0);
+  assert(count_valid_uuids_up_to(mixed, 2) == 2);
+  assert(count_valid_uuids_up_to(mixed, 10) == 3);
+  assert(count_valid_uuids_up_to(" , ,bad,\t" + album1, 1) == 0);
+
   ImmichFilterConfig empty;
   assert(!immich_filter_has_missing_enabled_ids(empty));
   ImmichFilterBranch no_branch;

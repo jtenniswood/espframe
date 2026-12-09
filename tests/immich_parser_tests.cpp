@@ -173,5 +173,9 @@ int main() {
            "{\"id\":\"asset-1\",\"tags\":[{\"id\":\"44444444-4444-4444-8444-444444444444\"}]}",
            "asset-1", "44444444-4444-4444-8444-444444444444", "tags") ==
          "44444444-4444-4444-8444-444444444444");
+  const std::string first = "33333333-3333-4333-8333-333333333333";
+  const std::string second = "55555555-5555-4555-8555-555555555555";
+  assert(immich_asset_filter_scope(scoped_asset, "asset-1", second + ", bad, " + first + "," + second,
+                                   "people") == second + "," + first + "," + second);
   std::cout << "Immich production parser tests passed\n";
 }
