@@ -45,7 +45,7 @@ async function readPreview(base: URL, key: string, id: string) {
     throw new ReplyError(502, 'Immich preview unavailable or too large')
   }
   const reader = response.body.getReader()
-  const parts: Buffer[] = []
+  const parts: Uint8Array[] = []
   let bytes = 0
   try {
     for (;;) {
@@ -53,12 +53,16 @@ async function readPreview(base: URL, key: string, id: string) {
       if (done) break
       bytes += value.length
       if (bytes > maxPreviewBytes) throw new Error('Preview too large')
-      parts.push(Buffer.from(value))
+      parts.push(value)
     }
   } catch {
     throw new ReplyError(502, 'Immich preview transfer failed')
   } finally {
     await reader.cancel().catch(() => {})
+  }
+  if (parts.length === 1) {
+    const part = parts[0]
+    return Buffer.from(part.buffer, part.byteOffset, part.byteLength)
   }
   return Buffer.concat(parts, bytes)
 }
@@ -110,14 +114,25 @@ export function createSlideService({ immichUrl, immichKey, token, maxAgeMs = 60_
   const authorization = digest(`Bearer ${token}`)
   const cache = new Map<string, CachedSlide>()
   const inFlight = new Map<string, ReturnType<typeof prepare>>()
+  const transfers = new Map<string, Promise<Buffer>>()
   const warmQueue = new Map<string, ReturnType<typeof requestLayout>>()
   let warming = false
   let cachedBytes = 0
 
+  // Different layouts can use the same source. Share only the active download
+  // within this library, leaving expiry and revalidation to the slide cache.
+  function preview(id: string) {
+    const active = transfers.get(id)
+    if (active) return active
+    const transfer = readPreview(upstream, immichKey, id).finally(() => transfers.delete(id))
+    transfers.set(id, transfer)
+    return transfer
+  }
+
   async function prepare(slide: ReturnType<typeof requestLayout>, previous: CachedSlide | undefined) {
     const [primary, companion] = await Promise.allSettled([
-      readPreview(upstream, immichKey, slide.primary),
-      slide.companion ? readPreview(upstream, immichKey, slide.companion) : undefined,
+      preview(slide.primary),
+      slide.companion ? preview(slide.companion) : undefined,
     ])
     if (primary.status === 'rejected') throw primary.reason
     if (companion.status === 'rejected') throw companion.reason

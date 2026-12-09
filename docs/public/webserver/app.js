@@ -200,6 +200,7 @@
       };
     }
     async legacyPost(e, t) {
+      if (this.resetAccepted) throw new EspframeApiError("conflict", "reset_pending", 409, "reset_pending");
       return this.requestWith(e, t === void 0 ? { method: "POST" } : {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -262,12 +263,11 @@
       });
     }
     post(e, t) {
-      if (this.resetAccepted) return Promise.reject(new EspframeApiError("conflict", "reset_pending", 409, "reset_pending"));
       const n = t ? "?" + new URLSearchParams(Object.entries(t).map(([i, r]) => [i, String(r)])).toString() : "";
       return this.enqueue(() => this.legacyPost(e + n));
     }
     postText(e, t, n = false) {
-      return this.resetAccepted ? Promise.reject(new EspframeApiError("conflict", "reset_pending", 409, "reset_pending")) : this.enqueue(() => {
+      return this.enqueue(() => {
         const i = new URLSearchParams({ value: t }).toString(), r = n && (e + "?" + i).length <= 120 ? "?" + i : "";
         return this.legacyPost(e + r, i);
       });

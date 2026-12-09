@@ -34,6 +34,14 @@ int main() {
   for (uint8_t index = 1; index <= RecentPreviews::capacity; ++index)
     small.remember(id(index), tiny);
   assert(!small.find(id(1)).empty());
+  // A fragmented heap can reject a copy despite enough total free memory.
+  fail_heap_allocations = true;
+  small.remember(id(17), tiny);
+  fail_heap_allocations = false;
+  assert(small.find(id(17)).empty());
+  for (uint8_t index = 1; index <= RecentPreviews::capacity; ++index)
+    assert(!small.find(id(index)).empty());
+  assert(!small.find(id(1)).empty());
   small.remember(id(17), tiny);
   assert(small.find(id(2)).empty());
   assert(small.find(id(17)).size() == tiny.size());
