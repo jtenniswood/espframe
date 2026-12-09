@@ -856,6 +856,13 @@
         "function": "makeFrameNameCard"
       },
       {
+        "id": "wifi_settings",
+        "label": "Wi-Fi",
+        "tab": "settings",
+        "section": "Preferences",
+        "function": "makeWifiSettingsCard"
+      },
+      {
         "id": "backup",
         "label": "Backup",
         "tab": "settings",
@@ -1719,6 +1726,7 @@
     ],
     "web_template_placeholders": [
       "__ESPFRAME_WEB_FRAME_IDENTITY__",
+      "__ESPFRAME_WEB_WIFI_SETTINGS__",
       "__ESPFRAME_TIMEZONES__",
       "__ESPFRAME_TIMEZONE_LABELS__",
       "__ESPFRAME_PRODUCT_SETTINGS__",

@@ -24,6 +24,7 @@
       makeResetCard: makeResetCard,
       makeDeveloperCard: makeDeveloperCard,
       makeFrameNameCard: makeFrameNameCard,
+      makeWifiSettingsCard: makeWifiSettingsCard,
       makeBackupCard: makeBackupCard
     };
   }
@@ -97,6 +98,7 @@
       { section: "Sleep & Schedule", element: makeNightScheduleCard() },
       { section: "Preferences", element: makeLanguageCard() },
       { section: "Preferences", element: makeFrameNameCard() },
+      { section: "Preferences", element: makeWifiSettingsCard() },
       { section: "System", element: makeBackupCard() },
       { section: "System", element: makeFirmwareCard() },
       { section: "System", element: makeDeviceRebootCard() },

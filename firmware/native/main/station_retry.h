@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <optional>
 
 namespace espframe::native {
 
@@ -57,6 +58,27 @@ class StationRetry {
   int64_t delay_us_{initial_delay_us};
   bool connected_{};
   bool connecting_{};
+};
+
+class StationFailover {
+ public:
+  static constexpr int64_t attempt_window_us = 30'000'000;
+
+  bool step(int64_t now, bool connected, bool has_backup) {
+    if (connected || !has_backup) {
+      next_at_.reset();
+      return false;
+    }
+    if (!next_at_) next_at_ = now + attempt_window_us;
+    if (now < *next_at_) return false;
+    next_at_ = now + attempt_window_us;
+    return true;
+  }
+
+  std::optional<int64_t> next_at() const { return next_at_; }
+
+ private:
+  std::optional<int64_t> next_at_;
 };
 
 // Odd versions identify usable IP leases. A disconnect and a reconnect must

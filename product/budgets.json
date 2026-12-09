@@ -1,12 +1,12 @@
 {
   "schema_version": 1,
   "web": {
-    "app_bytes_max": 280500,
+    "app_bytes_max": 283500,
     "style_bytes_max": 27000,
-    "combined_bytes_max": 307500,
-    "app_gzip_bytes_max": 63000,
+    "combined_bytes_max": 310500,
+    "app_gzip_bytes_max": 64200,
     "style_gzip_bytes_max": 6000,
-    "combined_gzip_bytes_max": 68900
+    "combined_gzip_bytes_max": 70200
   },
   "firmware": {
     "factory": {

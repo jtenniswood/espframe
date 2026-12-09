@@ -1,6 +1,7 @@
 #include "stock_settings.h"
 #include "stock_connection_preferences.h"
 #include "stock_frame_identity.h"
+#include "wifi_network_policy.h"
 
 #include "nvs.h"
 #include "nvs_flash.h"
@@ -34,6 +35,8 @@ StockSettings read_stock_settings(StockSettingsRequest request) {
       std::array<uint8_t, esphome_station_bytes> record{};
       if (read_preference(storage, esphome_station_key, record))
         result.wifi = read_stock_station(record);
+      if (result.wifi && read_preference(storage, esphome::espframe::WIFI_BACKUP_PREFERENCE_KEY, record))
+        result.backup_wifi = read_stock_station(record);
     }
     if (request.immich) {
       std::array<uint8_t, esphome_url_bytes> url{};

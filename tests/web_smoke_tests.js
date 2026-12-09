@@ -195,6 +195,7 @@ const scenarios = [
   { name: "device-language", configured: true, width: 390, height: 900 },
   ...[false, true].map(legacy => ({ name: "frame-name-delayed-" + (legacy ? "legacy" : "export"), configured: true, width: 390, height: 900, identity: !legacy, delayedIdentity: true })),
   { name: "frame-name-long", configured: true, width: 390, height: 900, identity: true, initialName: "x".repeat(120) },
+  { name: "wifi-settings", wifiSettings: true, configured: true, width: 390, height: 900 },
   { name: "frame-name", configured: true, width: 390, height: 900, identity: true },
   { name: "frame-name-restart-failure", configured: true, width: 1280, height: 900, identity: true, failedPostEndpoint: "Device: Reboot Screen" },
   { name: "frame-name-failure", configured: true, width: 1280, height: 900, identity: true, identityFailure: true },
@@ -633,6 +634,21 @@ function browserScriptForScenario(scenario) {
           status: window.__smoke.firmwareUploadFails ? 500 : 200,
           text: () => Promise.resolve(window.__smoke.firmwareUploadFails ? "Update failed" : "Update successful")
         });
+      }
+      if (decoded === "/espframe/api/v1/wifi" && ${JSON.stringify(!!scenario.wifiSettings)}) {
+        const settings = window.__smoke.wifi ||= { primary_ssid: "Home", backup_ssid: "" };
+        if (method === "POST") {
+          if (new Headers(options.headers).get("Content-Type") !== "application/x-www-form-urlencoded") {
+            throw new Error("Wi-Fi save did not send an ESPHome- and native-compatible content type");
+          }
+          window.__smoke.postRecords.push({ url: decoded, body });
+          const form = new URLSearchParams(body);
+          const profile = form.get("profile");
+          if (profile === "backup") settings.backup_ssid = form.get("ssid");
+          else if (profile === "remove_backup") settings.backup_ssid = "";
+          else settings.primary_ssid = form.get("ssid");
+        }
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ...settings }) });
       }
       if (decoded === "/espframe/api/v1/configuration") {
         if (${JSON.stringify(!!scenario.legacyApi)}) {
@@ -1739,6 +1755,41 @@ function smokeAssertionsForScenario(scenario) {
           requireText("Import Settings");
         } else if (${JSON.stringify(scenario.name)}.startsWith("wizard-connection-save")) {
           await requireWizardConnectionSave();
+        } else if (${JSON.stringify(!!scenario.wifiSettings)}) {
+          clickTab("Device");
+          await waitFor(() => document.querySelector("#wifi-profile"), 8000, "Wi-Fi settings");
+          expandCard("Wi-Fi");
+          const profile = document.querySelector("#wifi-profile");
+          const ssid = document.querySelector("#wifi-ssid");
+          const password = document.querySelector("#wifi-password");
+          if (ssid.value !== "Home" || password.value || password.type !== "password") {
+            throw new Error("Wi-Fi form did not load write-only credentials");
+          }
+          ssid.value = "New home";
+          password.value = "some password & plus+";
+          clickButton("Save network");
+          await waitFor(() => window.__smoke.wifi.primary_ssid === "New home" && !password.value,
+            4000, "saved primary network");
+          profile.value = "backup";
+          profile.dispatchEvent(new Event("change"));
+          ssid.value = "Family & friends";
+          password.value = "family password";
+          clickButton("Save network");
+          await waitFor(() => window.__smoke.wifi.backup_ssid === "Family & friends" && !password.value,
+            4000, "saved backup network");
+          const posts = window.__smoke.postRecords.filter(entry => entry.url === "/espframe/api/v1/wifi");
+          if (new URLSearchParams(posts[0].body).get("password") !== "some password & plus+" ||
+              new URLSearchParams(posts[1].body).get("password") !== "family password") {
+            throw new Error("Wi-Fi form did not encode passwords in the request body");
+          }
+          clickButton("Remove backup");
+          await waitFor(() => !window.__smoke.wifi.backup_ssid && buttonByText("Remove backup").hidden,
+            4000, "removed backup network");
+          if (window.__smoke.posts.some(url => url.includes("Reboot Screen"))) {
+            throw new Error("Saving or removing Wi-Fi restarted the frame");
+          }
+          clickButton("Restart frame");
+          await waitFor(() => window.__smoke.posts.some(url => url.includes("Reboot Screen")), 4000, "explicit Wi-Fi restart");
         } else if (${JSON.stringify(!!scenario.delayedIdentity)}) {
           clickTab("Device");
           await waitFor(() => buttonByText("Export"), 8000, "backup card before identity");
