@@ -68,4 +68,12 @@ int main() {
   Photo::compose(packed.data(), 2, [](size_t x, size_t y) { return x + y * 5; });
   assert((packed == std::array<uint8_t, 6>{0x01, 0x23, 0x4F, 0x56, 0x78, 0x9F}));
   assert(panel_level(Photo::panel_gray(packed.data(), 4, 1)) == 9);
+  auto copy = packed;
+  assert(!Photo::same_pixels(nullptr, copy.data(), 2));
+  assert(Photo::same_pixels(packed.data(), copy.data(), 2));
+  copy.back() ^= 0x10;
+  assert(!Photo::same_pixels(packed.data(), copy.data(), 2));
+  copy = packed;
+  copy[0] ^= 0x01;
+  assert(!Photo::same_pixels(packed.data(), copy.data(), 2));
 }

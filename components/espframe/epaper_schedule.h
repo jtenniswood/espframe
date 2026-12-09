@@ -23,6 +23,10 @@ class EPaperSchedule {
     this->request_next();
   }
 
+  bool panel_failed() const { return this->panel_failed_; }
+  // A partial transfer can leave the panel different from the last saved frame.
+  bool can_reuse_photo() const { return this->has_photo_ && !this->panel_failed_; }
+
   bool can_refresh(uint32_t now) const {
     return !this->has_refresh_attempt_ || now - this->last_refresh_attempt_ >= MIN_REFRESH_MS;
   }
@@ -36,7 +40,7 @@ class EPaperSchedule {
       return Action::FETCH_PHOTO;
     // A new photo also refreshes the panel. Only redraw the previous image
     // when no photo is due or the source is unavailable.
-    if (this->has_frame_ && now - this->last_refresh_success_ >= MAINTENANCE_MS)
+    if (this->retry_redraw_ || (this->has_frame_ && now - this->last_refresh_success_ >= MAINTENANCE_MS))
       return Action::REFRESH_LAST_FRAME;
     return Action::NONE;
   }
@@ -61,7 +65,16 @@ class EPaperSchedule {
     this->has_refresh_attempt_ = true;
     this->last_refresh_attempt_ = now;
   }
+  void refresh_failed(uint32_t now, bool new_photo) {
+    this->start_refresh(now);
+    this->panel_failed_ = true;
+    // The setup card and maintenance frame can be redrawn without a network request.
+    this->retry_redraw_ = !new_photo;
+    if (new_photo) this->request_next();
+  }
   void finish_refresh(uint32_t now, bool new_photo) {
+    this->panel_failed_ = false;
+    this->retry_redraw_ = false;
     this->has_frame_ = true;
     this->last_refresh_success_ = now;
     this->last_refresh_attempt_ = now;
@@ -80,6 +93,8 @@ class EPaperSchedule {
   uint32_t last_fetch_failure_{0};
   uint32_t retry_delay_{0};
   bool has_refresh_attempt_{false};
+  bool panel_failed_{false};
+  bool retry_redraw_{false};
   bool has_frame_{false};
   bool has_photo_{false};
   bool paused_{false};

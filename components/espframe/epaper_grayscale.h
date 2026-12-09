@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 
 namespace esphome::espframe {
 
@@ -25,6 +26,12 @@ template<std::size_t Width> class GrayscalePhoto {
  public:
   static_assert(Width > 0);
   static constexpr std::size_t ROW_BYTES = (Width + 1) / 2;
+
+  // Compare the actual panel levels, including the last pixel. compose()
+  // always pads an odd-width row with a white nibble.
+  static bool same_pixels(const uint8_t *previous, const uint8_t *next, std::size_t height) {
+    return previous && next && std::memcmp(previous, next, ROW_BYTES * height) == 0;
+  }
 
   template<typename GrayLevel>
   static void compose(uint8_t *packed, std::size_t height, GrayLevel level) {

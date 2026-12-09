@@ -87,6 +87,31 @@ int main() {
   daily.fetch_failed(EPaperSchedule::MAINTENANCE_MS);
   assert(daily.next_action(EPaperSchedule::MAINTENANCE_MS, true) == Action::REFRESH_LAST_FRAME);
 
+  EPaperSchedule recovery;
+  assert(!recovery.can_reuse_photo());
+  recovery.refresh_failed(100, false);  // Initial setup card, no Wi-Fi yet.
+  assert(recovery.panel_failed());
+  assert(recovery.next_action(180099, false) == Action::NONE);
+  assert(recovery.next_action(180100, false) == Action::REFRESH_LAST_FRAME);
+  recovery.finish_refresh(180200, false);
+  assert(!recovery.panel_failed() && !recovery.can_reuse_photo());
+  assert(recovery.next_action(360200, false) == Action::NONE);
+  recovery.finish_refresh(360300, true);
+  assert(recovery.can_reuse_photo());
+  recovery.set_paused(true);
+  recovery.refresh_failed(540400, true);  // A failed manual change can leave a partial frame.
+  assert(!recovery.can_reuse_photo());
+  assert(recovery.next_action(720399, true) == Action::NONE);
+  assert(recovery.next_action(720400, true) == Action::FETCH_PHOTO);
+  recovery.begin_fetch();
+  recovery.finish_refresh(720500, true);
+  assert(recovery.can_reuse_photo());
+  recovery.refresh_failed(720500 + EPaperSchedule::MAINTENANCE_MS, false);
+  assert(!recovery.can_reuse_photo());
+  assert(recovery.next_action(900500 + EPaperSchedule::MAINTENANCE_MS, false) == Action::REFRESH_LAST_FRAME);
+  recovery.finish_refresh(900600 + EPaperSchedule::MAINTENANCE_MS, false);
+  assert(recovery.can_reuse_photo());
+
   EPaperSchedule wrapping;
   wrapping.start_refresh(UINT32_MAX - 10);
   wrapping.finish_refresh(UINT32_MAX - 5, true);

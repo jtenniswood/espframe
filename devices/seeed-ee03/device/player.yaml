@@ -102,9 +102,6 @@ globals:
   - id: ee03_photo_unavailable
     type: bool
     initial_value: 'false'
-  - id: ee03_panel_update_failed
-    type: bool
-    initial_value: 'false'
   - id: immich_filter_config
     type: ImmichFilterConfig
   - id: ee03_filter_branch
@@ -300,6 +297,7 @@ interval:
     then:
       - lambda: |-
           using Action = esphome::espframe::EPaperSchedule::Action;
+          auto &schedule = esphome::espframe::epaper_schedule();
           const bool fetching = id(fetch_photo).is_running() || id(ee03_fetch_filtered).is_running() ||
                                 id(ee03_fetch_memories).is_running() || id(start_preview).is_running() ||
                                 id(compose_photo).is_running() || id(incoming_image).is_downloading();
@@ -309,7 +307,7 @@ interval:
           const char *status = "Waiting for the next photo";
           if (updating_panel)
             status = "Sending image to panel";
-          else if (id(ee03_panel_update_failed) || id(frame_panel).is_failed())
+          else if (schedule.panel_failed() || id(frame_panel).is_failed())
             status = "Panel update failed. Check the display connection.";
           else if (!wifi_connected)
             status = "Waiting for Wi-Fi";
@@ -325,7 +323,7 @@ interval:
 
           if (fetching || updating_panel || id(frame_panel).is_failed()) return;
           const bool can_fetch = configured && id(immich_filter_boot_restore_complete) && wifi_connected;
-          switch (esphome::espframe::epaper_schedule().next_action(millis(), can_fetch)) {
+          switch (schedule.next_action(millis(), can_fetch)) {
             case Action::FETCH_PHOTO:
               id(fetch_photo).execute();
               break;
@@ -366,6 +364,12 @@ script:
       # Release the search response buffer before opening another connection.
       - delay: 1ms
       - lambda: |-
+          auto &schedule = esphome::espframe::epaper_schedule();
+          if (schedule.can_reuse_photo() && id(incoming_photo) == id(shown_photo)) {
+            id(ee03_photo_unavailable) = false;
+            schedule.keep_current_photo(millis());
+            return;
+          }
           id(incoming_image).set_url(id(incoming_url));
           id(incoming_image).update();
   - id: photo_fetch_failed
@@ -429,11 +433,6 @@ script:
           if (state.memory_request_failed || !is_valid_immich_uuid(state.memory_asset_id)) {
             if (id(immich_memories_fallback).state) id(ee03_fetch_filtered).execute();
             else id(photo_fetch_failed).execute();
-            return;
-          }
-          if (state.memory_asset_id == id(shown_photo)) {
-            id(ee03_photo_unavailable) = false;
-            esphome::espframe::epaper_schedule().keep_current_photo(millis());
             return;
           }
           id(incoming_photo) = state.memory_asset_id;
@@ -541,11 +540,6 @@ script:
                   id(photo_fetch_failed).execute();
                   return;
                 }
-                if (asset.asset_id == id(shown_photo)) {
-                  id(ee03_photo_unavailable) = false;
-                  esphome::espframe::epaper_schedule().keep_current_photo(millis());
-                  return;
-                }
                 id(incoming_photo) = asset.asset_id;
                 id(incoming_url) = url;
                 id(start_preview).execute();
@@ -582,6 +576,17 @@ script:
             return esphome::espframe::rgb565_gray_level(rgb + offset, big_endian);
           });
           photo.release();
+          // Distinct Immich assets can produce the same 4-bit image. Keep the
+          // new identity and cadence without another full-panel waveform.
+          auto &schedule = esphome::espframe::epaper_schedule();
+          if (schedule.can_reuse_photo() &&
+              Composer::same_pixels(id(last_frame).get(), id(frame_to_draw).get(), ${preview_height})) {
+            id(frame_to_draw).reset();
+            id(shown_photo) = id(incoming_photo);
+            id(ee03_photo_unavailable) = false;
+            schedule.keep_current_photo(millis());
+            return;
+          }
           id(refresh_is_photo) = true;
           id(refresh_panel).execute();
   - id: refresh_panel
@@ -598,14 +603,11 @@ script:
           timeout: 130s
       - lambda: |-
           if (id(frame_panel).is_in_loop_state() || id(frame_panel).status_has_warning() || id(frame_panel).is_failed()) {
-            id(ee03_panel_update_failed) = true;
             ESP_LOGW("epaper", "Panel refresh failed");
             id(frame_to_draw).reset();
-            esphome::espframe::epaper_schedule().start_refresh(millis());
-            if (id(refresh_is_photo)) esphome::espframe::epaper_schedule().request_next();
+            esphome::espframe::epaper_schedule().refresh_failed(millis(), id(refresh_is_photo));
             return;
           }
-          id(ee03_panel_update_failed) = false;
           if (id(refresh_is_photo)) {
             id(ee03_photo_unavailable) = false;
             id(ee03_setup_card) = false;
