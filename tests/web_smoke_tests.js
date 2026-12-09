@@ -640,21 +640,15 @@ function browserScriptForScenario(scenario) {
         return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ networks: ["New  home", "Family & friends"] }) });
       }
       if (decoded === "/espframe/api/v1/wifi" && ${JSON.stringify(!!scenario.wifiSettings)}) {
-        const settings = window.__smoke.wifi ||= { primary_ssid: "Home", backup_ssid: "", primary_password_saved: true, backup_password_saved: false };
+        const settings = window.__smoke.wifi ||= { primary_ssid: "Home", primary_password_saved: true };
         if (method === "POST") {
           if (new Headers(options.headers).get("Content-Type") !== "application/x-www-form-urlencoded") {
             throw new Error("Wi-Fi save did not send an ESPHome- and native-compatible content type");
           }
           window.__smoke.postRecords.push({ url: decoded, body });
           const form = new URLSearchParams(body);
-          const profile = form.get("profile");
-          if (profile === "remove_backup") {
-            settings.backup_ssid = "";
-            settings.backup_password_saved = false;
-          } else {
-            settings[profile + "_ssid"] = form.get("ssid");
-            if (form.has("password")) settings[profile + "_password_saved"] = !!form.get("password");
-          }
+          settings.primary_ssid = form.get("ssid");
+          if (form.has("password")) settings.primary_password_saved = !!form.get("password");
         }
         return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ...settings }) });
       }
@@ -1765,7 +1759,7 @@ function smokeAssertionsForScenario(scenario) {
           await requireWizardConnectionSave();
         } else if (${JSON.stringify(!!scenario.wifiSettings)}) {
           clickTab("Device");
-          await waitFor(() => document.querySelector("#wifi-profile"), 8000, "Wi-Fi settings");
+          await waitFor(() => document.querySelector("#wifi-network"), 8000, "Wi-Fi settings");
           const wifiCard = cardByTitle("Wi-Fi");
           if (wifiCard.closest(".settings-section")?.querySelector(".settings-section-title")?.textContent !== "System") {
             throw new Error("Wi-Fi must appear in System");
@@ -1790,17 +1784,11 @@ function smokeAssertionsForScenario(scenario) {
           }
           checkFeedbackPlacement("Looking for nearby networks");
           const wifiNotice = wifiCard.querySelector(".setting-info-banner[role='note']");
-          if (!wifiNotice?.textContent.includes("The frame tries the primary network first.")) {
-            throw new Error("Wi-Fi network priority should be explained in the shared info banner");
+          if (!wifiNotice?.textContent.includes("join the setup hotspot")) {
+            throw new Error("The setup hotspot should be explained in the shared info banner");
           }
-          const profile = document.querySelector("#wifi-profile.segment[role='group']");
-          if (!profile || parseFloat(getComputedStyle(profile).borderTopLeftRadius) < profile.offsetHeight / 2) {
-            throw new Error("The Wi-Fi selector should have pill-shaped ends");
-          }
-          const primary = profile?.querySelector("button[data-value='Primary']");
-          const backup = profile?.querySelector("button[data-value='Backup']");
-          if (primary?.getAttribute("aria-pressed") !== "true" || backup?.getAttribute("aria-pressed") !== "false") {
-            throw new Error("The Wi-Fi selector should start on the primary network");
+          if (wifiCard.querySelector("#wifi-profile") || [...wifiCard.querySelectorAll("button")].some(button => button.textContent === "Remove backup")) {
+            throw new Error("The Wi-Fi card should edit one network");
           }
           const nearby = document.querySelector("#wifi-network");
           const ssid = document.querySelector("#wifi-ssid");
@@ -1832,11 +1820,7 @@ function smokeAssertionsForScenario(scenario) {
           password.dispatchEvent(new Event("input"));
           clickButton("Save network");
           await waitFor(() => window.__smoke.wifi.primary_ssid === "New  home" && password.value === mask,
-            4000, "saved primary network");
-          backup.click();
-          if (backup.getAttribute("aria-pressed") !== "true" || primary.getAttribute("aria-pressed") !== "false") {
-            throw new Error("The Wi-Fi selector did not select the backup network");
-          }
+            4000, "saved network");
           choose(nearby, "-1");
           const rect = ssid.getBoundingClientRect();
           const passwordRect = password.getBoundingClientRect();
@@ -1846,21 +1830,18 @@ function smokeAssertionsForScenario(scenario) {
             throw new Error("Wi-Fi form controls do not align or have space below the password");
           }
           ssid.value = "Family & friends";
-          password.value = "family password";
+          password.value = "manual password";
           password.dispatchEvent(new Event("input"));
           clickButton("Save network");
-          await waitFor(() => window.__smoke.wifi.backup_ssid === "Family & friends" && password.value === mask,
-            4000, "saved backup network");
+          await waitFor(() => window.__smoke.wifi.primary_ssid === "Family & friends" && password.value === mask,
+            4000, "saved manual network");
           const posts = wifiWrites();
           if (new URLSearchParams(posts[1].body).get("password") !== "some password & plus+" ||
-              new URLSearchParams(posts[2].body).get("password") !== "family password") {
+              new URLSearchParams(posts[2].body).get("password") !== "manual password") {
             throw new Error("Wi-Fi form did not encode passwords in the request body");
           }
-          clickButton("Remove backup");
-          await waitFor(() => !window.__smoke.wifi.backup_ssid && buttonByText("Remove backup").hidden,
-            4000, "removed backup network");
           if (window.__smoke.posts.some(url => url.includes("Reboot Screen"))) {
-            throw new Error("Saving or removing Wi-Fi restarted the frame");
+            throw new Error("Saving Wi-Fi restarted the frame");
           }
           clickButton("Restart frame");
           await waitFor(() => window.__smoke.posts.some(url => url.includes("Reboot Screen")), 4000, "explicit Wi-Fi restart");

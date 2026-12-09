@@ -35,8 +35,6 @@ class EspFrameComponent : public Component, public ConfigurationUpdateScheduler 
     this->set_interval("memory-report", 60000, [this]() { this->record_memory("periodic"); });
   }
 
-  void load_backup_wifi() { this->wifi_settings_.load_backup_network(); }
-
   bool allow_background_work() {
     const size_t free = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     const size_t largest = this->sample_memory_();

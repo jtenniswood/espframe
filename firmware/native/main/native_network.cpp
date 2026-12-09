@@ -503,9 +503,6 @@ void NativeNetwork::connect_loop_(WifiCredentials saved) {
   int64_t next_memory_sample = 0;
 #endif
   StationRetry retry;
-  StationFailover failover;
-  const auto backup = WifiCredentials::from(settings_->backup_ssid, settings_->backup_password);
-  bool using_backup = false;
   RecoveryWindow recovery;
   int64_t next_hotspot_attempt = 0;
 #if SWIPE_TRIAL_WIFI_OUTAGE
@@ -531,8 +528,6 @@ void NativeNetwork::connect_loop_(WifiCredentials saved) {
         handle_(command, saved);
         if (command.request != Request::Scan && command.request != Request::WebScan) {
           retry = {};
-          failover = {};
-          using_backup = false;
           events = 0;
         }
       }
@@ -563,14 +558,6 @@ void NativeNetwork::connect_loop_(WifiCredentials saved) {
       trial_link_.store(phase, std::memory_order_release);
     hold_reconnect = phase == TrialLink::Disconnecting || phase == TrialLink::Offline;
 #endif
-    const bool can_fail_over = !hold_reconnect && saved.configured() && backup && backup->ssid != saved.ssid;
-    if (failover.step(now, connected, can_fail_over) && !has_station_address(lease_version_.load(std::memory_order_acquire))) {
-      using_backup = !using_backup;
-      station_config_valid_ = replace_station_(using_backup ? *backup : saved);
-      retry = {};
-      events = 0;
-      continue;
-    }
     recovery.update(now, connected);
     bool hotspot = recovery_status() != RecoveryStatus::Off;
     if constexpr (!trial_immich) {
@@ -660,10 +647,6 @@ void NativeNetwork::connect_loop_(WifiCredentials saved) {
       } else {
         wait = portMAX_DELAY;
       }
-    }
-    if (const auto next = failover.next_at()) {
-      const auto remaining_us = *next - esp_timer_get_time();
-      wait = std::min(wait, pdMS_TO_TICKS(std::max<int64_t>(1, (remaining_us + 999) / 1000)));
     }
     if (const auto change = recovery.change_at(saved.configured(), hotspot); hotspot_configured_ && change) {
       const auto remaining_us = std::max(*change, next_hotspot_attempt) - esp_timer_get_time();

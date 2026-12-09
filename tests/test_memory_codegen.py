@@ -59,8 +59,7 @@ class MemoryCodegenTests(unittest.TestCase):
                 registrations = cg.register_component.await_args_list
                 self.assertEqual(registrations[0].args[1], config)
                 self.assertEqual(len(registrations), 3 if lvgl and psram else 1)
-                cg.add_define.assert_any_call("USE_WIFI_MULTI_SSID")
-                self.assertEqual(cg.add_define.call_count, 1 + int(diagnostics))
+                self.assertEqual(cg.add_define.call_count, int(diagnostics))
                 if lvgl and psram:
                     cg.add_build_flag.assert_called_once_with("-Wl,--wrap=heap_caps_aligned_alloc")
                     for call in registrations[1:]:

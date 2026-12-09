@@ -5,8 +5,6 @@
 
 namespace esphome::espframe {
 
-inline constexpr char WIFI_BACKUP_PREFERENCE_KEY[] = "wifi_backup";
-
 inline bool valid_wifi_credentials(std::string_view ssid, std::string_view password) {
   if (ssid.empty() || ssid.size() > 32 || ssid.find('\0') != ssid.npos ||
       password.find('\0') != password.npos) return false;

@@ -121,8 +121,6 @@ struct Settings : PhotoFeedSettings, PhotoConnectionSettings {
 
   std::string ssid;
   std::string password;
-  std::string backup_ssid;
-  std::string backup_password;
   std::string web_password;
   std::string home_assistant_key;
   std::string frame_name;
@@ -157,7 +155,7 @@ struct Settings : PhotoFeedSettings, PhotoConnectionSettings {
   static UsbSaveResult save_usb(const char *json, std::optional<uint32_t> expected_epoch,
                                 StockSettingsRequest request = {}, StockSettings (*read_stock)(StockSettingsRequest) = nullptr);
   static bool save_wifi(const WifiCredentials &wifi, uint32_t expected_epoch);
-  static UpdateResult save_wifi_profile(bool backup, const WifiCredentials &wifi, bool keep_password = false);
+  static UpdateResult update_wifi(const WifiCredentials &wifi, bool keep_password);
   static bool save_slide_interval(uint32_t seconds, std::string_view paired_key);
   static bool save_photo_preset(PhotoPreset preset, std::string_view paired_key);
   static bool save_connection_timeout(uint32_t seconds, std::string_view paired_key);

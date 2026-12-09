@@ -1,5 +1,4 @@
 #include "reset_coordinator.h"
-#include "wifi_network_policy.h"
 
 #include <nvs.h>
 #include <nvs_flash.h>
@@ -74,7 +73,7 @@ namespace {
 bool keep_customization_preference(const PreferenceEntry &entry) {
   if (entry.name_space != "esphome") return false;
   const uint32_t wifi_id = wifi_preference_id();
-  return entry.key == WIFI_BACKUP_PREFERENCE_KEY || entry.key == preference_key(wifi_id) || entry.key == preference_key(wifi_id + 1) ||
+  return entry.key == preference_key(wifi_id) || entry.key == preference_key(wifi_id + 1) ||
          entry.key == preference_key(API_NOISE_PREFERENCE_KEY);
 }
 

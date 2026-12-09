@@ -12,7 +12,6 @@
 #include "slideshow_interval.h"
 #include "stock_connection_preferences.h"
 #include "stock_settings.h"
-#include "wifi_network_policy.h"
 
 #include <cassert>
 #include <cstring>
@@ -334,11 +333,6 @@ void verify_stock_connection_migration() {
   stock_preferences[esphome_station_key] = wifi.substr(0, wifi.size() - 1);
   assert(Settings::save_usb(setup, 0, both, read_stock_settings) == Result::WifiUnavailable && stored.empty());
   stock_preferences[esphome_station_key] = wifi;
-  const auto alternative = WifiCredentials::from("Family network", "backup-password");
-  assert(alternative);
-  stock_preferences[esphome::espframe::WIFI_BACKUP_PREFERENCE_KEY] =
-      std::string(alternative->ssid.data(), alternative->ssid.size()) +
-      std::string(alternative->password.data(), alternative->password.size());
   stock_preferences[esphome_immich_url_key] = text_record("https://stock.test/library/", esphome_url_bytes);
   assert(Settings::save_usb(setup, 0, both, read_stock_settings) == Result::ImmichUnavailable && stored.empty());
   stock_preferences[esphome_immich_api_key] = text_record("bad key", esphome_api_key_bytes);
@@ -357,7 +351,6 @@ void verify_stock_connection_migration() {
   assert(Settings::save_usb(setup, 0, all, read_stock_settings) == Result::Saved);
   Settings loaded;
   assert(loaded.read() && loaded.ssid == "Photo Lab" && loaded.password == "fixture-password");
-  assert(loaded.backup_ssid == "Family network" && loaded.backup_password == "backup-password");
   assert(loaded.immich_url == "https://stock.test/library/api" && loaded.immich_key == "fixture-immich-key");
   const auto pairing = decode_home_assistant_key(loaded.home_assistant_key);
   assert(pairing && pairing->front() == 1 && pairing->back() == 1);
@@ -373,14 +366,14 @@ void verify_stock_connection_migration() {
   stored.clear();
   stored_blobs.clear();
   assert(Settings::save_usb(manual_immich, 0, wifi_only, read_stock_settings) == Result::Saved);
-  assert(stock_reads == after_import + 2);
+  assert(stock_reads == after_import + 1);
   assert(loaded.read() && loaded.ssid == "Photo Lab" && loaded.immich_url == "https://replacement.test/api");
   stored.clear();
   stored_blobs.clear();
   const auto native_wifi = WifiCredentials::from("Native Network", "");
   assert(native_wifi && Settings::save_wifi(*native_wifi, 0));
   assert(Settings::save_usb(setup, 0, immich_only, read_stock_settings) == Result::Saved);
-  assert(stock_reads == after_import + 4);
+  assert(stock_reads == after_import + 3);
   assert(loaded.read() && loaded.ssid == "Native Network" && loaded.immich_url == "https://stock.test/library/api");
   assert(stock_preferences == source);
 
@@ -405,13 +398,11 @@ static void test_legacy_ota_migration() {
   HomeAssistantKey pairing{};
   pairing.fill(0x23);
   StockSettings stock{.wifi = WifiCredentials::from("Stock frame", "fixture-password"),
-                      .backup_wifi = WifiCredentials::from("Family", "other-password"),
                       .immich_url = "https://stock.test/api", .immich_key = "fixture-immich-key",
                       .pairing = pairing, .frame_name = "Kitchen"};
 
   const auto settings = Settings::convert_esphome_migration(snapshot, stock);
   assert(settings && settings->ssid == "Stock frame" && settings->password == "fixture-password");
-  assert(settings->backup_ssid == "Family" && settings->backup_password == "other-password");
   assert(settings->immich_url == stock.immich_url && settings->immich_key == stock.immich_key);
   assert(settings->home_assistant_key == encode_home_assistant_key(pairing) && settings->frame_name == "Kitchen");
   assert(settings->slide_seconds == 120 && settings->photo_source.preset() == PhotoPreset::Person);
@@ -975,31 +966,24 @@ int main() {
          !current.developer_features_enabled && current.screen_rotation == ScreenRotation::Normal);
 
   using espframe::native::decode_wifi_form;
-  const auto backup_network = decode_wifi_form("profile=backup&ssid=Open+WiFi%26Co&password=");
-  assert(backup_network && backup_network->backup && backup_network->credentials.configured());
-  assert(std::string_view(backup_network->credentials.ssid.data()) == "Open WiFi&Co");
-  assert(decode_wifi_form("profile=remove_backup")->backup);
-  assert(!decode_wifi_form("profile=remove_backup")->credentials.configured());
-  assert(!decode_wifi_form("profile=primary&ssid=Home&password=short"));
-  assert(!decode_wifi_form("profile=primary&ssid=Home%00&password=validpassword"));
-  assert(!decode_wifi_form("profile=backup&ssid=Home&password=validpassword&ssid=Other"));
-  const auto replace_backup = decode_wifi_form("profile=backup&ssid=Open+WiFi%26Co&password=betterpassword");
-  assert(replace_backup && !replace_backup->keep_password);
-  assert(Settings::save_wifi_profile(true, replace_backup->credentials) == Settings::UpdateResult::Saved);
-  const auto preserve_backup = decode_wifi_form("profile=backup&ssid=Open+WiFi%26Co&keep_password=1");
-  assert(preserve_backup && preserve_backup->keep_password);
-  assert(Settings::save_wifi_profile(true, preserve_backup->credentials, true) == Settings::UpdateResult::Saved);
-  assert(current.read() && current.backup_password == "betterpassword");
-  assert(Settings::save_wifi_profile(true, *espframe::native::WifiCredentials::from("Other", ""), true) ==
-         Settings::UpdateResult::Invalid);
-  assert(Settings::save_wifi_profile(true, backup_network->credentials) == Settings::UpdateResult::Saved);
-  assert(current.read() && current.backup_password.empty());
-  assert(current.read() && current.backup_ssid == "Open WiFi&Co");
-  assert(Settings::save_wifi_profile(false, backup_network->credentials) == Settings::UpdateResult::Invalid);
-  assert(!reset_configuration(ResetMode::Customization).error);
-  assert(current.read() && current.backup_ssid == "Open WiFi&Co");
-  assert(Settings::save_wifi_profile(true, {}) == Settings::UpdateResult::Saved);
-  assert(current.read() && current.backup_ssid.empty());
+  using espframe::native::WifiCredentials;
+  const auto network = decode_wifi_form("ssid=Lab+WiFi%26Co&password=betterpassword");
+  assert(network && std::string_view(network->credentials.ssid.data()) == "Lab WiFi&Co");
+  assert(decode_wifi_form("profile=primary&ssid=Home&password="));
+  assert(!decode_wifi_form("profile=backup&ssid=Home&password="));
+  assert(!decode_wifi_form("ssid=Home&password=short"));
+  assert(!decode_wifi_form("ssid=Home%00&password=validpassword"));
+  assert(!decode_wifi_form("ssid=Home&password=validpassword&ssid=Other"));
+  assert(current.read());
+  const auto original_wifi = WifiCredentials::from(current.ssid, current.password);
+  assert(original_wifi && original_wifi->configured());
+  assert(Settings::update_wifi(network->credentials, network->keep_password) == Settings::UpdateResult::Saved);
+  const auto saved_password = decode_wifi_form("ssid=Lab+WiFi%26Co&keep_password=1");
+  assert(saved_password && saved_password->keep_password);
+  assert(Settings::update_wifi(saved_password->credentials, true) == Settings::UpdateResult::Saved);
+  assert(current.read() && current.ssid == "Lab WiFi&Co" && current.password == "betterpassword");
+  assert(Settings::update_wifi(*WifiCredentials::from("Other", ""), true) == Settings::UpdateResult::Invalid);
+  assert(Settings::update_wifi(*original_wifi, false) == Settings::UpdateResult::Saved);
 
   using espframe::native::decode_identity_form;
   using espframe::native::make_frame_identity;

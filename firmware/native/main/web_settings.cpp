@@ -796,18 +796,16 @@ esp_err_t wifi_settings(httpd_req_t *request) {
     if (!update)
       return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST,
                                  "Enter a Wi-Fi name and a valid password, or leave the password empty for an open network.");
-    const auto result = Settings::save_wifi_profile(update->backup, update->credentials, update->keep_password);
+    const auto result = Settings::update_wifi(update->credentials, update->keep_password);
     if (result == Settings::UpdateResult::Invalid)
-      return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Use a different Wi-Fi name for each network, or enter the password again.");
+      return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Enter the password for this Wi-Fi network.");
     if (result != Settings::UpdateResult::Saved)
       return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "Could not save Wi-Fi settings. Please retry.");
   }
   Settings settings;
   const std::unique_ptr<cJSON, decltype(&cJSON_Delete)> body(cJSON_CreateObject(), cJSON_Delete);
   if (!settings.read() || !body || !cJSON_AddStringToObject(body.get(), "primary_ssid", settings.ssid.c_str()) ||
-      !cJSON_AddStringToObject(body.get(), "backup_ssid", settings.backup_ssid.c_str()) ||
-      !cJSON_AddBoolToObject(body.get(), "primary_password_saved", !settings.password.empty()) ||
-      !cJSON_AddBoolToObject(body.get(), "backup_password_saved", !settings.backup_password.empty()))
+      !cJSON_AddBoolToObject(body.get(), "primary_password_saved", !settings.password.empty()))
     return send_configuration(request, nullptr);
   return send_configuration(request, body.get());
 }

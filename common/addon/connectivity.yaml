@@ -51,10 +51,6 @@ esphome:
             ap.set_ssid("espframe_" + suffix);
             wifi::global_wifi_component->set_ap(ap);
 
-    - priority: 249
-      then:
-        - lambda: id(espframe_core).load_backup_wifi();
-
 script:
   - id: show_wifi_setup_after_disconnect
     mode: restart

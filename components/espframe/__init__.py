@@ -69,8 +69,6 @@ def _register_psram_bss_component():
 async def to_code(config):
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
-    # A second station can be enabled at runtime, even with no compiled SSID.
-    cg.add_define("USE_WIFI_MULTI_SSID")
     if "wifi" in CORE.config:
         from esphome.components import wifi
 

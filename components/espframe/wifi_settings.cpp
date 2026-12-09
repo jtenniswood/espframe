@@ -33,10 +33,10 @@ wifi::SavedWifiSettings load_network(const char *key) {
 bool store_network(const char *key, const wifi::SavedWifiSettings &station) {
   nvs_handle_t handle;
   if (nvs_open(WIFI_NAMESPACE, NVS_READWRITE, &handle) != ESP_OK) return false;
-  auto result = station.ssid[0] ? nvs_set_blob(handle, key, &station, sizeof(station)) : nvs_erase_key(handle, key);
+  auto result = nvs_set_blob(handle, key, &station, sizeof(station));
   if (result == ESP_OK) result = nvs_commit(handle);
   nvs_close(handle);
-  return result == ESP_OK || result == ESP_ERR_NVS_NOT_FOUND;
+  return result == ESP_OK;
 }
 
 bool same_origin(AsyncWebServerRequest *request) {
@@ -65,28 +65,7 @@ void send_wifi_networks(AsyncWebServerRequest *request) {
 }
 }  // namespace
 
-void WifiSettingsHandler::setup() { this->primary_key_ = std::to_string(wifi_preference_id()); }
-
-void WifiSettingsHandler::load_backup_network() {
-  auto *wifi_component = wifi::global_wifi_component;
-  if (wifi_component == nullptr || !wifi_component->has_sta()) return;
-  const auto backup = load_network(WIFI_BACKUP_PREFERENCE_KEY);
-  if (!backup.ssid[0]) return;
-  // A persisted primary replaces the compiled station list in WiFi::start().
-  // Leave manually configured YAML stations alone if no primary was saved.
-  const auto primary = load_network(this->primary_key_.c_str());
-  if (!primary.ssid[0] || std::strcmp(primary.ssid, backup.ssid) == 0) return;
-  auto primary_ap = wifi_component->get_sta();
-  if (primary_ap.get_ssid() != primary.ssid) return;
-  wifi::WiFiAP backup_ap;
-  backup_ap.set_ssid(backup.ssid);
-  backup_ap.set_password(backup.password);
-  backup_ap.set_priority(-1);
-  // Keep the primary at index zero while the first connection scan is pending.
-  wifi_component->init_sta(2);
-  wifi_component->add_sta(primary_ap);
-  wifi_component->add_sta(backup_ap);
-}
+void WifiSettingsHandler::setup() { this->station_key_ = std::to_string(wifi_preference_id()); }
 
 bool WifiSettingsHandler::canHandle(AsyncWebServerRequest *request) const {
   char path[AsyncWebServerRequest::URL_BUF_SIZE];
@@ -112,35 +91,23 @@ void WifiSettingsHandler::handleRequest(AsyncWebServerRequest *request) {
       return;
     }
     const auto profile = request->arg("profile");
-    const bool backup = profile == "backup";
-    const bool remove = profile == "remove_backup";
     const auto ssid = request->arg("ssid");
     const bool keep_password = request->arg("keep_password") == "1";
-    const char *key = backup || remove ? WIFI_BACKUP_PREFERENCE_KEY : this->primary_key_.c_str();
+    const char *key = this->station_key_.c_str();
     const auto previous = load_network(key);
-    if (keep_password && (remove || ssid != previous.ssid)) {
+    if (keep_password && ssid != previous.ssid) {
       request->send(400, "text/plain", "Enter the password for this Wi-Fi network.");
       return;
     }
     const std::string password = keep_password ? previous.password : request->arg("password");
-    if (!remove && ((profile != "primary" && !backup) || (!keep_password && !request->hasArg("password")) ||
-                    !valid_wifi_credentials(ssid, password))) {
+    if ((!profile.empty() && profile != "primary") || (!keep_password && !request->hasArg("password")) ||
+        !valid_wifi_credentials(ssid, password)) {
       request->send(400, "text/plain", "Enter a Wi-Fi name and a valid password, or leave the password empty for an open network.");
       return;
     }
-    if (backup && !load_network(this->primary_key_.c_str()).ssid[0]) {
-      request->send(409, "text/plain", "Save a primary network before adding a backup network.");
-      return;
-    }
-    if (!remove && ssid == load_network(backup ? this->primary_key_.c_str() : WIFI_BACKUP_PREFERENCE_KEY).ssid) {
-      request->send(400, "text/plain", "Use a different Wi-Fi name for each network.");
-      return;
-    }
     wifi::SavedWifiSettings station{};
-    if (!remove) {
-      std::memcpy(station.ssid, ssid.data(), ssid.size());
-      std::memcpy(station.password, password.data(), password.size());
-    }
+    std::memcpy(station.ssid, ssid.data(), ssid.size());
+    std::memcpy(station.password, password.data(), password.size());
     if (!store_network(key, station)) {
       request->send(500, "text/plain", "Could not save Wi-Fi settings. Please retry.");
       return;
@@ -149,12 +116,9 @@ void WifiSettingsHandler::handleRequest(AsyncWebServerRequest *request) {
 
   json::JsonBuilder data;
   auto root = data.root();
-  const auto primary = load_network(this->primary_key_.c_str());
-  const auto backup = load_network(WIFI_BACKUP_PREFERENCE_KEY);
+  const auto primary = load_network(this->station_key_.c_str());
   root["primary_ssid"] = primary.ssid;
-  root["backup_ssid"] = backup.ssid;
   root["primary_password_saved"] = primary.password[0] != '\0';
-  root["backup_password_saved"] = backup.password[0] != '\0';
   const auto payload = data.serialize();
   auto *response = request->beginResponse(200, "application/json", payload.c_str());
   response->addHeader("Cache-Control", "no-store");

@@ -62,7 +62,7 @@ const logPositions = []
 const releaseRequests = []
 const wifiRequests = []
 const wifiNetworkWrites = []
-const wifiNetworks = { primary_ssid: 'Home', backup_ssid: '', primary_password_saved: true, backup_password_saved: false }
+const wifiNetworks = { primary_ssid: 'Home', primary_password_saved: true }
 const unexpected = []
 let restartPending = false
 let restartsObserved = 0
@@ -595,21 +595,15 @@ const browserTest = String.raw`
     button(clock, 'Advanced').click()
     change(setting(clock, 'NTP Server 2'), 'time.example.test')
     await until(() => savedValue('ntp_server_2', 'time.example.test'), 'the saved NTP server')
-    await until(() => document.querySelector('#wifi-profile'), 'the Wi-Fi settings card')
+    await until(() => document.querySelector('#wifi-network'), 'the Wi-Fi settings card')
     const wifiSettings = openCard('Wi-Fi')
     if (wifiSettings.closest('.settings-section')?.querySelector('.settings-section-title')?.textContent !== 'System' ||
         wifiSettings.nextElementSibling?.querySelector('.card-toggle')?.textContent !== 'Factory Reset')
       throw new Error('Wi-Fi must appear immediately above Factory Reset in System')
-    const primary = wifiSettings.querySelector('#wifi-profile.segment button[data-value="Primary"]')
-    const backupOption = wifiSettings.querySelector('#wifi-profile.segment button[data-value="Backup"]')
-    if (primary?.getAttribute('aria-pressed') !== 'true' || backupOption?.getAttribute('aria-pressed') !== 'false')
-      throw new Error('The Wi-Fi selector should start on the primary network')
+    if (wifiSettings.querySelector('#wifi-profile')) throw new Error('The Wi-Fi card should edit one network')
     const ssid = wifiSettings.querySelector('#wifi-ssid')
     const password = wifiSettings.querySelector('#wifi-password')
     if (ssid.value !== 'Home' || password.value !== '••••••••') throw new Error('Wi-Fi settings must mask saved passwords')
-    backupOption.click()
-    if (backupOption.getAttribute('aria-pressed') !== 'true' || primary.getAttribute('aria-pressed') !== 'false')
-      throw new Error('The Wi-Fi selector did not select the backup network')
     const nearby = wifiSettings.querySelector('#wifi-network')
     const family = () => [...nearby.options].find(option => option.textContent === 'Family & friends')
     await until(() => family(), 'the list of nearby networks')
@@ -617,7 +611,7 @@ const browserTest = String.raw`
     password.value = 'fixture password+'
     password.dispatchEvent(new Event('input'))
     button(wifiSettings, 'Save network').click()
-    await until(() => password.value === '••••••••' && !button(wifiSettings, 'Remove backup').hidden, 'the saved backup network')
+    await until(() => password.value === '••••••••' && ssid.value === 'Family & friends', 'the saved Wi-Fi network')
     const reboot = button(openCard('Device Reboot'), 'Reboot Screen')
     reboot.click()
     await until(() => !reboot.disabled, 'the reboot action')
@@ -815,10 +809,9 @@ const server = createServer(async (req, res) => {
         const chunks = []
         for await (const chunk of req) chunks.push(chunk)
         const fields = Object.fromEntries(new URLSearchParams(Buffer.concat(chunks).toString()))
-        assert.equal(fields.profile, 'backup')
         wifiNetworkWrites.push(fields)
-        wifiNetworks.backup_ssid = fields.ssid
-        wifiNetworks.backup_password_saved = !!fields.password
+        wifiNetworks.primary_ssid = fields.ssid
+        wifiNetworks.primary_password_saved = !!fields.password
       } else {
         assert.equal(req.method, 'GET')
       }
@@ -889,7 +882,7 @@ try {
   assert.deepEqual(logPositions, [0, 1, 1, 2, 3, 0])
   assert.deepEqual(releaseRequests, ['', '', 'v0.1.0-preview.10', 'v0.1.0-preview.8', ''])
   assert.deepEqual(wifiRequests, ['check', 'install'])
-  assert.deepEqual(wifiNetworkWrites, [{ profile: 'backup', ssid: 'Family & friends', password: 'fixture password+' }])
+  assert.deepEqual(wifiNetworkWrites, [{ ssid: 'Family & friends', password: 'fixture password+' }])
   assert.equal(restartsObserved, 1)
   assert.ok(unchangedReads > 0, 'idle polling should receive empty 304 replies')
   assert.ok(bootChecks > 2)

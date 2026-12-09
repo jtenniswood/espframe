@@ -110,9 +110,6 @@ bool normalize(Settings &settings) {
   settings.frame_name = std::move(name);
   if (!settings.home_assistant_key.empty() && !decode_home_assistant_key(settings.home_assistant_key))
     return false;
-  if (settings.backup_ssid.empty() ? !settings.backup_password.empty()
-                                  : (settings.ssid.empty() || !WifiCredentials::from(settings.backup_ssid, settings.backup_password)))
-    return false;
   if (settings.ssid.empty())
     return settings.reset_epoch != 0 && settings.password.empty() && settings.web_password.empty() &&
            settings.immich_url.empty() && settings.immich_key.empty() && settings.prepared_slide_url.empty() &&
@@ -640,8 +637,6 @@ bool read_saved_photo_preset(const cJSON *root, PhotoSource &source) {
 bool parse_all(const cJSON *root, Settings &settings) {
   return cJSON_IsObject(root) && read_field(root, "ssid", settings.ssid) &&
          read_field(root, "password", settings.password) &&
-         read_field(root, "backup_ssid", settings.backup_ssid, true) &&
-         read_field(root, "backup_password", settings.backup_password, true) &&
          read_field(root, "immich_url", settings.immich_url) &&
          read_field(root, "immich_key", settings.immich_key) &&
          read_field(root, "prepared_slide_url", settings.prepared_slide_url, true) &&
@@ -750,13 +745,6 @@ bool put_wifi(cJSON *document, const char *ssid, const char *password) {
   cJSON_DeleteItemFromObjectCaseSensitive(document, "ssid");
   cJSON_DeleteItemFromObjectCaseSensitive(document, "password");
   return cJSON_AddStringToObject(document, "ssid", ssid) && cJSON_AddStringToObject(document, "password", password);
-}
-
-bool put_backup_wifi(cJSON *document, const char *ssid, const char *password) {
-  cJSON_DeleteItemFromObjectCaseSensitive(document, "backup_ssid");
-  cJSON_DeleteItemFromObjectCaseSensitive(document, "backup_password");
-  return !ssid[0] || (cJSON_AddStringToObject(document, "backup_ssid", ssid) &&
-                      cJSON_AddStringToObject(document, "backup_password", password));
 }
 
 bool fill_setup_preferences(cJSON *document, const cJSON *previous = nullptr) {
@@ -903,7 +891,6 @@ Settings::UpdateResult store_settings(Settings &settings, bool clear_legacy = fa
   const Json updated(cJSON_CreateObject(), cJSON_Delete);
   if (!updated || !cJSON_AddStringToObject(updated.get(), "ssid", settings.ssid.c_str()) ||
       !cJSON_AddStringToObject(updated.get(), "password", settings.password.c_str()) ||
-      !put_backup_wifi(updated.get(), settings.backup_ssid.c_str(), settings.backup_password.c_str()) ||
       !cJSON_AddStringToObject(updated.get(), "immich_key", settings.immich_key.c_str()) ||
       !cJSON_AddStringToObject(updated.get(), "prepared_slide_token", settings.prepared_slide_token.c_str()) ||
       !cJSON_AddStringToObject(updated.get(), "web_password", settings.web_password.c_str()) ||
@@ -975,7 +962,6 @@ std::optional<Settings> Settings::convert_esphome_migration(const std::string &s
     return std::nullopt;
   cJSON_DeleteItemFromObjectCaseSensitive(document.get(), "photo_source");
   if (!put_wifi(document.get(), stock.wifi->ssid.data(), stock.wifi->password.data()) ||
-      (stock.backup_wifi && !put_backup_wifi(document.get(), stock.backup_wifi->ssid.data(), stock.backup_wifi->password.data())) ||
       !cJSON_AddStringToObject(document.get(), "immich_key", stock.immich_key.c_str()) ||
       !cJSON_AddNumberToObject(document.get(), "slide_seconds", seconds) ||
       (stock.frame_name && !cJSON_AddStringToObject(document.get(), "frame_name", stock.frame_name->c_str())) ||
@@ -1086,15 +1072,12 @@ Settings::UsbSaveResult Settings::save_usb(const char *json, std::optional<uint3
   if (request.wifi) {
     if (!stock.wifi || !stock.wifi->configured())
       return Result::WifiUnavailable;
-    if (!put_wifi(document.get(), stock.wifi->ssid.data(), stock.wifi->password.data()) ||
-        (stock.backup_wifi && !put_backup_wifi(document.get(), stock.backup_wifi->ssid.data(), stock.backup_wifi->password.data())))
+    if (!put_wifi(document.get(), stock.wifi->ssid.data(), stock.wifi->password.data()))
       return Result::Rejected;
   } else if (!new_wifi) {
     if (!configured || !put_wifi(document.get(), saved.ssid.c_str(), saved.password.c_str()))
       return Result::Rejected;
   }
-  if (configured && !put_backup_wifi(document.get(), saved.backup_ssid.c_str(), saved.backup_password.c_str()))
-    return Result::Rejected;
   if (request.immich) {
     if (stock.immich_key.empty() || !valid_immich_key(stock.immich_key) || !normalize_http_base(stock.immich_url))
       return Result::ImmichUnavailable;
@@ -1180,22 +1163,19 @@ bool Settings::save_wifi(const WifiCredentials &wifi, uint32_t expected_epoch) {
          parse_all(document.get(), candidate) && write_document(document.get());
 }
 
-Settings::UpdateResult Settings::save_wifi_profile(bool backup, const WifiCredentials &wifi, bool keep_password) {
-  using Result = UpdateResult;
+Settings::UpdateResult Settings::update_wifi(const WifiCredentials &wifi, bool keep_password) {
+  if (!wifi.configured() || wifi.ssid.back() != '\0' || wifi.password.back() != '\0')
+    return UpdateResult::Invalid;
   const std::lock_guard lock(storage_mutex);
   const auto document = load_document();
   Settings saved;
   if (!parse_all(document.get(), saved) || saved.ssid.empty())
-    return Result::Failed;
-  if ((!backup && !wifi.configured()) ||
-      (wifi.configured() && (backup ? saved.ssid : saved.backup_ssid) == wifi.ssid.data()))
-    return Result::Invalid;
-  if (keep_password && (backup ? saved.backup_ssid : saved.ssid) != wifi.ssid.data())
-    return Result::Invalid;
-  const char *password = keep_password ? (backup ? saved.backup_password : saved.password).c_str() : wifi.password.data();
-  const bool updated = backup ? put_backup_wifi(document.get(), wifi.ssid.data(), password)
-                              : put_wifi(document.get(), wifi.ssid.data(), password);
-  return updated && write_document(document.get()) ? Result::Saved : Result::Failed;
+    return UpdateResult::Failed;
+  if (keep_password && saved.ssid != wifi.ssid.data())
+    return UpdateResult::Invalid;
+  const char *password = keep_password ? saved.password.c_str() : wifi.password.data();
+  return put_wifi(document.get(), wifi.ssid.data(), password) && write_document(document.get())
+             ? UpdateResult::Saved : UpdateResult::Failed;
 }
 
 bool Settings::save_slide_interval(uint32_t seconds, std::string_view paired_key) {
@@ -1555,8 +1535,6 @@ bool Settings::reset(ResetMode mode) {
   if (mode == ResetMode::Customization) {
     reset.ssid = std::move(saved.ssid);
     reset.password = std::move(saved.password);
-    reset.backup_ssid = std::move(saved.backup_ssid);
-    reset.backup_password = std::move(saved.backup_password);
     reset.web_password = std::move(saved.web_password);
     reset.home_assistant_key = std::move(saved.home_assistant_key);
     reset.home_assistant_key_set = saved.home_assistant_key_set;

@@ -36,8 +36,6 @@ constants = "\n".join(line for line in reset_source.splitlines()
                       if line.startswith("constexpr ") and any(name in line for name in
                          ("RESET_NAMESPACE", "WIFI_FALLBACK_PREFERENCE_KEY", "API_NOISE_PREFERENCE_KEY")))
 
-backup_key = re.search(r'inline constexpr char WIFI_BACKUP_PREFERENCE_KEY\[\].*',
-                       (ROOT / "components/espframe/wifi_network_policy.h").read_text()).group(0)
 source = r'''
 #include <cassert>
 #include <cstdint>
@@ -74,7 +72,7 @@ struct Application { uint32_t get_config_version_hash() const { return compiled_
 bool factory_wifi_reset_pending() { return persistent_override; }
 bool save_factory_wifi_reset() { persistent_override = true; return true; }
 enum class ResetMode { NONE, CUSTOMIZATION, FACTORY };
-''' + constants + '\n' + backup_key + '\n' + entry + '\n' + policy + r'''
+''' + constants + '\n' + entry + '\n' + policy + r'''
 constexpr uint32_t fallback_key = WIFI_FALLBACK_PREFERENCE_KEY;
 struct ResetCoordinator {
   ResetMode mode_{ResetMode::NONE};
@@ -134,8 +132,6 @@ int main() {
   saved_networks[compiled_key] = "stale compiled network";
   saved_networks[compiled_key + 1] = "stale compiled BSSID";
   saved_networks[424242] = "customization setting";
-  assert(is_preserved_entry({"esphome", "wifi_backup"}, ResetMode::CUSTOMIZATION));
-  assert(!is_preserved_entry({"esphome", "wifi_backup"}, ResetMode::FACTORY));
   wifi::component.compiled_sta = true;
   ResetCoordinator partial;
   partial.mode_ = ResetMode::CUSTOMIZATION;

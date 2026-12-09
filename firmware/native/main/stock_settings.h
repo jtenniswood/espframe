@@ -17,7 +17,6 @@ struct StockSettingsRequest {
 
 struct StockSettings {
   std::optional<WifiCredentials> wifi;
-  std::optional<WifiCredentials> backup_wifi{};
   std::string immich_url;
   std::string immich_key;
   std::optional<HomeAssistantKey> pairing;

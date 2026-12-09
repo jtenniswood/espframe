@@ -42,22 +42,6 @@ void test_address_loss_and_renewal() {
 }
 
 int main() {
-  using espframe::native::StationFailover;
-  StationFailover failover;
-  const auto window = StationFailover::attempt_window_us;
-  assert(!failover.step(0, false, false));
-  assert(!failover.next_at());
-  assert(!failover.step(0, false, true));
-  assert(failover.next_at() == window);
-  assert(!failover.step(window - 1, false, true));
-  assert(failover.step(window, false, true));
-  assert(failover.next_at() == 2 * window);
-  assert(!failover.step(window + 1, true, true));
-  assert(!failover.next_at());
-  assert(!failover.step(10 * window, false, true));
-  assert(failover.step(11 * window, false, true));
-  assert(failover.step(12 * window, false, true));
-
   test_timeout_and_backoff();
   test_address_loss_and_renewal();
   uint32_t lease = next_station_lease(0, true);

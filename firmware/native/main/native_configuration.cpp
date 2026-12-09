@@ -245,16 +245,10 @@ std::optional<std::string> decode_identity_form(std::string_view form) {
   return normalized;
 }
 
-std::optional<WifiProfileUpdate> decode_wifi_form(std::string_view form) {
-  if (form == "profile=remove_backup")
-    return WifiProfileUpdate{true, {}};
-  const auto first = form.find('&');
-  if (first == form.npos)
-    return {};
-  const auto profile = form.substr(0, first);
-  if (profile != "profile=primary" && profile != "profile=backup")
-    return {};
-  form.remove_prefix(first + 1);
+std::optional<WifiSettingsUpdate> decode_wifi_form(std::string_view form) {
+  constexpr std::string_view legacy_prefix = "profile=primary&";
+  if (form.starts_with(legacy_prefix))
+    form.remove_prefix(legacy_prefix.size());
   const auto second = form.find('&');
   if (second == form.npos)
     return {};
@@ -264,7 +258,7 @@ std::optional<WifiProfileUpdate> decode_wifi_form(std::string_view form) {
   if (!ssid || !password || !esphome::espframe::valid_wifi_credentials(*ssid, *password))
     return {};
   const auto credentials = WifiCredentials::from(*ssid, *password);
-  return credentials ? std::optional{WifiProfileUpdate{profile == "profile=backup", *credentials, keep_password}} : std::nullopt;
+  return credentials ? std::optional{WifiSettingsUpdate{*credentials, keep_password}} : std::nullopt;
 }
 
 ConfigurationUpdate update_configuration(const char *json) {
