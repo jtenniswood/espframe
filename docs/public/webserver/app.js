@@ -4836,7 +4836,7 @@
     networkActions.style.justifyContent = "flex-end";
     networkActions.append(scan, save);
     actions.append(remove, restart, networkActions);
-    var footer = el("div", "frame-name-row");
+    var footer = el("div", "frame-name-row mt-12");
     footer.style.justifyContent = "flex-end";
     footer.style.flexWrap = "wrap";
     footer.append(feedback, actions);

@@ -1841,7 +1841,7 @@ function smokeAssertionsForScenario(scenario) {
           const rect = ssid.getBoundingClientRect();
           const passwordRect = password.getBoundingClientRect();
           if (ssid.type !== "text" || rect.width === 0 || Math.abs(rect.width - passwordRect.width) > 1 ||
-              buttonByText("Save network").getBoundingClientRect().top - passwordRect.bottom < 10 ||
+              buttonByText("Save network").getBoundingClientRect().top - passwordRect.bottom < 24 ||
               getComputedStyle(ssid).backgroundColor !== getComputedStyle(password).backgroundColor) {
             throw new Error("Wi-Fi form controls do not align or have space below the password");
           }
