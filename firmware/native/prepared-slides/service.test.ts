@@ -259,3 +259,38 @@ test('warms an exact pair without waiting and leaves room for a foreground slide
   await quick.arrayBuffer()
   assert.equal(calls.filter(id => id === other).length, 2)
 })
+
+test('overlapping layouts share only the active preview transfer and can retry a failed download', async t => {
+  const image = await preview(160, 80, red, blue)
+  let unavailable = false
+  const gate = Promise.withResolvers<void>()
+  let calls = 0
+  const mock = await listen(createServer(async (_, response) => {
+    ++calls
+    await gate.promise
+    if (unavailable) return response.writeHead(503).end()
+    response.write(image.subarray(0, 100))
+    response.end(image.subarray(100))
+  }))
+  t.after(() => { gate.resolve(); mock.close() })
+  const token = 'frame-access-key-for-a-local-test-only'
+  const service = await listen(createSlideService({ immichUrl: mock.url, immichKey: 'test-key', token }))
+  t.after(service.close)
+  const headers = { Authorization: `Bearer ${token}` }
+  const url = `${service.url}/v1/slides/a2345678-1234-1234-1234-123456789abc`
+  for (const mode of ['fit', 'fill']) {
+    assert.equal((await fetch(`${url}?mode=${mode}&wait=0`, { headers })).status, 202)
+  }
+  gate.resolve()
+  const fit = await measure(Buffer.from(await (await fetch(url, { headers })).arrayBuffer()))
+  const fill = await measure(Buffer.from(await (await fetch(url + '?mode=fill', { headers })).arrayBuffer()))
+  fit(300, 25, black)
+  fill(300, 25, red)
+  assert.equal(calls, 1)
+  const rotated = url + '?rotation=180'
+  unavailable = true
+  assert.equal((await fetch(rotated, { headers })).status, 502)
+  unavailable = false
+  assert.equal((await fetch(rotated, { headers })).status, 200)
+  assert.equal(calls, 3)
+})
