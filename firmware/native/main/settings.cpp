@@ -1180,7 +1180,7 @@ bool Settings::save_wifi(const WifiCredentials &wifi, uint32_t expected_epoch) {
          parse_all(document.get(), candidate) && write_document(document.get());
 }
 
-Settings::UpdateResult Settings::save_wifi_profile(bool backup, const WifiCredentials &wifi) {
+Settings::UpdateResult Settings::save_wifi_profile(bool backup, const WifiCredentials &wifi, bool keep_password) {
   using Result = UpdateResult;
   const std::lock_guard lock(storage_mutex);
   const auto document = load_document();
@@ -1190,8 +1190,11 @@ Settings::UpdateResult Settings::save_wifi_profile(bool backup, const WifiCreden
   if ((!backup && !wifi.configured()) ||
       (wifi.configured() && (backup ? saved.ssid : saved.backup_ssid) == wifi.ssid.data()))
     return Result::Invalid;
-  const bool updated = backup ? put_backup_wifi(document.get(), wifi.ssid.data(), wifi.password.data())
-                              : put_wifi(document.get(), wifi.ssid.data(), wifi.password.data());
+  if (keep_password && (backup ? saved.backup_ssid : saved.ssid) != wifi.ssid.data())
+    return Result::Invalid;
+  const char *password = keep_password ? (backup ? saved.backup_password : saved.password).c_str() : wifi.password.data();
+  const bool updated = backup ? put_backup_wifi(document.get(), wifi.ssid.data(), password)
+                              : put_wifi(document.get(), wifi.ssid.data(), password);
   return updated && write_document(document.get()) ? Result::Saved : Result::Failed;
 }
 

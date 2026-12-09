@@ -329,6 +329,41 @@ esp_err_t recovery_status(httpd_req_t *request) {
   return httpd_resp_sendstr(request, "{\"status\":\"ready\"}");
 }
 
+esp_err_t send_wifi_networks(httpd_req_t *request, const NativeNetwork::Reply &scan, bool details, bool wrap = false) {
+  std::unique_ptr<cJSON, decltype(&cJSON_Delete)> names(cJSON_CreateArray(), cJSON_Delete);
+  if (!names)
+    return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, nullptr);
+  for (uint8_t i = 0; i < scan.count; ++i) {
+    const auto &entry = scan.networks[i];
+    const auto *ssid = entry.ssid.data();
+    bool duplicate = false;
+    for (uint8_t j = 0; j < i; ++j)
+      duplicate |= std::strcmp(ssid, scan.networks[j].ssid.data()) == 0;
+    if (duplicate)
+      continue;
+    auto *name = details ? cJSON_CreateObject() : cJSON_CreateString(ssid);
+    if (details && name && (!cJSON_AddStringToObject(name, "ssid", ssid) ||
+                            !cJSON_AddNumberToObject(name, "rssi", entry.rssi) ||
+                            !cJSON_AddBoolToObject(name, "secured", entry.secured))) {
+      cJSON_Delete(name);
+      return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, nullptr);
+    }
+    if (!name || !cJSON_AddItemToArray(names.get(), name)) {
+      cJSON_Delete(name);
+      return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, nullptr);
+    }
+  }
+  const std::unique_ptr<cJSON, decltype(&cJSON_Delete)> object(wrap ? cJSON_CreateObject() : nullptr, cJSON_Delete);
+  if (wrap && (!object || !cJSON_AddItemToObject(object.get(), "networks", names.get())))
+    return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, nullptr);
+  if (wrap) names.release();
+  const std::unique_ptr<char, decltype(&cJSON_free)> body(cJSON_PrintUnformatted(wrap ? object.get() : names.get()), cJSON_free);
+  if (!body)
+    return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, nullptr);
+  httpd_resp_set_type(request, "application/json");
+  return httpd_resp_sendstr(request, body.get());
+}
+
 esp_err_t recovery_networks(httpd_req_t *request) {
   set_response_headers(request);
   auto &wifi = network(request);
@@ -344,34 +379,20 @@ esp_err_t recovery_networks(httpd_req_t *request) {
   char query[16]{};
   const bool details = httpd_req_get_url_query_str(request, query, sizeof(query)) == ESP_OK &&
                        std::string_view(query) == "details=1";
-  const std::unique_ptr<cJSON, decltype(&cJSON_Delete)> names(cJSON_CreateArray(), cJSON_Delete);
-  if (!names)
-    return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, nullptr);
-  for (uint8_t i = 0; i < scan->count; ++i) {
-    const auto &entry = scan->networks[i];
-    const auto *ssid = entry.ssid.data();
-    bool duplicate = false;
-    for (uint8_t j = 0; j < i; ++j)
-      duplicate |= std::strcmp(ssid, scan->networks[j].ssid.data()) == 0;
-    if (duplicate)
-      continue;
-    auto *name = details ? cJSON_CreateObject() : cJSON_CreateString(ssid);
-    if (details && name && (!cJSON_AddStringToObject(name, "ssid", ssid) ||
-                            !cJSON_AddNumberToObject(name, "rssi", entry.rssi) ||
-                            !cJSON_AddBoolToObject(name, "secured", entry.secured))) {
-      cJSON_Delete(name);
-      return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, nullptr);
-    }
-    if (!name || !cJSON_AddItemToArray(names.get(), name)) {
-      cJSON_Delete(name);
-      return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, nullptr);
-    }
+  return send_wifi_networks(request, *scan, details);
+}
+
+esp_err_t scan_wifi_settings(httpd_req_t *request) {
+  if (!authorize(request))
+    return ESP_OK;
+  if (!same_origin(request))
+    return httpd_resp_send_err(request, HTTPD_403_FORBIDDEN, "Open the frame settings directly to look for Wi-Fi networks.");
+  NativeNetwork::Reply scan{};
+  if (esp_timer_is_active(restart_timer) || !network(request).scan_for_admin(scan)) {
+    httpd_resp_set_status(request, "503 Service Unavailable");
+    return httpd_resp_sendstr(request, "Could not scan for nearby networks.");
   }
-  const std::unique_ptr<char, decltype(&cJSON_free)> body(cJSON_PrintUnformatted(names.get()), cJSON_free);
-  if (!body)
-    return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, nullptr);
-  httpd_resp_set_type(request, "application/json");
-  return httpd_resp_sendstr(request, body.get());
+  return send_wifi_networks(request, scan, false, true);
 }
 
 esp_err_t recover_wifi(httpd_req_t *request) {
@@ -760,7 +781,7 @@ esp_err_t wifi_settings(httpd_req_t *request) {
       httpd_resp_set_status(request, "409 Conflict");
       return httpd_resp_sendstr(request, "Wait for the frame to finish connecting or restarting.");
     }
-    std::array<char, 3 * (32 + 64) + sizeof("profile=primary&ssid=&password=")> form{};
+    std::array<char, 3 * (32 + 64) + sizeof("profile=primary&ssid=&keep_password=1")> form{};
     if (!header_is(request, "Content-Type", "application/x-www-form-urlencoded") ||
         request->content_len == 0 || request->content_len > form.size())
       return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Enter a valid Wi-Fi network name and password.");
@@ -775,16 +796,18 @@ esp_err_t wifi_settings(httpd_req_t *request) {
     if (!update)
       return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST,
                                  "Enter a Wi-Fi name and a valid password, or leave the password empty for an open network.");
-    const auto result = Settings::save_wifi_profile(update->backup, update->credentials);
+    const auto result = Settings::save_wifi_profile(update->backup, update->credentials, update->keep_password);
     if (result == Settings::UpdateResult::Invalid)
-      return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Use a different Wi-Fi name for each network.");
+      return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Use a different Wi-Fi name for each network, or enter the password again.");
     if (result != Settings::UpdateResult::Saved)
       return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "Could not save Wi-Fi settings. Please retry.");
   }
   Settings settings;
   const std::unique_ptr<cJSON, decltype(&cJSON_Delete)> body(cJSON_CreateObject(), cJSON_Delete);
   if (!settings.read() || !body || !cJSON_AddStringToObject(body.get(), "primary_ssid", settings.ssid.c_str()) ||
-      !cJSON_AddStringToObject(body.get(), "backup_ssid", settings.backup_ssid.c_str()))
+      !cJSON_AddStringToObject(body.get(), "backup_ssid", settings.backup_ssid.c_str()) ||
+      !cJSON_AddBoolToObject(body.get(), "primary_password_saved", !settings.password.empty()) ||
+      !cJSON_AddBoolToObject(body.get(), "backup_password_saved", !settings.backup_password.empty()))
     return send_configuration(request, nullptr);
   return send_configuration(request, body.get());
 }
@@ -1078,6 +1101,7 @@ bool start_web_settings(const Settings &settings, NativeNetwork &network) {
       {.uri = "/api/firmware/wifi", .method = HTTP_GET, .handler = wifi_firmware, .user_ctx = &network},
       {.uri = "/api/firmware/wifi", .method = HTTP_POST, .handler = wifi_firmware, .user_ctx = &network},
       {.uri = "/espframe/api/v1/reboot", .method = HTTP_POST, .handler = reboot_device, .user_ctx = &network},
+      {.uri = "/espframe/api/v1/wifi/networks", .method = HTTP_POST, .handler = scan_wifi_settings, .user_ctx = &network},
       {.uri = "/espframe/api/v1/wifi", .method = HTTP_GET, .handler = wifi_settings, .user_ctx = &network},
       {.uri = "/espframe/api/v1/wifi", .method = HTTP_POST, .handler = wifi_settings, .user_ctx = &network},
       {.uri = frame_identity_path, .method = HTTP_GET, .handler = identity, .user_ctx = &network},

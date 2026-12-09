@@ -259,11 +259,12 @@ std::optional<WifiProfileUpdate> decode_wifi_form(std::string_view form) {
   if (second == form.npos)
     return {};
   const auto ssid = decode_form(form.substr(0, second), "ssid=", 32);
-  const auto password = decode_form(form.substr(second + 1), "password=", 64);
+  const bool keep_password = form.substr(second + 1) == "keep_password=1";
+  const auto password = keep_password ? std::optional{std::string{}} : decode_form(form.substr(second + 1), "password=", 64);
   if (!ssid || !password || !esphome::espframe::valid_wifi_credentials(*ssid, *password))
     return {};
   const auto credentials = WifiCredentials::from(*ssid, *password);
-  return credentials ? std::optional{WifiProfileUpdate{profile == "profile=backup", *credentials}} : std::nullopt;
+  return credentials ? std::optional{WifiProfileUpdate{profile == "profile=backup", *credentials, keep_password}} : std::nullopt;
 }
 
 ConfigurationUpdate update_configuration(const char *json) {

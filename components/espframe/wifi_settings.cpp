@@ -6,12 +6,14 @@
 
 #include "esphome/components/json/json_util.h"
 #include "esphome/components/wifi/wifi_component.h"
+#include "esphome/components/wifi/scan_list.h"
 #include "reset_coordinator.h"
 #include "wifi_network_policy.h"
 
 namespace esphome::espframe {
 namespace {
 constexpr char WIFI_PATH[] = "/espframe/api/v1/wifi";
+constexpr char WIFI_NETWORKS_PATH[] = "/espframe/api/v1/wifi/networks";
 constexpr char WIFI_NAMESPACE[] = "esphome";
 
 // The primary uses ESPHome's existing NVS key and struct so captive portal
@@ -43,6 +45,24 @@ bool same_origin(AsyncWebServerRequest *request) {
   return origin.has_value() && host.has_value() &&
          (origin.value() == "http://" + host.value() || origin.value() == "https://" + host.value());
 }
+void send_wifi_networks(AsyncWebServerRequest *request) {
+  json::JsonBuilder data;
+  auto networks = data.root()["networks"].to<JsonArray>();
+  auto *component = wifi::global_wifi_component;
+  if (component != nullptr) {
+    wifi::ScanResultsLock lock(component);
+    const auto &results = component->get_scan_result();
+    for (const auto &entry : results) {
+      bool secured = false;
+      if (!entry.get_ssid().empty() && wifi::should_show_scan_entry(results, entry, secured)) {
+        networks.add(std::string(entry.get_ssid().c_str()));
+        if (networks.size() == 12) break;
+      }
+    }
+  }
+  const auto payload = data.serialize();
+  request->send(200, "application/json", payload.c_str());
+}
 }  // namespace
 
 void WifiSettingsHandler::setup() { this->primary_key_ = std::to_string(wifi_preference_id()); }
@@ -70,8 +90,9 @@ void WifiSettingsHandler::load_backup_network() {
 
 bool WifiSettingsHandler::canHandle(AsyncWebServerRequest *request) const {
   char path[AsyncWebServerRequest::URL_BUF_SIZE];
-  return request->url_to(path) == WIFI_PATH &&
-         (request->method() == HTTP_GET || request->method() == HTTP_POST);
+  const auto url = request->url_to(path);
+  return (url == WIFI_PATH && (request->method() == HTTP_GET || request->method() == HTTP_POST)) ||
+         (url == WIFI_NETWORKS_PATH && request->method() == HTTP_POST);
 }
 
 void WifiSettingsHandler::handleRequest(AsyncWebServerRequest *request) {
@@ -85,12 +106,24 @@ void WifiSettingsHandler::handleRequest(AsyncWebServerRequest *request) {
       request->send(409, "text/plain", "Wait for the frame to finish updating or restarting.");
       return;
     }
+    char path[AsyncWebServerRequest::URL_BUF_SIZE];
+    if (request->url_to(path) == WIFI_NETWORKS_PATH) {
+      send_wifi_networks(request);
+      return;
+    }
     const auto profile = request->arg("profile");
     const bool backup = profile == "backup";
     const bool remove = profile == "remove_backup";
     const auto ssid = request->arg("ssid");
-    const auto password = request->arg("password");
-    if (!remove && ((profile != "primary" && !backup) || !request->hasArg("password") ||
+    const bool keep_password = request->arg("keep_password") == "1";
+    const char *key = backup || remove ? WIFI_BACKUP_PREFERENCE_KEY : this->primary_key_.c_str();
+    const auto previous = load_network(key);
+    if (keep_password && (remove || ssid != previous.ssid)) {
+      request->send(400, "text/plain", "Enter the password for this Wi-Fi network.");
+      return;
+    }
+    const std::string password = keep_password ? previous.password : request->arg("password");
+    if (!remove && ((profile != "primary" && !backup) || (!keep_password && !request->hasArg("password")) ||
                     !valid_wifi_credentials(ssid, password))) {
       request->send(400, "text/plain", "Enter a Wi-Fi name and a valid password, or leave the password empty for an open network.");
       return;
@@ -108,7 +141,7 @@ void WifiSettingsHandler::handleRequest(AsyncWebServerRequest *request) {
       std::memcpy(station.ssid, ssid.data(), ssid.size());
       std::memcpy(station.password, password.data(), password.size());
     }
-    if (!store_network(backup || remove ? WIFI_BACKUP_PREFERENCE_KEY : this->primary_key_.c_str(), station)) {
+    if (!store_network(key, station)) {
       request->send(500, "text/plain", "Could not save Wi-Fi settings. Please retry.");
       return;
     }
@@ -120,6 +153,8 @@ void WifiSettingsHandler::handleRequest(AsyncWebServerRequest *request) {
   const auto backup = load_network(WIFI_BACKUP_PREFERENCE_KEY);
   root["primary_ssid"] = primary.ssid;
   root["backup_ssid"] = backup.ssid;
+  root["primary_password_saved"] = primary.password[0] != '\0';
+  root["backup_password_saved"] = backup.password[0] != '\0';
   const auto payload = data.serialize();
   auto *response = request->beginResponse(200, "application/json", payload.c_str());
   response->addHeader("Cache-Control", "no-store");

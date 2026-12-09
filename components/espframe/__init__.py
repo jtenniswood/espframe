@@ -71,6 +71,11 @@ async def to_code(config):
     await cg.register_component(var, config)
     # A second station can be enabled at runtime, even with no compiled SSID.
     cg.add_define("USE_WIFI_MULTI_SSID")
+    if "wifi" in CORE.config:
+        from esphome.components import wifi
+
+        wifi.request_wifi_scan_results()
+        wifi.request_wifi_scan_results_lock()
     # Make the helper functions and structs available to YAML lambdas generated
     # for the device package.
     cg.add_global(cg.RawStatement('#include "esphome/components/espframe/espframe_component.h"'))

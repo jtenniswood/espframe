@@ -33,6 +33,7 @@ std::optional<std::string> decode_identity_form(std::string_view form);
 struct WifiProfileUpdate {
   bool backup{};
   WifiCredentials credentials;
+  bool keep_password{};
 };
 std::optional<WifiProfileUpdate> decode_wifi_form(std::string_view form);
 ConfigurationUpdate update_configuration(const char *json);

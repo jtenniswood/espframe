@@ -146,6 +146,8 @@ bool NativeNetwork::submit(Request request, const WifiCredentials &wifi) {
     }
     recovery_status_.store(RecoveryStatus::Joining, std::memory_order_release);
   }
+  if (request == Request::WebScan)
+    xQueueReset(web_scan_replies_);
   const Command command{request, wifi};
   if (xQueueSend(commands_, &command, 0) != pdPASS) {
     if (request == Request::Recover)
@@ -423,6 +425,11 @@ bool NativeNetwork::try_provision_(const WifiCredentials &wifi) {
   return false;
 }
 
+bool NativeNetwork::scan_for_admin(Reply &reply) {
+  return address().ipv4 && submit(Request::WebScan) &&
+         xQueueReceive(web_scan_replies_, &reply, pdMS_TO_TICKS(8000)) == pdPASS && reply.success;
+}
+
 void NativeNetwork::scan_(Reply &reply) {
   if (!station_running_ || esp_wifi_scan_start(nullptr, true) != ESP_OK)
     return;
@@ -446,7 +453,7 @@ void NativeNetwork::scan_(Reply &reply) {
 
 void NativeNetwork::handle_(const Command &command, WifiCredentials &saved) {
   Reply reply{command.request};
-  if (command.request == Request::Scan) {
+  if (command.request == Request::Scan || command.request == Request::WebScan) {
     scan_(reply);
   } else {
     provisioning_.store(true, std::memory_order_release);
@@ -463,6 +470,8 @@ void NativeNetwork::handle_(const Command &command, WifiCredentials &saved) {
   }
   if (command.request == Request::Recover)
     recovery_status_.store(reply.success ? RecoveryStatus::Saved : RecoveryStatus::Failed, std::memory_order_release);
+  else if (command.request == Request::WebScan)
+    xQueueOverwrite(web_scan_replies_, &reply);
   else
     xQueueOverwrite(replies_, &reply);
   busy_.store(false, std::memory_order_release);
@@ -520,7 +529,7 @@ void NativeNetwork::connect_loop_(WifiCredentials saved) {
       Command command{};
       if (xQueueReceive(commands_, &command, 0) == pdPASS) {
         handle_(command, saved);
-        if (command.request != Request::Scan) {
+        if (command.request != Request::Scan && command.request != Request::WebScan) {
           retry = {};
           failover = {};
           using_backup = false;
@@ -703,9 +712,10 @@ void NativeNetwork::run_(void *context) {
   if constexpr (!trial_immich) {
     network.commands_ = xQueueCreate(1, sizeof(Command));
     network.replies_ = xQueueCreate(1, sizeof(Reply));
+    network.web_scan_replies_ = xQueueCreate(1, sizeof(Reply));
   }
   const auto wifi = WifiCredentials::from(network.settings_->ssid, network.settings_->password).value_or(WifiCredentials{});
-  if ((trial_immich || (network.commands_ && network.replies_)) && network.init_station_(wifi)) {
+  if ((trial_immich || (network.commands_ && network.replies_ && network.web_scan_replies_)) && network.init_station_(wifi)) {
     network.available_.store(true, std::memory_order_release);
     network.connect_loop_(wifi);
   }

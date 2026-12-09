@@ -635,8 +635,11 @@ function browserScriptForScenario(scenario) {
           text: () => Promise.resolve(window.__smoke.firmwareUploadFails ? "Update failed" : "Update successful")
         });
       }
+      if (decoded === "/espframe/api/v1/wifi/networks" && ${JSON.stringify(!!scenario.wifiSettings)}) {
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ networks: ["New  home", "Family & friends"] }) });
+      }
       if (decoded === "/espframe/api/v1/wifi" && ${JSON.stringify(!!scenario.wifiSettings)}) {
-        const settings = window.__smoke.wifi ||= { primary_ssid: "Home", backup_ssid: "" };
+        const settings = window.__smoke.wifi ||= { primary_ssid: "Home", backup_ssid: "", primary_password_saved: true, backup_password_saved: false };
         if (method === "POST") {
           if (new Headers(options.headers).get("Content-Type") !== "application/x-www-form-urlencoded") {
             throw new Error("Wi-Fi save did not send an ESPHome- and native-compatible content type");
@@ -644,9 +647,13 @@ function browserScriptForScenario(scenario) {
           window.__smoke.postRecords.push({ url: decoded, body });
           const form = new URLSearchParams(body);
           const profile = form.get("profile");
-          if (profile === "backup") settings.backup_ssid = form.get("ssid");
-          else if (profile === "remove_backup") settings.backup_ssid = "";
-          else settings.primary_ssid = form.get("ssid");
+          if (profile === "remove_backup") {
+            settings.backup_ssid = "";
+            settings.backup_password_saved = false;
+          } else {
+            settings[profile + "_ssid"] = form.get("ssid");
+            if (form.has("password")) settings[profile + "_password_saved"] = !!form.get("password");
+          }
         }
         return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ...settings }) });
       }
@@ -1760,26 +1767,48 @@ function smokeAssertionsForScenario(scenario) {
           await waitFor(() => document.querySelector("#wifi-profile"), 8000, "Wi-Fi settings");
           expandCard("Wi-Fi");
           const profile = document.querySelector("#wifi-profile");
+          const nearby = document.querySelector("#wifi-network");
           const ssid = document.querySelector("#wifi-ssid");
           const password = document.querySelector("#wifi-password");
-          if (ssid.value !== "Home" || password.value || password.type !== "password") {
-            throw new Error("Wi-Fi form did not load write-only credentials");
+          const mask = "••••••••";
+          if (ssid.value !== "Home" || password.value !== mask || password.type !== "password") {
+            throw new Error("Wi-Fi form did not mask the saved password");
           }
-          ssid.value = "New home";
-          password.value = "some password & plus+";
+          const choose = (select, value) => {
+            select.value = value;
+            select.dispatchEvent(new Event("change"));
+          };
+          await waitFor(() => Array.from(nearby.options).some(option => option.textContent === "New  home"), 4000, "nearby networks");
           clickButton("Save network");
-          await waitFor(() => window.__smoke.wifi.primary_ssid === "New home" && !password.value,
+          const wifiWrites = () => window.__smoke.postRecords.filter(entry => entry.url === "/espframe/api/v1/wifi");
+          await waitFor(() => wifiWrites().length === 1 && !buttonByText("Save network").disabled, 4000, "preserving the password");
+          const kept = new URLSearchParams(wifiWrites()[0].body);
+          if (kept.get("keep_password") !== "1" || kept.has("password")) throw new Error("The UI sent the password mask");
+          choose(nearby, Array.from(nearby.options).find(option => option.textContent === "New  home").value);
+          if (password.value || ssid.value !== "New  home") throw new Error("Selecting a network changed its name or carried over the previous password");
+          password.value = "some password & plus+";
+          password.dispatchEvent(new Event("input"));
+          clickButton("Save network");
+          await waitFor(() => window.__smoke.wifi.primary_ssid === "New  home" && password.value === mask,
             4000, "saved primary network");
-          profile.value = "backup";
-          profile.dispatchEvent(new Event("change"));
+          choose(profile, "backup");
+          choose(nearby, "-1");
+          const rect = ssid.getBoundingClientRect();
+          const passwordRect = password.getBoundingClientRect();
+          if (ssid.type !== "text" || rect.width === 0 || Math.abs(rect.width - passwordRect.width) > 1 ||
+              buttonByText("Save network").getBoundingClientRect().top - passwordRect.bottom < 10 ||
+              getComputedStyle(ssid).backgroundColor !== getComputedStyle(password).backgroundColor) {
+            throw new Error("Wi-Fi form controls do not align or have space below the password");
+          }
           ssid.value = "Family & friends";
           password.value = "family password";
+          password.dispatchEvent(new Event("input"));
           clickButton("Save network");
-          await waitFor(() => window.__smoke.wifi.backup_ssid === "Family & friends" && !password.value,
+          await waitFor(() => window.__smoke.wifi.backup_ssid === "Family & friends" && password.value === mask,
             4000, "saved backup network");
-          const posts = window.__smoke.postRecords.filter(entry => entry.url === "/espframe/api/v1/wifi");
-          if (new URLSearchParams(posts[0].body).get("password") !== "some password & plus+" ||
-              new URLSearchParams(posts[1].body).get("password") !== "family password") {
+          const posts = wifiWrites();
+          if (new URLSearchParams(posts[1].body).get("password") !== "some password & plus+" ||
+              new URLSearchParams(posts[2].body).get("password") !== "family password") {
             throw new Error("Wi-Fi form did not encode passwords in the request body");
           }
           clickButton("Remove backup");

@@ -62,7 +62,7 @@ const logPositions = []
 const releaseRequests = []
 const wifiRequests = []
 const wifiNetworkWrites = []
-const wifiNetworks = { primary_ssid: 'Home', backup_ssid: '' }
+const wifiNetworks = { primary_ssid: 'Home', backup_ssid: '', primary_password_saved: true, backup_password_saved: false }
 const unexpected = []
 let restartPending = false
 let restartsObserved = 0
@@ -600,12 +600,16 @@ const browserTest = String.raw`
     const profile = wifiSettings.querySelector('#wifi-profile')
     const ssid = wifiSettings.querySelector('#wifi-ssid')
     const password = wifiSettings.querySelector('#wifi-password')
-    if (ssid.value !== 'Home' || password.value) throw new Error('Wi-Fi settings must only load the saved network name')
+    if (ssid.value !== 'Home' || password.value !== '••••••••') throw new Error('Wi-Fi settings must mask saved passwords')
     change(profile, 'backup')
-    ssid.value = 'Family & friends'
+    const nearby = wifiSettings.querySelector('#wifi-network')
+    const family = () => [...nearby.options].find(option => option.textContent === 'Family & friends')
+    await until(() => family(), 'the list of nearby networks')
+    change(nearby, family().value)
     password.value = 'fixture password+'
+    password.dispatchEvent(new Event('input'))
     button(wifiSettings, 'Save network').click()
-    await until(() => !password.value && !button(wifiSettings, 'Remove backup').hidden, 'the saved backup network')
+    await until(() => password.value === '••••••••' && !button(wifiSettings, 'Remove backup').hidden, 'the saved backup network')
     const reboot = button(openCard('Device Reboot'), 'Reboot Screen')
     reboot.click()
     await until(() => !reboot.disabled, 'the reboot action')
@@ -794,6 +798,9 @@ const server = createServer(async (req, res) => {
       ++bootChecks
       if (bootChecks > 1) release.status = 'ready'
       return json({ boot_verified: bootChecks > 1 })
+    case '/espframe/api/v1/wifi/networks':
+      assert.equal(req.method, 'POST')
+      return json({ networks: ['Home', 'Family & friends'] })
     case '/espframe/api/v1/wifi':
       if (req.method === 'POST') {
         assert.equal(req.headers['content-type'], 'application/x-www-form-urlencoded')
@@ -803,6 +810,7 @@ const server = createServer(async (req, res) => {
         assert.equal(fields.profile, 'backup')
         wifiNetworkWrites.push(fields)
         wifiNetworks.backup_ssid = fields.ssid
+        wifiNetworks.backup_password_saved = !!fields.password
       } else {
         assert.equal(req.method, 'GET')
       }

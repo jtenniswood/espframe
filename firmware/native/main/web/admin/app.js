@@ -4864,6 +4864,7 @@
   }
   var wifiSettings = null;
   var wifiSettingsChanged = false;
+  var nearbyWifiNetworks = null;
   async function requestWifiSettings(form) {
     var response = await fetch("/espframe/api/v1/wifi", form ? {
       cache: "no-store",
@@ -4879,7 +4880,12 @@
     if (!isObject(data) || typeof data.primary_ssid !== "string" || typeof data.backup_ssid !== "string") {
       throw new Error("Wi-Fi settings are unavailable.");
     }
-    return { primary_ssid: data.primary_ssid, backup_ssid: data.backup_ssid };
+    return {
+      primary_ssid: data.primary_ssid,
+      backup_ssid: data.backup_ssid,
+      primary_password_saved: data.primary_password_saved === true,
+      backup_password_saved: data.backup_password_saved === true
+    };
   }
   async function loadWifiSettings() {
     try {
@@ -4890,25 +4896,96 @@
   }
   function makeWifiSettingsCard() {
     if (!wifiSettings) return null;
-    var body = el("div");
-    var help = el("p");
-    help.textContent = "The frame prefers the primary network. Restart after saving to apply changes.";
-    var status = el("p");
+    var body = el("div", "fw-body");
+    var status = el("p", "field-hint");
+    status.hidden = true;
     status.setAttribute("role", "status");
-    if (wifiSettingsChanged) status.textContent = "Wi-Fi settings saved. Restart the frame to apply them.";
+    function showStatus(message) {
+      status.textContent = message;
+      status.hidden = !message;
+    }
+    if (wifiSettingsChanged) showStatus("Network saved. Restart the frame to apply the change.");
     var profile = document.createElement("select");
     profile.id = "wifi-profile";
     profile.add(new Option("Primary network", "primary"));
     profile.add(new Option("Backup network", "backup"));
     profile.options[1].disabled = !wifiSettings.primary_ssid;
+    var nearby = document.createElement("select");
+    nearby.id = "wifi-network";
+    var scanStatus = el("p", "field-hint");
+    scanStatus.setAttribute("role", "status");
     var ssid = document.createElement("input");
     ssid.id = "wifi-ssid";
+    ssid.type = "text";
+    ssid.spellcheck = false;
+    ssid.autocomplete = "off";
     ssid.required = true;
     var password = document.createElement("input");
     password.id = "wifi-password";
     password.type = "password";
     password.autocomplete = "new-password";
-    password.placeholder = "Leave blank for an open network";
+    password.placeholder = "Leave blank if this network has no password";
+    var passwordHint = el("p", "field-hint");
+    passwordHint.textContent = "Type a new password to replace the saved one.";
+    var keepSavedPassword = false;
+    var manualField = wifiField("Network name (SSID)", ssid);
+    function savedSsid() {
+      return profile.value === "primary" ? wifiSettings.primary_ssid : wifiSettings.backup_ssid;
+    }
+    function populateNetworks(selected) {
+      var current = savedSsid();
+      var names = Array.from(new Set((current ? [current] : []).concat(nearbyWifiNetworks || [])));
+      nearby.replaceChildren(new Option("Enter a network name", "-1"));
+      names.forEach(function(name, index) {
+        nearby.add(new Option(name, String(index)));
+      });
+      nearby.value = String(names.indexOf(selected));
+      manualField.hidden = nearby.value !== "-1";
+    }
+    async function scanNetworks() {
+      scan.disabled = true;
+      scanStatus.hidden = false;
+      scanStatus.textContent = "Looking for nearby networks\u2026";
+      try {
+        var response = await fetch("/espframe/api/v1/wifi/networks", { method: "POST", cache: "no-store" });
+        if (!response.ok) throw new Error();
+        var data = await response.json();
+        if (!Array.isArray(data.networks)) throw new Error();
+        nearbyWifiNetworks = data.networks.filter(function(name) {
+          return typeof name === "string" && name.length > 0;
+        });
+        populateNetworks(nearby.value === "-1" ? "" : ssid.value);
+        scanStatus.textContent = nearbyWifiNetworks.length ? "" : "No nearby networks found. You can enter the name manually.";
+      } catch (_2) {
+        scanStatus.textContent = "Couldn\u2019t list nearby networks. You can enter the name manually.";
+      } finally {
+        scanStatus.hidden = !scanStatus.textContent;
+        scan.disabled = false;
+      }
+    }
+    var scan = button(nativeAdmin ? "Scan for networks" : "List nearby networks", "btn btn-secondary btn-sm", scanNetworks);
+    ["focus", "beforeinput"].forEach(function(event) {
+      password.addEventListener(event, function() {
+        if (keepSavedPassword) password.select();
+      });
+    });
+    password.addEventListener("input", function() {
+      keepSavedPassword = false;
+      passwordHint.hidden = true;
+    });
+    ssid.addEventListener("input", function() {
+      if (keepSavedPassword && ssid.value !== savedSsid()) {
+        keepSavedPassword = false;
+        password.value = "";
+        passwordHint.hidden = true;
+      }
+    });
+    nearby.addEventListener("change", function() {
+      manualField.hidden = nearby.value !== "-1";
+      ssid.value = manualField.hidden ? nearby.selectedOptions[0].textContent : "";
+      showPassword();
+      if (!manualField.hidden) ssid.focus();
+    });
     var save = button("Save network", "btn btn-primary", function() {
       void saveProfile(profile.value);
     });
@@ -4917,71 +4994,88 @@
     });
     var restart = button("Restart frame", "btn btn-secondary", async function() {
       restart.disabled = true;
-      status.textContent = "Restarting. Find the frame at its address on the new network. If it cannot connect, join the setup hotspot shown on the frame.";
+      showStatus("Restarting. If the frame can\u2019t connect, wait about 90 seconds and join the setup hotspot shown on its screen to correct the Wi-Fi details.");
       try {
         await apiClient.waitForWrites();
         await rebootFrame();
       } catch (_2) {
-        status.textContent = "Wi-Fi settings are saved. Use the restart button to retry.";
+        showStatus("Network saved. Choose Restart frame to try again.");
         restart.disabled = false;
       }
     });
+    function showPassword() {
+      keepSavedPassword = !!ssid.value && ssid.value === savedSsid() && (profile.value === "primary" ? wifiSettings.primary_password_saved : wifiSettings.backup_password_saved);
+      password.value = keepSavedPassword ? "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022" : "";
+      passwordHint.hidden = !keepSavedPassword;
+    }
     function showProfile() {
-      ssid.value = profile.value === "primary" ? wifiSettings.primary_ssid : wifiSettings.backup_ssid;
-      password.value = "";
+      ssid.value = savedSsid();
+      populateNetworks(ssid.value);
+      showPassword();
       profile.options[1].disabled = !wifiSettings.primary_ssid;
       remove.hidden = profile.value !== "backup" || !wifiSettings.backup_ssid;
       restart.hidden = !wifiSettingsChanged;
     }
     async function saveProfile(selected) {
       if (!ssid.value && selected !== "remove_backup") {
-        status.textContent = "Enter the Wi-Fi network name.";
+        showStatus("Choose a Wi-Fi network or enter its name.");
         ssid.focus();
         return;
       }
       var form = new URLSearchParams({ profile: selected });
       if (selected !== "remove_backup") {
         form.set("ssid", ssid.value);
-        form.set("password", password.value);
+        if (keepSavedPassword) form.set("keep_password", "1");
+        else form.set("password", password.value);
       }
-      var controls = [profile, ssid, password, save, remove, restart];
+      var controls = [profile, nearby, ssid, password, save, remove, restart];
       controls.forEach(function(control) {
         control.disabled = true;
       });
       try {
         wifiSettings = await requestWifiSettings(form);
         wifiSettingsChanged = true;
-        status.textContent = "Wi-Fi settings saved. Restart the frame to apply them.";
+        showStatus("Network saved. Restart the frame to apply the change.");
         showProfile();
       } catch (error) {
-        status.textContent = error instanceof Error ? error.message : "Could not save the network.";
+        showStatus(error instanceof Error ? error.message : "Could not save the network.");
       } finally {
         controls.forEach(function(control) {
           control.disabled = false;
         });
       }
     }
-    function field2(label, input2) {
-      var row = el("div", "row");
-      var caption = document.createElement("label");
-      caption.htmlFor = input2.id;
-      caption.textContent = label;
-      row.append(caption, input2);
+    function wifiField(label, input2) {
+      var row = field(label);
+      row.querySelector("label").htmlFor = input2.id;
+      row.appendChild(input2);
       return row;
     }
     profile.addEventListener("change", showProfile);
     var actions = el("div", "frame-name-row");
     actions.append(save, remove, restart);
+    var explanation = el("p", "field-hint");
+    explanation.textContent = "The frame tries the primary network first. The backup is used if it can\u2019t connect.";
+    var scanActions = el("div", "frame-name-row");
+    scanActions.append(scan, scanStatus);
+    var passwordField = wifiField("Password", password);
+    passwordField.appendChild(passwordHint);
     body.append(
-      help,
-      field2("Network to edit", profile),
-      field2("Wi-Fi name (SSID)", ssid),
-      field2("Password", password),
+      explanation,
+      wifiField("Network to change", profile),
+      wifiField("Wi-Fi network", nearby),
+      manualField,
+      scanActions,
+      passwordField,
       actions,
       status
     );
     showProfile();
-    return makeCollapsibleCard("Wi-Fi", body, !wifiSettingsChanged);
+    var card = makeCollapsibleCard("Wi-Fi", body, !wifiSettingsChanged);
+    card.querySelector(".card-toggle").addEventListener("click", function() {
+      if (!card.classList.contains("collapsed") && nearbyWifiNetworks === null && !scan.disabled) void scanNetworks();
+    });
+    return card;
   }
   function isBrightnessTransition(key) {
     return key === "brightness_morning_transition" || key === "brightness_evening_transition";

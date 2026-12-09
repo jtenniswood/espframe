@@ -25,7 +25,7 @@ class NativeNetwork {
     uint32_t ipv4;
     WebStatus web;
   };
-  enum class Request : uint8_t { Provision, Scan, Recover };
+  enum class Request : uint8_t { Provision, Scan, Recover, WebScan };
   enum class RecoveryStatus : uint8_t { Off, Ready, Joining, Failed, Saved };
   struct AccessPoint {
     std::array<char, 33> ssid{};
@@ -58,6 +58,7 @@ class NativeNetwork {
   bool busy() const { return busy_.load(std::memory_order_acquire); }
   bool submit(Request request, const WifiCredentials &wifi = {});
   bool poll(Reply &reply);
+  bool scan_for_admin(Reply &reply);
   RecoveryStatus recovery_status() const { return recovery_status_.load(std::memory_order_acquire); }
   bool first_run_recovery() const {
     return recovery_status() != RecoveryStatus::Off && first_run_recovery_.load(std::memory_order_relaxed);
@@ -98,6 +99,7 @@ class NativeNetwork {
   TaskHandle_t task_{};
   QueueHandle_t commands_{};
   QueueHandle_t replies_{};
+  QueueHandle_t web_scan_replies_{};
   bool station_running_{};
   bool station_config_valid_{true};
   bool hotspot_configured_{};

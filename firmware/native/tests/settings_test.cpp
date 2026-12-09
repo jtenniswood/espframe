@@ -983,7 +983,17 @@ int main() {
   assert(!decode_wifi_form("profile=primary&ssid=Home&password=short"));
   assert(!decode_wifi_form("profile=primary&ssid=Home%00&password=validpassword"));
   assert(!decode_wifi_form("profile=backup&ssid=Home&password=validpassword&ssid=Other"));
+  const auto replace_backup = decode_wifi_form("profile=backup&ssid=Open+WiFi%26Co&password=betterpassword");
+  assert(replace_backup && !replace_backup->keep_password);
+  assert(Settings::save_wifi_profile(true, replace_backup->credentials) == Settings::UpdateResult::Saved);
+  const auto preserve_backup = decode_wifi_form("profile=backup&ssid=Open+WiFi%26Co&keep_password=1");
+  assert(preserve_backup && preserve_backup->keep_password);
+  assert(Settings::save_wifi_profile(true, preserve_backup->credentials, true) == Settings::UpdateResult::Saved);
+  assert(current.read() && current.backup_password == "betterpassword");
+  assert(Settings::save_wifi_profile(true, *espframe::native::WifiCredentials::from("Other", ""), true) ==
+         Settings::UpdateResult::Invalid);
   assert(Settings::save_wifi_profile(true, backup_network->credentials) == Settings::UpdateResult::Saved);
+  assert(current.read() && current.backup_password.empty());
   assert(current.read() && current.backup_ssid == "Open WiFi&Co");
   assert(Settings::save_wifi_profile(false, backup_network->credentials) == Settings::UpdateResult::Invalid);
   assert(!reset_configuration(ResetMode::Customization).error);
