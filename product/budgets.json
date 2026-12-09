@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "web": {
-    "app_bytes_max": 288000,
+    "app_bytes_max": 288064,
     "style_bytes_max": 27000,
-    "combined_bytes_max": 315000,
+    "combined_bytes_max": 315064,
     "app_gzip_bytes_max": 65200,
     "style_gzip_bytes_max": 6000,
     "combined_gzip_bytes_max": 71200

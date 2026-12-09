@@ -1778,6 +1778,9 @@ function smokeAssertionsForScenario(scenario) {
             throw new Error("Wi-Fi network priority should be explained in the shared info banner");
           }
           const profile = document.querySelector("#wifi-profile.segment[role='group']");
+          if (!profile || parseFloat(getComputedStyle(profile).borderTopLeftRadius) < profile.offsetHeight / 2) {
+            throw new Error("The Wi-Fi selector should have pill-shaped ends");
+          }
           const primary = profile?.querySelector("button[data-value='Primary']");
           const backup = profile?.querySelector("button[data-value='Backup']");
           if (primary?.getAttribute("aria-pressed") !== "true" || backup?.getAttribute("aria-pressed") !== "false") {

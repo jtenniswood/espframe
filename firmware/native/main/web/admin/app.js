@@ -4913,6 +4913,7 @@
       showProfile();
     });
     profile.id = "wifi-profile";
+    profile.style.borderRadius = "var(--action-r)";
     profile.setAttribute("role", "group");
     profile.setAttribute("aria-label", "Network to change");
     var profileField = field("Network to change");
