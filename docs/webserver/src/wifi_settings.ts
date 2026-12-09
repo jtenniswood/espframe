@@ -42,13 +42,22 @@
     if (!wifiSettings) return null;
     var body = el("div", "fw-body");
     var status = el("p", "field-hint");
-    status.hidden = true;
-    status.setAttribute("role", "status");
-    function showStatus(message: string): void {
-      status.textContent = message;
-      status.hidden = !message;
+    var scanStatus = el("p", "field-hint");
+    var feedback = el("div");
+    feedback.style.flex = "1 1 180px";
+    feedback.hidden = true;
+    feedback.append(scanStatus, status);
+    [scanStatus, status].forEach(function (message) {
+      message.hidden = true;
+      message.style.margin = "0";
+      message.setAttribute("role", "status");
+    });
+    function showFeedback(element: HTMLElement, message: string): void {
+      element.textContent = message;
+      element.hidden = !message;
+      feedback.hidden = !scanStatus.textContent && !status.textContent;
     }
-    if (wifiSettingsChanged) showStatus("Network saved. Restart the frame to apply the change.");
+    if (wifiSettingsChanged) showFeedback(status, "Network saved. Restart the frame to apply the change.");
     var editingBackup = false;
     var profile = segmentedControl(["Primary", "Backup"], "Primary", function (selection) {
       var next = selection === "Backup";
@@ -65,9 +74,6 @@
     var backupProfile = profile.lastElementChild as HTMLButtonElement;
     var nearby = document.createElement("select");
     nearby.id = "wifi-network";
-    var scanStatus = el("p", "field-hint");
-    scanStatus.hidden = true;
-    scanStatus.setAttribute("role", "status");
     var ssid = document.createElement("input");
     ssid.id = "wifi-ssid";
     ssid.type = "text";
@@ -99,8 +105,7 @@
 
     async function scanNetworks(): Promise<void> {
       scan.disabled = true;
-      scanStatus.hidden = false;
-      scanStatus.textContent = "Looking for nearby networks…";
+      showFeedback(scanStatus, "Looking for nearby networks…");
       try {
         var response = await fetch("/espframe/api/v1/wifi/networks", { method: "POST", cache: "no-store" });
         if (!response.ok) throw new Error();
@@ -108,11 +113,10 @@
         if (!Array.isArray(data.networks)) throw new Error();
         nearbyWifiNetworks = data.networks.filter(function (name) { return typeof name === "string" && name.length > 0; });
         populateNetworks(nearby.value === "-1" ? "" : ssid.value);
-        scanStatus.textContent = nearbyWifiNetworks.length ? "" : "No nearby networks found. You can enter the name manually.";
+        showFeedback(scanStatus, nearbyWifiNetworks.length ? "" : "No nearby networks found. You can enter the name manually.");
       } catch (_) {
-        scanStatus.textContent = "Couldn’t list nearby networks. You can enter the name manually.";
+        showFeedback(scanStatus, "Couldn’t list nearby networks. You can enter the name manually.");
       } finally {
-        scanStatus.hidden = !scanStatus.textContent;
         scan.disabled = false;
       }
     }
@@ -143,12 +147,12 @@
     var remove = button("Remove backup", "btn btn-secondary", function () { void saveProfile("remove_backup"); });
     var restart = button("Restart frame", "btn btn-secondary", async function () {
       restart.disabled = true;
-      showStatus("Restarting. If the frame can’t connect, wait about 90 seconds and join the setup hotspot shown on its screen to correct the Wi-Fi details.");
+      showFeedback(status, "Restarting. If the frame can’t connect, wait about 90 seconds and join the setup hotspot shown on its screen to correct the Wi-Fi details.");
       try {
         await apiClient.waitForWrites();
         await rebootFrame();
       } catch (_) {
-        showStatus("Network saved. Choose Restart frame to try again.");
+        showFeedback(status, "Network saved. Choose Restart frame to try again.");
         restart.disabled = false;
       }
     });
@@ -172,7 +176,7 @@
 
     async function saveProfile(selected: string): Promise<void> {
       if (!ssid.value && selected !== "remove_backup") {
-        showStatus("Choose a Wi-Fi network or enter its name.");
+        showFeedback(status, "Choose a Wi-Fi network or enter its name.");
         ssid.focus();
         return;
       }
@@ -187,10 +191,10 @@
       try {
         wifiSettings = await requestWifiSettings(form);
         wifiSettingsChanged = true;
-        showStatus("Network saved. Restart the frame to apply the change.");
+        showFeedback(status, "Network saved. Restart the frame to apply the change.");
         showProfile();
       } catch (error) {
-        showStatus(error instanceof Error ? error.message : "Could not save the network.");
+        showFeedback(status, error instanceof Error ? error.message : "Could not save the network.");
       } finally {
         controls.forEach(function (control) { control.disabled = control === backupProfile && !wifiSettings.primary_ssid; });
       }
@@ -210,12 +214,16 @@
     networkActions.style.justifyContent = "flex-end";
     networkActions.append(scan, save);
     actions.append(remove, restart, networkActions);
+    var footer = el("div", "frame-name-row");
+    footer.style.justifyContent = "flex-end";
+    footer.style.flexWrap = "wrap";
+    footer.append(feedback, actions);
     var explanation = makeSettingInfoBanner("The frame tries the primary network first. The backup is used if it can’t connect.");
     explanation.style.marginBottom = "0";
     var passwordField = wifiField("Password", password);
     passwordField.appendChild(passwordHint);
     body.append(explanation, profileField, wifiField("Wi-Fi network", nearby),
-      manualField, passwordField, actions, scanStatus, status);
+      manualField, passwordField, footer);
     showProfile();
     var card = makeCollapsibleCard("Wi-Fi", body, !wifiSettingsChanged);
     card.querySelector(".card-toggle").addEventListener("click", function () {

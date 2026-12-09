@@ -196,6 +196,7 @@ const scenarios = [
   ...[false, true].map(legacy => ({ name: "frame-name-delayed-" + (legacy ? "legacy" : "export"), configured: true, width: 390, height: 900, identity: !legacy, delayedIdentity: true })),
   { name: "frame-name-long", configured: true, width: 390, height: 900, identity: true, initialName: "x".repeat(120) },
   { name: "wifi-settings", wifiSettings: true, configured: true, width: 390, height: 900 },
+  { name: "wifi-settings-desktop", wifiSettings: true, configured: true, width: 1280, height: 960 },
   { name: "frame-name", configured: true, width: 390, height: 900, identity: true },
   { name: "frame-name-restart-failure", configured: true, width: 1280, height: 900, identity: true, failedPostEndpoint: "Device: Reboot Screen" },
   { name: "frame-name-failure", configured: true, width: 1280, height: 900, identity: true, identityFailure: true },
@@ -1773,6 +1774,21 @@ function smokeAssertionsForScenario(scenario) {
             throw new Error("Wi-Fi must appear immediately above Factory Reset");
           }
           expandCard("Wi-Fi");
+          function checkFeedbackPlacement(text) {
+            const message = [...wifiCard.querySelectorAll("[role='status']")].find(node =>
+              !node.hidden && node.textContent.includes(text));
+            if (!message) throw new Error("Missing Wi-Fi footer message: " + text);
+            const label = message.getBoundingClientRect();
+            const button = buttonByText("Save network").getBoundingClientRect();
+            if (innerWidth >= 900) {
+              if (label.right > button.left || label.top >= button.bottom || label.bottom <= button.top) {
+                throw new Error("Wi-Fi feedback must be in line to the left of the buttons");
+              }
+            } else if (label.bottom > button.top) {
+              throw new Error("Wi-Fi feedback must wrap above the buttons on narrow screens");
+            }
+          }
+          checkFeedbackPlacement("Looking for nearby networks");
           const wifiNotice = wifiCard.querySelector(".setting-info-banner[role='note']");
           if (!wifiNotice?.textContent.includes("The frame tries the primary network first.")) {
             throw new Error("Wi-Fi network priority should be explained in the shared info banner");
@@ -1807,6 +1823,7 @@ function smokeAssertionsForScenario(scenario) {
           clickButton("Save network");
           const wifiWrites = () => window.__smoke.postRecords.filter(entry => entry.url === "/espframe/api/v1/wifi");
           await waitFor(() => wifiWrites().length === 1 && !buttonByText("Save network").disabled, 4000, "preserving the password");
+          checkFeedbackPlacement("Network saved");
           const kept = new URLSearchParams(wifiWrites()[0].body);
           if (kept.get("keep_password") !== "1" || kept.has("password")) throw new Error("The UI sent the password mask");
           choose(nearby, Array.from(nearby.options).find(option => option.textContent === "New  home").value);
