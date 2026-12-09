@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <limits>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -31,6 +32,8 @@ static constexpr uint8_t MAX_EMPTY_METADATA_PAGE_PROBES = 16;
 
 inline std::vector<std::string> split_uuid_csv(const std::string &csv);
 inline std::vector<std::string> split_valid_uuid_csv(const std::string &csv);
+inline size_t count_valid_uuids_up_to(std::string_view csv, size_t limit);
+inline bool has_valid_uuid(std::string_view csv) { return count_valid_uuids_up_to(csv, 1) != 0; }
 inline std::string pick_one_uuid_from_csv(const std::string &csv);
 inline std::string pick_album_id_for_metadata_search(const std::string &csv,
                                                      const std::string &album_order,
@@ -110,28 +113,24 @@ inline std::string immich_json_escape(const std::string &value) {
 }
 
 inline bool immich_filter_requires_v32(const ImmichFilterConfig &config) {
-  const bool all_albums_requires_structured =
-      config.albums_enabled && immich_matching_is_all(config.album_matching) &&
-      split_valid_uuid_csv(config.album_ids).size() > 1;
-  const uint8_t enabled_group_count =
-      (config.albums_enabled && !split_valid_uuid_csv(config.album_ids).empty() ? 1 : 0) +
-      (config.people_enabled && !split_valid_uuid_csv(config.person_ids).empty() ? 1 : 0) +
-      (config.tags_enabled && !split_valid_uuid_csv(config.tag_ids).empty() ? 1 : 0);
+  const auto albums = config.albums_enabled ? count_valid_uuids_up_to(config.album_ids, 2) : 0;
+  const auto people = config.people_enabled ? count_valid_uuids_up_to(config.person_ids, 2) : 0;
+  const auto tags = config.tags_enabled ? count_valid_uuids_up_to(config.tag_ids, 2) : 0;
+  const bool all_albums_requires_structured = albums > 1 && immich_matching_is_all(config.album_matching);
+  const uint8_t enabled_group_count = (albums != 0) + (people != 0) + (tags != 0);
   const bool intersects_enabled_groups =
       config.inclusion_matching != "Match any enabled group" && enabled_group_count > 1;
   // Flat search treats multiple person/tag IDs as all-of. A compound filter
   // therefore needs structured `any` predicates to preserve its configured
   // meaning instead of sampling an arbitrary cross-group combination.
   const bool compound_any_requires_structured = intersects_enabled_groups &&
-      ((config.people_enabled && !immich_matching_is_all(config.person_matching) &&
-        split_valid_uuid_csv(config.person_ids).size() > 1) ||
-       (config.tags_enabled && !immich_matching_is_all(config.tag_matching) &&
-        split_valid_uuid_csv(config.tag_ids).size() > 1));
+      ((people > 1 && !immich_matching_is_all(config.person_matching)) ||
+       (tags > 1 && !immich_matching_is_all(config.tag_matching)));
   return all_albums_requires_structured || compound_any_requires_structured ||
          (config.rating_enabled && config.minimum_rating > 0) ||
-         (config.albums_enabled && !split_valid_uuid_csv(config.excluded_album_ids).empty()) ||
-         (config.people_enabled && !split_valid_uuid_csv(config.excluded_person_ids).empty()) ||
-         (config.tags_enabled && !split_valid_uuid_csv(config.excluded_tag_ids).empty());
+         (config.albums_enabled && has_valid_uuid(config.excluded_album_ids)) ||
+         (config.people_enabled && has_valid_uuid(config.excluded_person_ids)) ||
+         (config.tags_enabled && has_valid_uuid(config.excluded_tag_ids));
 }
 
 inline bool immich_filter_location_is_valid(const ImmichFilterConfig &config) {
@@ -142,23 +141,17 @@ inline bool immich_filter_location_is_valid(const ImmichFilterConfig &config) {
 }
 
 inline bool immich_filter_has_required_ids(const ImmichFilterConfig &config) {
-  if (config.albums_enabled && split_valid_uuid_csv(config.album_ids).empty() &&
-      split_valid_uuid_csv(config.excluded_album_ids).empty()) return false;
-  if (config.people_enabled && split_valid_uuid_csv(config.person_ids).empty() &&
-      split_valid_uuid_csv(config.excluded_person_ids).empty()) return false;
-  if (config.tags_enabled && split_valid_uuid_csv(config.tag_ids).empty() &&
-      split_valid_uuid_csv(config.excluded_tag_ids).empty()) return false;
+  if (config.albums_enabled && !has_valid_uuid(config.album_ids) &&
+      !has_valid_uuid(config.excluded_album_ids)) return false;
+  if (config.people_enabled && !has_valid_uuid(config.person_ids) &&
+      !has_valid_uuid(config.excluded_person_ids)) return false;
+  if (config.tags_enabled && !has_valid_uuid(config.tag_ids) &&
+      !has_valid_uuid(config.excluded_tag_ids)) return false;
   return true;
 }
 
 inline bool immich_filter_has_missing_enabled_ids(const ImmichFilterConfig &config) {
-  if (config.albums_enabled && split_valid_uuid_csv(config.album_ids).empty() &&
-      split_valid_uuid_csv(config.excluded_album_ids).empty()) return true;
-  if (config.people_enabled && split_valid_uuid_csv(config.person_ids).empty() &&
-      split_valid_uuid_csv(config.excluded_person_ids).empty()) return true;
-  if (config.tags_enabled && split_valid_uuid_csv(config.tag_ids).empty() &&
-      split_valid_uuid_csv(config.excluded_tag_ids).empty()) return true;
-  return false;
+  return !immich_filter_has_required_ids(config);
 }
 
 inline bool immich_filter_can_use_album_asset_count(
@@ -166,24 +159,24 @@ inline bool immich_filter_can_use_album_asset_count(
   // The album endpoint reports the whole album and cannot account for search
   // predicates. Its assetCount is therefore useful only when the active branch
   // is a single album with no additional server-side filters.
-  return split_valid_uuid_csv(branch.album_ids).size() == 1 &&
-         split_valid_uuid_csv(branch.person_ids).empty() &&
-         split_valid_uuid_csv(branch.tag_ids).empty() &&
+  return count_valid_uuids_up_to(branch.album_ids, 2) == 1 &&
+         !has_valid_uuid(branch.person_ids) &&
+         !has_valid_uuid(branch.tag_ids) &&
          (!config.favorites_enabled || config.favorite_mode == "Any") &&
          (!config.rating_enabled || config.minimum_rating == 0) &&
          config.taken_after.empty() && config.taken_before.empty() &&
          (!config.location_enabled ||
           (config.city.empty() && config.state.empty() && config.country.empty())) &&
-         (!config.albums_enabled || split_valid_uuid_csv(config.excluded_album_ids).empty()) &&
-         (!config.people_enabled || split_valid_uuid_csv(config.excluded_person_ids).empty()) &&
-         (!config.tags_enabled || split_valid_uuid_csv(config.excluded_tag_ids).empty());
+         (!config.albums_enabled || !has_valid_uuid(config.excluded_album_ids)) &&
+         (!config.people_enabled || !has_valid_uuid(config.excluded_person_ids)) &&
+         (!config.tags_enabled || !has_valid_uuid(config.excluded_tag_ids));
 }
 
 inline std::vector<std::string> immich_enabled_inclusion_groups(const ImmichFilterConfig &config) {
   std::vector<std::string> groups;
-  if (config.albums_enabled && !split_valid_uuid_csv(config.album_ids).empty()) groups.push_back("Album");
-  if (config.people_enabled && !split_valid_uuid_csv(config.person_ids).empty()) groups.push_back("Person");
-  if (config.tags_enabled && !split_valid_uuid_csv(config.tag_ids).empty()) groups.push_back("Tag");
+  if (config.albums_enabled && has_valid_uuid(config.album_ids)) groups.push_back("Album");
+  if (config.people_enabled && has_valid_uuid(config.person_ids)) groups.push_back("Person");
+  if (config.tags_enabled && has_valid_uuid(config.tag_ids)) groups.push_back("Tag");
   return groups;
 }
 
@@ -264,7 +257,7 @@ inline bool retry_next_any_selected_id(const ImmichFilterConfig &config,
 }
 
 inline bool immich_filter_branch_uses_album(const ImmichFilterBranch &branch) {
-  return !split_valid_uuid_csv(branch.album_ids).empty();
+  return has_valid_uuid(branch.album_ids);
 }
 
 inline bool immich_filter_branch_uses_legacy_metadata_search(
@@ -1037,28 +1030,31 @@ inline std::string pick_closest_immich_portrait_companion_asset_id(
   return selector.asset_id();
 }
 
+// Home Assistant stores IDs as comma-separated text. Consume one non-empty
+// field at a time, preserving the existing space-only trimming rules.
+inline std::string_view next_uuid_field(std::string_view &csv) {
+  while (!csv.empty()) {
+    const auto comma = csv.find(',');
+    auto field = csv.substr(0, comma);
+    csv.remove_prefix(comma == csv.npos ? csv.size() : comma + 1);
+    const auto first = field.find_first_not_of(' ');
+    if (first != field.npos)
+      return field.substr(first, field.find_last_not_of(' ') - first + 1);
+  }
+  return {};
+}
+
 inline std::vector<std::string> split_uuid_csv(const std::string &csv) {
-  // Home Assistant text fields store source IDs as comma-separated text;
-  // normalize that into individual UUID strings before building API requests.
   std::vector<std::string> out;
-  size_t start = 0;
-  while (start < csv.size()) {
-    size_t end = csv.find(',', start);
-    if (end == std::string::npos)
-      end = csv.size();
-    size_t s = start, e = end;
-    while (s < e && csv[s] == ' ')
-      s++;
-    while (e > s && csv[e - 1] == ' ')
-      e--;
-    if (s < e)
-      out.emplace_back(csv.substr(s, e - s));
-    start = end + 1;
+  std::string_view remaining(csv);
+  while (!remaining.empty()) {
+    const auto field = next_uuid_field(remaining);
+    if (!field.empty()) out.emplace_back(field);
   }
   return out;
 }
 
-inline bool is_valid_immich_uuid(const std::string &value) {
+inline bool is_valid_immich_uuid(std::string_view value) {
   if (value.size() != 36) return false;
   for (size_t i = 0; i < value.size(); i++) {
     if (i == 8 || i == 13 || i == 18 || i == 23) {
@@ -1072,10 +1068,20 @@ inline bool is_valid_immich_uuid(const std::string &value) {
   return true;
 }
 
+inline size_t count_valid_uuids_up_to(std::string_view csv, size_t limit) {
+  size_t count = 0;
+  while (!csv.empty() && count < limit) {
+    if (is_valid_immich_uuid(next_uuid_field(csv))) ++count;
+  }
+  return count;
+}
+
 inline std::vector<std::string> split_valid_uuid_csv(const std::string &csv) {
   std::vector<std::string> valid;
-  for (const auto &value : split_uuid_csv(csv)) {
-    if (is_valid_immich_uuid(value)) valid.push_back(value);
+  std::string_view remaining(csv);
+  while (!remaining.empty()) {
+    const auto value = next_uuid_field(remaining);
+    if (is_valid_immich_uuid(value)) valid.emplace_back(value);
   }
   return valid;
 }
@@ -1088,7 +1094,7 @@ inline bool immich_filter_branch_requires_tag_scope_resolution(
   // detail endpoint before reusing tag scope for portrait pairing.
   return generation == ImmichApiGeneration::V32_STRUCTURED &&
          branch.group == "All" && !immich_matching_is_all(config.tag_matching) &&
-         split_valid_uuid_csv(branch.tag_ids).size() > 1;
+         count_valid_uuids_up_to(branch.tag_ids, 2) > 1;
 }
 
 inline std::string valid_uuid_csv(const std::string &csv) {
@@ -1653,23 +1659,17 @@ inline std::string immich_asset_filter_scope(const std::string &body,
     JsonArray related = asset[relation_key].as<JsonArray>();
     if (related.isNull()) return std::string();
 
-    std::vector<std::string> matching_ids;
-    for (size_t j = 0; j < related.size(); j++) {
-      JsonObject relation = related[j].as<JsonObject>();
-      if (relation.isNull() || !relation["id"].is<const char *>()) continue;
-      const std::string relation_id = relation["id"].as<std::string>();
-      for (const auto &configured_id : split_valid_uuid_csv(configured_ids)) {
-        if (configured_id == relation_id) {
-          matching_ids.push_back(relation_id);
+    std::string result;
+    std::string_view remaining(configured_ids);
+    while (!remaining.empty()) {
+      const auto id = next_uuid_field(remaining);
+      if (!is_valid_immich_uuid(id)) continue;
+      for (JsonObject relation : related) {
+        if (id == relation["id"].as<std::string_view>()) {
+          if (!result.empty()) result += ",";
+          result += id;
           break;
         }
-      }
-    }
-    std::string result;
-    for (const auto &configured_id : split_valid_uuid_csv(configured_ids)) {
-      if (std::find(matching_ids.begin(), matching_ids.end(), configured_id) != matching_ids.end()) {
-        if (!result.empty()) result += ",";
-        result += configured_id;
       }
     }
     return result;
