@@ -99,6 +99,9 @@ globals:
   - id: ee03_setup_card
     type: bool
     initial_value: 'false'
+  - id: ee03_setup_shows_address
+    type: bool
+    initial_value: 'false'
   - id: ee03_photo_unavailable
     type: bool
     initial_value: 'false'
@@ -144,10 +147,6 @@ globals:
     type: std::string
   - id: incoming_photo
     type: std::string
-  - id: frame_to_draw
-    type: std::unique_ptr<uint8_t[]>
-  - id: last_frame
-    type: std::unique_ptr<uint8_t[]>
   - id: refresh_is_photo
     type: bool
     initial_value: 'false'
@@ -317,15 +316,25 @@ interval:
             status = "Fetching an Immich photo";
           else if (id(ee03_photo_unavailable))
             status = "Photo unavailable. Check the Immich connection and photo filters.";
+          else if (schedule.photo_queued() && !schedule.can_refresh(millis()))
+            status = "Photo queued. Waiting for the three-minute refresh interval.";
           else if (id(ee03_pause_slideshow).state)
             status = "Slideshow paused";
           if (id(ee03_playback_status).state != status) id(ee03_playback_status).publish_state(status);
 
-          if (fetching || updating_panel || id(frame_panel).is_failed()) return;
+          if (fetching || updating_panel || id(frame_panel).is_in_loop_state() || id(frame_panel).is_failed()) return;
           const bool can_fetch = configured && id(immich_filter_boot_restore_complete) && wifi_connected;
-          switch (schedule.next_action(millis(), can_fetch)) {
+          // Once the captive portal connects, replace Wi-Fi instructions with
+          // the address exactly once, unless Immich is already configured.
+          const bool show_address = id(ee03_setup_card) && !id(ee03_setup_shows_address) &&
+              !configured && wifi_connected && wifi::global_wifi_component->get_ip_addresses()[0].is_set();
+          switch (schedule.next_action(millis(), can_fetch, show_address)) {
             case Action::FETCH_PHOTO:
               id(fetch_photo).execute();
+              break;
+            case Action::RETRY_PHOTO:
+              id(refresh_is_photo) = true;
+              id(refresh_panel).execute();
               break;
             case Action::REFRESH_LAST_FRAME:
               id(refresh_is_photo) = false;
@@ -344,6 +353,7 @@ script:
       - script.stop: start_preview
       - script.stop: compose_photo
       - lambda: |-
+          const bool interrupted = id(frame_panel).cancel_photo();
           id(incoming_image).abort_download();
           id(incoming_image).release();
           id(ee03_photo_unavailable) = false;
@@ -352,10 +362,11 @@ script:
           id(ee03_album_pages).clear();
           id(ee03_metadata_scope).clear();
           id(ee03_metadata_page) = 1;
-          esphome::espframe::epaper_schedule().source_changed();
+          esphome::espframe::epaper_schedule().source_changed(interrupted);
   - id: immich_settings_changed
     then:
       - lambda: |-
+          id(shown_photo).clear();
           id(immich_generation_known) = false;
           id(immich_server_version).publish_state("Unknown");
       - script.execute: flush_slots_and_refetch
@@ -550,38 +561,26 @@ script:
     then:
       # Leave the remote_image callback before releasing the decoded buffer.
       - delay: 1ms
+      - if:
+          condition:
+            lambda: |-
+              auto &photo = *id(incoming_image);
+              const int w = photo.get_width(), h = photo.get_height();
+              return !id(frame_panel).begin_photo(photo.get_opaque_rgb565_buffer(w, h), w, h, photo.is_big_endian());
+          then:
+            - script.execute: photo_fetch_failed
+            - script.stop: compose_photo
+      # Yield between row batches so Wi-Fi and the controls stay responsive.
+      - while:
+          condition:
+            lambda: return !id(frame_panel).render_next_rows();
+          then:
+            - delay: 1ms
       - lambda: |-
-          using Composer = esphome::espframe::GrayscalePhoto<${preview_width}>;
-          auto &photo = *id(incoming_image);
-          const int width = photo.get_width(), height = photo.get_height();
-          const auto *rgb = photo.get_opaque_rgb565_buffer(width, height);
-          const bool big_endian = photo.is_big_endian();
-          if (!rgb || width <= 0 || width > ${preview_width} || height <= 0 || height > ${preview_height}) {
-            id(photo_fetch_failed).execute();
-            return;
-          }
-
-          id(frame_to_draw).reset(new (std::nothrow) uint8_t[Composer::ROW_BYTES * ${preview_height}]);
-          if (!id(frame_to_draw)) {
-            id(photo_fetch_failed).execute();
-            return;
-          }
-          const int left = (${preview_width} - width) / 2, top = (${preview_height} - height) / 2;
-          ESP_LOGI("epaper", "Decoded %dx%d; largest PSRAM block %zu, largest internal block %zu",
-                   width, height, heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM),
-                   heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
-          Composer::compose(id(frame_to_draw).get(), ${preview_height}, [&](int x, int y) -> uint8_t {
-            if (x < left || y < top || x >= left + width || y >= top + height) return 15;
-            const int offset = ((y - top) * width + x - left) * 2;
-            return esphome::espframe::rgb565_gray_level(rgb + offset, big_endian);
-          });
-          photo.release();
-          // Distinct Immich assets can produce the same 4-bit image. Keep the
-          // new identity and cadence without another full-panel waveform.
+          const bool changed = id(frame_panel).finish_photo();
+          id(incoming_image).release();
           auto &schedule = esphome::espframe::epaper_schedule();
-          if (schedule.can_reuse_photo() &&
-              Composer::same_pixels(id(last_frame).get(), id(frame_to_draw).get(), ${preview_height})) {
-            id(frame_to_draw).reset();
+          if (schedule.can_reuse_photo() && !changed) {
             id(shown_photo) = id(incoming_photo);
             id(ee03_photo_unavailable) = false;
             schedule.keep_current_photo(millis());
@@ -602,9 +601,8 @@ script:
             lambda: return !id(frame_panel).is_in_loop_state();
           timeout: 130s
       - lambda: |-
-          if (id(frame_panel).is_in_loop_state() || id(frame_panel).status_has_warning() || id(frame_panel).is_failed()) {
+          if (id(frame_panel).transfer_failed()) {
             ESP_LOGW("epaper", "Panel refresh failed");
-            id(frame_to_draw).reset();
             esphome::espframe::epaper_schedule().refresh_failed(millis(), id(refresh_is_photo));
             return;
           }
@@ -612,7 +610,6 @@ script:
             id(ee03_photo_unavailable) = false;
             id(ee03_setup_card) = false;
             id(shown_photo) = id(incoming_photo);
-            id(last_frame) = std::move(id(frame_to_draw));
           }
           esphome::espframe::epaper_schedule().finish_refresh(millis(), id(refresh_is_photo));
 
@@ -628,7 +625,8 @@ display:
         it.fill(white);
         it.print(x, y, id(ee03_setup_font), black, "Set up your Espframe");
         const auto ip = wifi::global_wifi_component->get_ip_addresses()[0];
-        if (wifi::global_wifi_component->is_connected() && ip.is_set()) {
+        id(ee03_setup_shows_address) = wifi::global_wifi_component->is_connected() && ip.is_set();
+        if (id(ee03_setup_shows_address)) {
           char address[esphome::network::IP_ADDRESS_BUFFER_SIZE];
           it.printf(x, y + 110, id(ee03_setup_font), black,
                     ip.is_ip4() ? "Open http://%s in a browser." : "Open http://[%s] in a browser.",
@@ -642,10 +640,4 @@ display:
         }
         return;
       }
-      const uint8_t *pixels = id(refresh_is_photo) ? id(frame_to_draw).get() : id(last_frame).get();
-      if (!pixels) return;
-      using Composer = esphome::espframe::GrayscalePhoto<${preview_width}>;
-      Composer::draw_scaled(pixels, ${preview_height}, it.get_width(), it.get_height(),
-          [&](int x, int y, int width, const uint8_t *rgb) {
-            it.draw_pixels_at(x, y, width, 1, rgb, display::COLOR_BITNESS_888, false);
-          });
+      id(frame_panel).mark_photo_dirty();

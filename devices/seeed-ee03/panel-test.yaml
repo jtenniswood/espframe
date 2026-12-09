@@ -1,5 +1,7 @@
 # EE03 bench firmware. A manual refresh keeps the panel unchanged during Wi-Fi setup.
 substitutions:
+  # Exercise the stock driver independently of the photo renderer.
+  ee03_display_platform: it8951
   ee03_bench_sleep: "false"
 
 esphome:

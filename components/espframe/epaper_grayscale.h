@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -7,78 +8,102 @@
 
 namespace esphome::espframe {
 
-inline uint8_t photo_gray_level(uint8_t red, uint8_t green, uint8_t blue) {
-  const unsigned luminance = (77u * red + 150u * green + 29u * blue + 128u) >> 8;
-  return (luminance * 15u + 127u) / 255u;
-}
-
-// Read the decoder's RGB565 bytes directly. ESPHome's Image base class can
-// have a different default byte order from the remote image decoder.
-inline uint8_t rgb565_gray_level(const uint8_t *pixel, bool big_endian) {
+// Preserve all luminance bits until the final panel pixel. The decoder and
+// the Image base class can have different RGB565 byte orders.
+inline uint8_t rgb565_luma(const uint8_t *pixel, bool big_endian) {
   const uint16_t rgb = big_endian ? (pixel[0] << 8) | pixel[1] : (pixel[1] << 8) | pixel[0];
-  const uint8_t red = rgb >> 11;
-  const uint8_t green = (rgb >> 5) & 63;
-  const uint8_t blue = rgb & 31;
-  return photo_gray_level((red << 3) | (red >> 2), (green << 2) | (green >> 4), (blue << 3) | (blue >> 2));
+  const unsigned r = rgb >> 11, g = (rgb >> 5) & 63, b = rgb & 31;
+  return (77 * ((r << 3) | (r >> 2)) + 150 * ((g << 2) | (g >> 4)) +
+          29 * ((b << 3) | (b >> 2)) + 128) >> 8;
 }
 
-template<std::size_t Width> class GrayscalePhoto {
+// Ordered dithering at panel resolution avoids magnifying the pattern when
+// enlarging a preview. The thresholds span a 17-step interval symmetrically,
+// so exact panel shades (including black and white) remain completely flat.
+inline uint8_t panel_level(uint8_t luma, int x, int y) {
+  static constexpr uint8_t threshold[4][4] = {
+      {0, 9, 2, 11}, {13, 4, 15, 6}, {3, 12, 1, 10}, {16, 7, 14, 5}};
+  return (luma + threshold[y & 3][x & 3]) / 17;
+}
+
+// Convert RGB565 into the IT8951's high-nibble-first framebuffer. Keep two
+// horizontally enlarged rows so each source row is converted just once.
+// The caller holds both buffers alive until the last row or cancellation.
+template<int Width> class GrayscalePhoto {
  public:
-  static_assert(Width > 0);
-  static constexpr std::size_t ROW_BYTES = (Width + 1) / 2;
+  static_assert(Width > 0 && Width % 2 == 0);
+  static constexpr int ROW_BYTES = Width / 2;
 
-  // Compare the actual panel levels, including the last pixel. compose()
-  // always pads an odd-width row with a white nibble.
-  static bool same_pixels(const uint8_t *previous, const uint8_t *next, std::size_t height) {
-    return previous && next && std::memcmp(previous, next, ROW_BYTES * height) == 0;
-  }
+  GrayscalePhoto(const uint8_t *rgb, int width, int height, bool big_endian,
+                 uint8_t *panel, int panel_height)
+      : rgb_(rgb), width_(width), height_(height), big_endian_(big_endian),
+        panel_(panel), panel_height_(panel_height) {}
 
-  template<typename GrayLevel>
-  static void compose(uint8_t *packed, std::size_t height, GrayLevel level) {
-    for (std::size_t y = 0; y < height; ++y) {
-      for (std::size_t x = 0; x < Width; x += 2) {
-        const uint8_t left = level(x, y);
-        const uint8_t right = x + 1 < Width ? level(x + 1, y) : 15;
-        packed[y * ROW_BYTES + x / 2] = (left << 4) | right;
+  bool changed() const { return this->changed_; }
+
+  // Return true once the final row is ready. Never start a panel transfer
+  // while this is writing the framebuffer.
+  bool render_rows(int count) {
+    const int end = std::min(this->row_ + count, this->panel_height_);
+    for (; this->row_ < end; ++this->row_) {
+      const int y = this->row_;
+      const int sy = position_(y, this->height_, this->panel_height_);
+      const int top = sy >> 8;
+      const int bottom = std::min(top + 1, this->height_ - 1);
+      const auto *a = this->expanded_row_(top);
+      const auto *b = this->expanded_row_(bottom);
+      const int fraction = sy & 255;
+      for (int x = 0; x < Width; x += 2) {
+        const auto left = panel_level(blend_(a[x], b[x], fraction), x, y);
+        const auto right = panel_level(blend_(a[x + 1], b[x + 1], fraction), x + 1, y);
+        this->packed_[x / 2] = (left << 4) | right;
       }
+      auto *row = this->panel_ + y * ROW_BYTES;
+      if (!this->changed_ && std::memcmp(row, this->packed_.data(), ROW_BYTES) == 0) continue;
+      this->changed_ = true;
+      std::memcpy(row, this->packed_.data(), ROW_BYTES);
     }
+    return this->row_ == this->panel_height_;
   }
 
-  // IT8951 rounds (channel + 8) / 16 and clamps at 15. Expanding levels
-  // by 17 skips a midpoint and maps the two lightest tones to white.
-  static uint8_t panel_gray(const uint8_t *packed, std::size_t x, std::size_t y) {
-    const uint8_t byte = packed[y * ROW_BYTES + x / 2];
-    return (x % 2 == 0 ? byte >> 4 : byte & 0x0F) << 4;
+ private:
+  // Map pixel centres with eight fractional bits and clamp at both edges.
+  static int position_(int index, int source, int output) {
+    return std::clamp(((2 * index + 1) * source * 128 + output / 2) / output - 128,
+                      0, (source - 1) * 256);
   }
 
-  // Scale into small RGB888 spans for the driver's bulk framebuffer path.
-  // Reuse each span on every matching panel row, keeping the same integer
-  // pixel boundaries as the original rectangle renderer.
-  template<typename DrawSpan>
-  static void draw_scaled(const uint8_t *packed, int height, int panel_width, int panel_height, DrawSpan draw) {
-    constexpr int SPAN_PIXELS = 256;
-    std::array<uint8_t, SPAN_PIXELS * 3> rgb;
-    for (int y = 0; y < height; ++y) {
-      const int top = y * panel_height / height;
-      const int bottom = (y + 1) * panel_height / height;
-      int start = 0;
-      int column = 0;
-      for (int x = 0; x < static_cast<int>(Width); ++x) {
-        const uint8_t gray = panel_gray(packed, x, y);
-        const int right = (x + 1) * panel_width / static_cast<int>(Width);
-        while (column < right) {
-          const int offset = (column - start) * 3;
-          rgb[offset] = rgb[offset + 1] = rgb[offset + 2] = gray;
-          ++column;
-          if (column - start == SPAN_PIXELS || column == panel_width) {
-            for (int row = top; row < bottom; ++row)
-              draw(start, row, column - start, rgb.data());
-            start = column;
-          }
-        }
-      }
-    }
+  static uint8_t blend_(int a, int b, int fraction) {
+    return (a * 256 + (b - a) * fraction + 128) >> 8;
   }
+
+  const uint8_t *expanded_row_(int y) {
+    const int slot = y & 1;
+    auto &expanded = this->expanded_[slot];
+    if (this->cached_[slot] == y) return expanded.data();
+    this->cached_[slot] = y;
+    const auto *src = this->rgb_ + 2 * y * this->width_;
+    for (int x = 0; x < this->width_; ++x)
+      this->luma_[x] = rgb565_luma(src + 2 * x, this->big_endian_);
+    for (int x = 0; x < Width; ++x) {
+      const int sx = position_(x, this->width_, Width);
+      const int left = sx >> 8;
+      expanded[x] = blend_(this->luma_[left], this->luma_[std::min(left + 1, this->width_ - 1)], sx & 255);
+    }
+    return expanded.data();
+  }
+
+  const uint8_t *rgb_;
+  int width_, height_;
+  bool big_endian_;
+  uint8_t *panel_;
+  int panel_height_;
+  int row_{0};
+  bool changed_{false};
+  int cached_[2]{-1, -1};
+  std::array<uint8_t, Width> luma_;
+  std::array<std::array<uint8_t, Width>, 2> expanded_;
+  std::array<uint8_t, ROW_BYTES> packed_;
 };
 
 }  // namespace esphome::espframe

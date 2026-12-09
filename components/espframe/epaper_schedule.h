@@ -11,28 +11,36 @@ class EPaperSchedule {
   static constexpr uint32_t DEFAULT_INTERVAL_MS = 900'000;
   static constexpr uint32_t MAINTENANCE_MS = 86'400'000;
 
-  enum class Action { NONE, FETCH_PHOTO, REFRESH_LAST_FRAME };
+  enum class Action { NONE, FETCH_PHOTO, RETRY_PHOTO, REFRESH_LAST_FRAME };
 
   void set_interval(uint32_t milliseconds) {
     this->interval_ = std::clamp(milliseconds, MIN_REFRESH_MS, MAINTENANCE_MS);
   }
   void set_paused(bool paused) { this->paused_ = paused; }
   void request_next() { this->next_pending_ = true; }
-  void source_changed() {
+  void source_changed(bool interrupted_render = false) {
+    // The driver buffer doubles as the retained frame. Never replay an
+    // incomplete image or a pending retry from a previous photo source.
+    if (interrupted_render || this->retry_ == Action::RETRY_PHOTO) {
+      this->retry_ = Action::NONE;
+      this->has_frame_ = this->has_photo_ = false;
+    }
     this->retry_delay_ = 0;
     this->request_next();
   }
 
-  bool panel_failed() const { return this->panel_failed_; }
+  bool panel_failed() const { return this->retry_ != Action::NONE; }
+  bool photo_queued() const { return this->next_pending_; }
   // A partial transfer can leave the panel different from the last saved frame.
-  bool can_reuse_photo() const { return this->has_photo_ && !this->panel_failed_; }
+  bool can_reuse_photo() const { return this->has_photo_ && !this->panel_failed(); }
 
   bool can_refresh(uint32_t now) const {
     return !this->has_refresh_attempt_ || now - this->last_refresh_attempt_ >= MIN_REFRESH_MS;
   }
 
-  Action next_action(uint32_t now, bool can_fetch) const {
+  Action next_action(uint32_t now, bool can_fetch, bool show_setup_address = false) const {
     if (!this->can_refresh(now)) return Action::NONE;
+    if (this->retry_ == Action::RETRY_PHOTO) return Action::RETRY_PHOTO;
     const bool scheduled = !this->paused_ &&
                            (!this->has_photo_ || now - this->last_photo_ >= this->interval_);
     const bool can_retry = !this->retry_delay_ || now - this->last_fetch_failure_ >= this->retry_delay_;
@@ -40,7 +48,9 @@ class EPaperSchedule {
       return Action::FETCH_PHOTO;
     // A new photo also refreshes the panel. Only redraw the previous image
     // when no photo is due or the source is unavailable.
-    if (this->retry_redraw_ || (this->has_frame_ && now - this->last_refresh_success_ >= MAINTENANCE_MS))
+    if (this->retry_ == Action::REFRESH_LAST_FRAME ||
+        (this->has_frame_ && !this->has_photo_ && show_setup_address) ||
+        (this->has_frame_ && now - this->last_refresh_success_ >= MAINTENANCE_MS))
       return Action::REFRESH_LAST_FRAME;
     return Action::NONE;
   }
@@ -67,14 +77,18 @@ class EPaperSchedule {
   }
   void refresh_failed(uint32_t now, bool new_photo) {
     this->start_refresh(now);
-    this->panel_failed_ = true;
-    // The setup card and maintenance frame can be redrawn without a network request.
-    this->retry_redraw_ = !new_photo;
-    if (new_photo) this->request_next();
+    // A source change or Next command may have arrived during the transfer.
+    if (new_photo && this->next_pending_) {
+      this->has_frame_ = this->has_photo_ = false;
+      this->retry_ = Action::NONE;
+      return;
+    }
+    // A transfer failure leaves a complete image in the driver. Resend those
+    // pixels even if the server is unavailable or the slideshow is paused.
+    this->retry_ = new_photo ? Action::RETRY_PHOTO : Action::REFRESH_LAST_FRAME;
   }
   void finish_refresh(uint32_t now, bool new_photo) {
-    this->panel_failed_ = false;
-    this->retry_redraw_ = false;
+    this->retry_ = Action::NONE;
     this->has_frame_ = true;
     this->last_refresh_success_ = now;
     this->last_refresh_attempt_ = now;
@@ -93,8 +107,7 @@ class EPaperSchedule {
   uint32_t last_fetch_failure_{0};
   uint32_t retry_delay_{0};
   bool has_refresh_attempt_{false};
-  bool panel_failed_{false};
-  bool retry_redraw_{false};
+  Action retry_{Action::NONE};
   bool has_frame_{false};
   bool has_photo_{false};
   bool paused_{false};

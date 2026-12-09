@@ -1,6 +1,7 @@
 substitutions:
   espframe_component_url: "https://github.com/jtenniswood/espframe"
   espframe_component_ref: "main"
+  ee03_display_platform: espframe
   ee03_panel_vcom_mv: "1400"
 
 esp32:
@@ -23,7 +24,7 @@ spi:
   mosi_pin: GPIO9
 
 display:
-  - platform: it8951
+  - platform: ${ee03_display_platform}
     id: frame_panel
     model: Seeed-EE03
     dimensions:

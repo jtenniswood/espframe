@@ -7,7 +7,8 @@ from product_contract.common import ROOT, check_relative_path, read, rel, requir
 
 def check_epaper_hardware(device: dict, device_yaml: str, label: str, errors: list[str]) -> None:
     slug = device["slug"]
-    require_contains(device_yaml, "platform: it8951", label, errors)
+    require_contains(device_yaml, "ee03_display_platform: espframe", label, errors)
+    require_contains(device_yaml, "platform: ${ee03_display_platform}", label, errors)
     require_contains(device_yaml, "update_interval: never", label, errors)
     require_contains(device_yaml, "grayscale: true", label, errors)
     require_contains(device_yaml, "update_mode: GC16", label, errors)

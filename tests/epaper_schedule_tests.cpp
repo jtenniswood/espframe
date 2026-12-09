@@ -87,6 +87,18 @@ int main() {
   daily.fetch_failed(EPaperSchedule::MAINTENANCE_MS);
   assert(daily.next_action(EPaperSchedule::MAINTENANCE_MS, true) == Action::REFRESH_LAST_FRAME);
 
+  EPaperSchedule setup;
+  assert(setup.next_action(0, false, true) == Action::NONE);
+  setup.start_refresh(50);
+  setup.finish_refresh(100, false);
+  assert(setup.next_action(180099, false, true) == Action::NONE);
+  assert(setup.next_action(180100, false, true) == Action::REFRESH_LAST_FRAME);
+  assert(setup.next_action(180100, true, true) == Action::FETCH_PHOTO);
+  setup.finish_refresh(180200, false);
+  assert(setup.next_action(360200, false, false) == Action::NONE);
+  setup.finish_refresh(360300, true);
+  assert(setup.next_action(540300, false, true) == Action::NONE);
+
   EPaperSchedule recovery;
   assert(!recovery.can_reuse_photo());
   recovery.refresh_failed(100, false);  // Initial setup card, no Wi-Fi yet.
@@ -102,8 +114,8 @@ int main() {
   recovery.refresh_failed(540400, true);  // A failed manual change can leave a partial frame.
   assert(!recovery.can_reuse_photo());
   assert(recovery.next_action(720399, true) == Action::NONE);
-  assert(recovery.next_action(720400, true) == Action::FETCH_PHOTO);
-  recovery.begin_fetch();
+  assert(recovery.next_action(720400, true) == Action::RETRY_PHOTO);
+  assert(recovery.next_action(720400, false) == Action::RETRY_PHOTO);
   recovery.finish_refresh(720500, true);
   assert(recovery.can_reuse_photo());
   recovery.refresh_failed(720500 + EPaperSchedule::MAINTENANCE_MS, false);
@@ -111,6 +123,28 @@ int main() {
   assert(recovery.next_action(900500 + EPaperSchedule::MAINTENANCE_MS, false) == Action::REFRESH_LAST_FRAME);
   recovery.finish_refresh(900600 + EPaperSchedule::MAINTENANCE_MS, false);
   assert(recovery.can_reuse_photo());
+
+  // A filter change must discard interrupted renders and stale retries.
+  for (bool interrupted : {false, true}) {
+    EPaperSchedule change;
+    change.start_refresh(100);
+    change.finish_refresh(200, true);
+    if (!interrupted) change.refresh_failed(180200, true);
+    change.source_changed(interrupted);
+    assert(!change.can_reuse_photo());
+    assert(change.next_action(360200, true) == Action::FETCH_PHOTO);
+    assert(change.next_action(EPaperSchedule::MAINTENANCE_MS + 1000, false) == Action::NONE);
+  }
+
+  EPaperSchedule superseded;
+  superseded.start_refresh(500);
+  superseded.source_changed();
+  superseded.refresh_failed(600, true);
+  assert(superseded.photo_queued() && !superseded.can_reuse_photo());
+  assert(superseded.next_action(180600, false) == Action::NONE);
+  assert(superseded.next_action(180600, true) == Action::FETCH_PHOTO);
+  superseded.begin_fetch();
+  assert(!superseded.photo_queued());
 
   EPaperSchedule wrapping;
   wrapping.start_refresh(UINT32_MAX - 10);
