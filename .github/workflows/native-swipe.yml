@@ -49,7 +49,7 @@ jobs:
   home-assistant:
     if: github.event_name != 'workflow_dispatch' || inputs.preview_version == ''
     name: Test encrypted native Home Assistant session
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, espframe, runner]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -70,7 +70,7 @@ jobs:
   prepared-slides:
     if: github.event_name != 'workflow_dispatch' || inputs.preview_version == ''
     name: Test prepared Immich slides
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, espframe, runner]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -109,7 +109,7 @@ jobs:
   linked-scanout:
     if: github.event_name != 'workflow_dispatch' || inputs.preview_version == ''
     name: Test experimental V1 linked scanout
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, espframe, runner]
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v7
@@ -130,7 +130,7 @@ jobs:
 
   build:
     name: Test and build Guition ${{ matrix.board }} prototype
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, espframe, runner]
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -301,7 +301,7 @@ jobs:
   native-ota-test:
     if: github.event_name != 'workflow_dispatch' || inputs.preview_version == ''
     name: Build native OTA recovery test images for Guition V1
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, espframe, runner]
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v7
@@ -343,7 +343,7 @@ jobs:
   esphome-v1-trial:
     if: github.event_name != 'workflow_dispatch' || inputs.preview_version == ''
     name: Build the temporary V1 ESPHome swipe trial
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, espframe, runner]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -374,7 +374,7 @@ jobs:
 
   browser-installer:
     name: Package the native browser installer
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, espframe, runner]
     needs: build
     timeout-minutes: 10
     steps:
@@ -425,7 +425,7 @@ jobs:
     name: Publish versioned Native Preview
     if: github.event_name == 'workflow_dispatch' && inputs.publish_preview
     needs: browser-installer
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, espframe, runner]
     permissions:
       contents: write
     steps:
@@ -457,7 +457,7 @@ jobs:
   esphome-v1-live-trial:
     if: github.event_name != 'workflow_dispatch' || inputs.preview_version == ''
     name: Build the live V1 Immich trial
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, espframe, runner]
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
