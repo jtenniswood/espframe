@@ -856,13 +856,6 @@
         "function": "makeFrameNameCard"
       },
       {
-        "id": "wifi_settings",
-        "label": "Wi-Fi",
-        "tab": "settings",
-        "section": "Preferences",
-        "function": "makeWifiSettingsCard"
-      },
-      {
         "id": "backup",
         "label": "Backup",
         "tab": "settings",
@@ -907,6 +900,13 @@
         "manual_entities": [
           "reboot_screen"
         ]
+      },
+      {
+        "id": "wifi_settings",
+        "label": "Wi-Fi",
+        "tab": "settings",
+        "section": "System",
+        "function": "makeWifiSettingsCard"
       },
       {
         "id": "factory_reset",

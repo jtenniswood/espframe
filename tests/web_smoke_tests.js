@@ -1765,6 +1765,13 @@ function smokeAssertionsForScenario(scenario) {
         } else if (${JSON.stringify(!!scenario.wifiSettings)}) {
           clickTab("Device");
           await waitFor(() => document.querySelector("#wifi-profile"), 8000, "Wi-Fi settings");
+          const wifiCard = cardByTitle("Wi-Fi");
+          if (wifiCard.closest(".settings-section")?.querySelector(".settings-section-title")?.textContent !== "System") {
+            throw new Error("Wi-Fi must appear in System");
+          }
+          if (wifiCard.nextElementSibling !== cardByTitle("Factory Reset")) {
+            throw new Error("Wi-Fi must appear immediately above Factory Reset");
+          }
           expandCard("Wi-Fi");
           const profile = document.querySelector("#wifi-profile");
           const nearby = document.querySelector("#wifi-network");

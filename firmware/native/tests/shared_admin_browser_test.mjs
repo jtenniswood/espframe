@@ -597,6 +597,9 @@ const browserTest = String.raw`
     await until(() => savedValue('ntp_server_2', 'time.example.test'), 'the saved NTP server')
     await until(() => document.querySelector('#wifi-profile'), 'the Wi-Fi settings card')
     const wifiSettings = openCard('Wi-Fi')
+    if (wifiSettings.closest('.settings-section')?.querySelector('.settings-section-title')?.textContent !== 'System' ||
+        wifiSettings.nextElementSibling?.querySelector('.card-toggle')?.textContent !== 'Factory Reset')
+      throw new Error('Wi-Fi must appear immediately above Factory Reset in System')
     const profile = wifiSettings.querySelector('#wifi-profile')
     const ssid = wifiSettings.querySelector('#wifi-ssid')
     const password = wifiSettings.querySelector('#wifi-password')

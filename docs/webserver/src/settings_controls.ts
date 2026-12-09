@@ -98,10 +98,10 @@
       { section: "Sleep & Schedule", element: makeNightScheduleCard() },
       { section: "Preferences", element: makeLanguageCard() },
       { section: "Preferences", element: makeFrameNameCard() },
-      { section: "Preferences", element: makeWifiSettingsCard() },
       { section: "System", element: makeBackupCard() },
       { section: "System", element: makeFirmwareCard() },
       { section: "System", element: makeDeviceRebootCard() },
+      { section: "System", element: makeWifiSettingsCard() },
       { section: "System", element: makeResetCard() },
       { section: "System", element: makeDeveloperCard() }
     ];
