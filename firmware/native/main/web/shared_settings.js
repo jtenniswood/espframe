@@ -143,6 +143,7 @@
       };
     }
     async legacyPost(e, t) {
+      if (this.resetAccepted) throw new EspframeApiError("conflict", "reset_pending", 409, "reset_pending");
       return this.requestWith(e, t === void 0 ? { method: "POST" } : {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -205,12 +206,11 @@
       });
     }
     post(e, t) {
-      if (this.resetAccepted) return Promise.reject(new EspframeApiError("conflict", "reset_pending", 409, "reset_pending"));
       const n = t ? "?" + new URLSearchParams(Object.entries(t).map(([i, r]) => [i, String(r)])).toString() : "";
       return this.enqueue(() => this.legacyPost(e + n));
     }
     postText(e, t, n = false) {
-      return this.resetAccepted ? Promise.reject(new EspframeApiError("conflict", "reset_pending", 409, "reset_pending")) : this.enqueue(() => {
+      return this.enqueue(() => {
         const i = new URLSearchParams({ value: t }).toString(), r = n && (e + "?" + i).length <= 120 ? "?" + i : "";
         return this.legacyPost(e + r, i);
       });
@@ -290,78 +290,82 @@
   }
 
   // docs/webserver/src/native_firmware.ts
-  var P = "/api/firmware/releases";
-  var S = /^v\d+\.\d+\.\d+(?:-preview\.\d+)?$/;
-  var A = {
+  var S = "/api/firmware/releases";
+  var _ = /^v\d+\.\d+\.\d+(?:-preview\.\d+)?$/;
+  var T = {
     checking: "Checking for updates\u2026",
     unavailable: "Could not check for native firmware releases.",
     installing: "Downloading and installing firmware\u2026",
     restarting: "Waiting for the frame to restart\u2026",
     failed: "The frame could not install that release."
   };
-  function j(s2, r) {
-    if (!S.test(r) || s2.includes("-preview.") !== r.includes("-preview.")) return false;
-    const b = (e) => e.match(/\d+/g).map(Number), v = b(r);
-    for (const [e, i] of b(s2).entries())
-      if (i !== v[e]) return i > v[e];
+  function E(i, r) {
+    if (!_.test(r) || i.includes("-preview.") !== r.includes("-preview.")) return false;
+    const v = (e) => e.match(/\d+/g).map(Number), w = v(r);
+    for (const [e, a] of v(i).entries())
+      if (a !== w[e]) return a > w[e];
     return false;
   }
   function nativeFirmwarePanel() {
-    const s2 = el("div", "native-firmware"), r = (t) => {
-      const n = el("div", "fw-row"), a = el("span", "fw-label");
-      return a.textContent = "\u2014", n.append(t, a), s2.append(n), a;
-    }, b = r("Current"), v = r("Available"), e = el("p", "fw-status");
+    const i = el("div", "native-firmware"), r = (t) => {
+      const s2 = el("div", "fw-row"), n = el("span", "fw-label");
+      return n.textContent = "\u2014", s2.append(t, n), i.append(s2), n;
+    }, v = r("Current"), w = r("Available"), e = el("p", "fw-status");
     e.setAttribute("role", "status");
-    const i = button("Check for Update", "btn btn-secondary btn-sm"), d = button("Install Update", "btn btn-primary btn-sm"), h = button("Install version", "btn btn-secondary btn-sm"), T = el("div", "fw-actions");
-    T.append(i, d), s2.append(T);
-    const w = field("Previous versions"), u2 = el("select", "select");
-    u2.setAttribute("aria-label", "Previous versions"), w.append(u2, h), s2.append(w, e);
-    let o = "", f2 = false, m, p2 = "";
-    function C() {
-      i.disabled = true, d.hidden = true, w.hidden = true;
+    const a = button("Check for Update", "btn btn-secondary btn-sm"), u2 = button("Install Update", "btn btn-primary btn-sm"), k = button("Install version", "btn btn-secondary btn-sm"), P = el("div", "fw-actions");
+    P.append(a, u2), i.append(P);
+    const g = field("Previous versions"), f2 = el("select", "select");
+    f2.setAttribute("aria-label", "Previous versions"), g.append(f2, k), i.append(g, e);
+    let o = "", l = false, p2 = 0, h, b = "";
+    function y() {
+      a.disabled = true, u2.hidden = true, g.hidden = true;
     }
-    function _(t) {
-      b.textContent = t.current || "Unknown", o = t.versions[0] || "", v.textContent = o || "\u2014";
-      const n = ["checking", "installing", "restarting"].includes(t.status), a = o && j(o, t.current);
-      i.disabled = !t.available || n || f2, d.hidden = !a, d.disabled = i.disabled;
-      const y = t.versions.filter((l) => l !== t.current && !(a && l === o)), R = Array.from(u2.options, (l) => l.value);
-      y.join("|") !== R.join("|") && u2.replaceChildren(...y.map((l) => new Option(l))), w.hidden = !y.length, h.disabled = i.disabled, p2 && p2 === t.current ? (e.textContent = "Firmware updated.", p2 = "") : e.textContent = A[t.status] || (t.available ? "" : "Release updates require a versioned native build.");
+    function R(t) {
+      v.textContent = t.current || "Unknown", o = t.versions[0] || "", w.textContent = o || "\u2014";
+      const s2 = ["checking", "installing", "restarting"].includes(t.status), n = o && E(o, t.current);
+      a.disabled = !t.available || s2 || l, u2.hidden = !n, u2.disabled = a.disabled;
+      const m = t.versions.filter((c2) => c2 !== t.current && !(n && c2 === o)), q = Array.from(f2.options, (c2) => c2.value);
+      m.join("|") !== q.join("|") && f2.replaceChildren(...m.map((c2) => new Option(c2))), g.hidden = !m.length, k.disabled = a.disabled, b && b === t.current ? (e.textContent = "Firmware updated.", b = "") : e.textContent = T[t.status] || (t.available ? "" : "Release updates require a versioned native build.");
     }
-    async function g() {
-      try {
-        const t = await fetch(P, { cache: "no-store", signal: AbortSignal.timeout(2500) });
-        if (!t.ok) throw new Error("release_status_unavailable");
-        const n = await t.json();
-        n.versions = Array.isArray(n.versions) ? n.versions.filter((a) => S.test(a)) : [], _(n);
-      } catch (t) {
-        C(), e.textContent = p2 ? "Waiting for the frame to come back\u2026" : "Firmware release information is unavailable.";
-      } finally {
-        window.clearTimeout(m), s2.isConnected && (m = window.setTimeout(g, 3e3));
-      }
-    }
-    async function k(t) {
-      if (!f2) {
-        f2 = true, window.clearTimeout(m), C(), e.textContent = t ? A.installing : A.checking;
+    async function C() {
+      const t = p2;
+      if (!(!i.isConnected || l))
         try {
-          if (!(await fetch(P, {
+          if (document.hidden) return;
+          const s2 = await fetch(S, { cache: "no-store", signal: AbortSignal.timeout(2500) });
+          if (!s2.ok) throw new Error("release_status_unavailable");
+          const n = await s2.json();
+          n.versions = Array.isArray(n.versions) ? n.versions.filter((m) => _.test(m)) : [], t === p2 && R(n);
+        } catch (s2) {
+          if (t !== p2) return;
+          y(), e.textContent = b ? "Waiting for the frame to come back\u2026" : "Firmware release information is unavailable.";
+        } finally {
+          t === p2 && i.isConnected && (h = window.setTimeout(C, 3e3));
+        }
+    }
+    async function x(t) {
+      if (!l) {
+        ++p2, l = true, window.clearTimeout(h), y(), e.textContent = t ? T.installing : T.checking;
+        try {
+          if (!(await fetch(S, {
             method: "POST",
             headers: { "Content-Type": "text/plain" },
             body: t,
             signal: AbortSignal.timeout(4e3)
           })).ok) throw new Error("release_request_failed");
-          p2 = t, f2 = false, await g();
-        } catch (n) {
-          f2 = false, e.textContent = "Could not start the request. Check the frame connection and try again.", m = window.setTimeout(g, 3e3);
+          b = t, l = false, await C();
+        } catch (s2) {
+          l = false, e.textContent = "Could not start the request. Check the frame connection and try again.", i.isConnected && (h = window.setTimeout(C, 3e3));
         }
       }
     }
-    return i.onclick = () => {
-      k("");
-    }, d.onclick = () => {
-      k(o);
-    }, h.onclick = () => {
-      k(u2.value);
-    }, C(), g(), s2;
+    return a.onclick = () => {
+      x("");
+    }, u2.onclick = () => {
+      x(o);
+    }, k.onclick = () => {
+      x(f2.value);
+    }, y(), h = window.setTimeout(C, 0), i;
   }
 
   // docs/webserver/src/app.ts
@@ -476,7 +480,7 @@
           return;
         }
         render(status);
-      } catch (_) {
+      } catch (_2) {
         values.hidden = true;
         setNotice("The frame is unavailable. Waiting to reconnect.");
       } finally {
@@ -721,7 +725,7 @@
       if (!restartRequired) {
         try {
           form.replaceWith(nativeSettingsForm(await apiClient.getConfigurationSnapshot(), "Settings saved."));
-        } catch (_) {
+        } catch (_2) {
           setStatus(status, "Settings saved. Reload this page to see the current values.");
           setSaving(false);
         }
@@ -741,7 +745,7 @@
         try {
           form.replaceWith(nativeSettingsForm(await apiClient.getConfigurationSnapshot()));
           return;
-        } catch (_) {
+        } catch (_2) {
           await delayMs(1500);
         }
       }
@@ -759,7 +763,7 @@
     content.replaceChildren(status);
     try {
       content.replaceChildren(nativeSettingsForm(await apiClient.getConfigurationSnapshot()));
-    } catch (_) {
+    } catch (_2) {
       status.textContent = "The frame settings could not be loaded.";
       content.appendChild(button("Try again", "btn btn-secondary", initNativeSettings));
     }
