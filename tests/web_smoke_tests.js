@@ -1773,6 +1773,10 @@ function smokeAssertionsForScenario(scenario) {
             throw new Error("Wi-Fi must appear immediately above Factory Reset");
           }
           expandCard("Wi-Fi");
+          const wifiNotice = wifiCard.querySelector(".setting-info-banner[role='note']");
+          if (!wifiNotice?.textContent.includes("The frame tries the primary network first.")) {
+            throw new Error("Wi-Fi network priority should be explained in the shared info banner");
+          }
           const profile = document.querySelector("#wifi-profile");
           const nearby = document.querySelector("#wifi-network");
           const ssid = document.querySelector("#wifi-ssid");

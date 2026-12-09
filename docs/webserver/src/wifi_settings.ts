@@ -195,8 +195,8 @@
     profile.addEventListener("change", showProfile);
     var actions = el("div", "frame-name-row");
     actions.append(save, remove, restart);
-    var explanation = el("p", "field-hint");
-    explanation.textContent = "The frame tries the primary network first. The backup is used if it can’t connect.";
+    var explanation = makeSettingInfoBanner("The frame tries the primary network first. The backup is used if it can’t connect.");
+    explanation.style.marginBottom = "0";
     var scanActions = el("div", "frame-name-row");
     scanActions.append(scan, scanStatus);
     var passwordField = wifiField("Password", password);

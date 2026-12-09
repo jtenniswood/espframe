@@ -1591,18 +1591,6 @@
   }
   var syncMemoryFilterUi = function() {
   };
-  function makeMemoriesInfoBanner() {
-    var banner = el("div", "setting-info-banner");
-    banner.setAttribute("role", "note");
-    var icon = el("span", "setting-info-banner-icon");
-    icon.textContent = "i";
-    icon.setAttribute("aria-hidden", "true");
-    var message = el("span");
-    message.textContent = "Using Memories disables any configured filters";
-    banner.appendChild(icon);
-    banner.appendChild(message);
-    return banner;
-  }
   function hasConfiguredPhotoFilters() {
     return [
       "date_filter_enabled",
@@ -1619,7 +1607,7 @@
   function makeMemoriesCard() {
     var body = el("div");
     var memoriesActive = S2.photo_source === "Memories";
-    var infoBanner = makeMemoriesInfoBanner();
+    var infoBanner = makeSettingInfoBanner("Using Memories disables any configured filters");
     var memoriesBadge = makeBadge(memoriesActive);
     var memoriesSecondaryFields = [];
     function setMemoriesSecondaryVisibility(visible) {
@@ -2130,7 +2118,7 @@
       if (filterCard) filterCard.classList.toggle("memory-filter-disabled", memoriesActive);
       updateFilterBadge();
     }
-    var filtersInfoBanner = makeMemoriesInfoBanner();
+    var filtersInfoBanner = makeSettingInfoBanner("Using Memories disables any configured filters");
     filtersInfoBanner.style.display = memoriesActive ? "" : "none";
     body.appendChild(filtersInfoBanner);
     appendDateFilterControls(body, updateFilterBadge);
@@ -3685,6 +3673,18 @@
     }).field);
     return makeCollapsibleCard("Developer", devBody, true, devBadge);
   }
+  function makeSettingInfoBanner(text) {
+    var banner = el("div", "setting-info-banner");
+    banner.setAttribute("role", "note");
+    var icon = el("span", "setting-info-banner-icon");
+    icon.textContent = "i";
+    icon.setAttribute("aria-hidden", "true");
+    var message = el("span");
+    message.textContent = text;
+    banner.appendChild(icon);
+    banner.appendChild(message);
+    return banner;
+  }
   function appendCards(parent, cards) {
     cards.forEach(function(card) {
       if (card) parent.appendChild(card);
@@ -4817,8 +4817,8 @@
     profile.addEventListener("change", showProfile);
     var actions = el("div", "frame-name-row");
     actions.append(save, remove, restart);
-    var explanation = el("p", "field-hint");
-    explanation.textContent = "The frame tries the primary network first. The backup is used if it can\u2019t connect.";
+    var explanation = makeSettingInfoBanner("The frame tries the primary network first. The backup is used if it can\u2019t connect.");
+    explanation.style.marginBottom = "0";
     var scanActions = el("div", "frame-name-row");
     scanActions.append(scan, scanStatus);
     var passwordField = wifiField("Password", password);
