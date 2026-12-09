@@ -4906,17 +4906,18 @@
     }
     if (wifiSettingsChanged) showStatus("Network saved. Restart the frame to apply the change.");
     var editingBackup = false;
-    var profile = button("", "toggle", function() {
-      editingBackup = !editingBackup;
+    var profile = segmentedControl(["Primary", "Backup"], "Primary", function(selection) {
+      var next = selection === "Backup";
+      if (editingBackup === next) return;
+      editingBackup = next;
       showProfile();
     });
     profile.id = "wifi-profile";
-    profile.setAttribute("role", "switch");
-    profile.setAttribute("aria-label", "Edit backup network");
-    var profileLabel = el("span");
-    profileLabel.textContent = "Edit backup network";
-    var profileRow = el("div", "toggle-row");
-    profileRow.append(profileLabel, profile);
+    profile.setAttribute("role", "group");
+    profile.setAttribute("aria-label", "Network to change");
+    var profileField = field("Network to change");
+    profileField.appendChild(profile);
+    var backupProfile = profile.lastElementChild;
     var nearby = document.createElement("select");
     nearby.id = "wifi-network";
     var scanStatus = el("p", "field-hint");
@@ -5020,9 +5021,8 @@
       ssid.value = savedSsid();
       populateNetworks(ssid.value);
       showPassword();
-      profile.classList.toggle("on", editingBackup);
-      profile.setAttribute("aria-checked", String(editingBackup));
-      profile.disabled = !wifiSettings.primary_ssid;
+      backupProfile.disabled = !wifiSettings.primary_ssid;
+      backupProfile.style.opacity = backupProfile.disabled ? ".35" : "";
       remove.hidden = !editingBackup || !wifiSettings.backup_ssid;
       restart.hidden = !wifiSettingsChanged;
     }
@@ -5038,7 +5038,7 @@
         if (keepSavedPassword) form.set("keep_password", "1");
         else form.set("password", password.value);
       }
-      var controls = [profile, nearby, ssid, password, save, remove, restart];
+      var controls = [...profile.children, nearby, ssid, password, save, remove, restart];
       controls.forEach(function(control) {
         control.disabled = true;
       });
@@ -5051,9 +5051,8 @@
         showStatus(error instanceof Error ? error.message : "Could not save the network.");
       } finally {
         controls.forEach(function(control) {
-          control.disabled = false;
+          control.disabled = control === backupProfile && !wifiSettings.primary_ssid;
         });
-        profile.disabled = !wifiSettings.primary_ssid;
       }
     }
     function wifiField(label, input2) {
@@ -5075,7 +5074,7 @@
     passwordField.appendChild(passwordHint);
     body.append(
       explanation,
-      profileRow,
+      profileField,
       wifiField("Wi-Fi network", nearby),
       manualField,
       passwordField,

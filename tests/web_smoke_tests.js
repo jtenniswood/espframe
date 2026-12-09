@@ -1777,9 +1777,11 @@ function smokeAssertionsForScenario(scenario) {
           if (!wifiNotice?.textContent.includes("The frame tries the primary network first.")) {
             throw new Error("Wi-Fi network priority should be explained in the shared info banner");
           }
-          const profile = document.querySelector("#wifi-profile[role='switch']");
-          if (profile?.getAttribute("aria-checked") !== "false") {
-            throw new Error("The Wi-Fi switch should start on the primary network");
+          const profile = document.querySelector("#wifi-profile.segment[role='group']");
+          const primary = profile?.querySelector("button[data-value='Primary']");
+          const backup = profile?.querySelector("button[data-value='Backup']");
+          if (primary?.getAttribute("aria-pressed") !== "true" || backup?.getAttribute("aria-pressed") !== "false") {
+            throw new Error("The Wi-Fi selector should start on the primary network");
           }
           const nearby = document.querySelector("#wifi-network");
           const ssid = document.querySelector("#wifi-ssid");
@@ -1811,8 +1813,10 @@ function smokeAssertionsForScenario(scenario) {
           clickButton("Save network");
           await waitFor(() => window.__smoke.wifi.primary_ssid === "New  home" && password.value === mask,
             4000, "saved primary network");
-          profile.click();
-          if (profile.getAttribute("aria-checked") !== "true") throw new Error("The Wi-Fi switch did not select the backup network");
+          backup.click();
+          if (backup.getAttribute("aria-pressed") !== "true" || primary.getAttribute("aria-pressed") !== "false") {
+            throw new Error("The Wi-Fi selector did not select the backup network");
+          }
           choose(nearby, "-1");
           const rect = ssid.getBoundingClientRect();
           const passwordRect = password.getBoundingClientRect();
