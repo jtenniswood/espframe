@@ -2,6 +2,7 @@
 #include <cstdio>
 #include <vector>
 #include "components/espframe/photo_buffer_ownership.h"
+#define USE_LVGL
 #include "components/espframe/photo_buffer_lvgl.h"
 
 static_assert(LVGL_VERSION_MAJOR == 9 && LVGL_VERSION_MINOR == 5,

@@ -203,19 +203,25 @@ def check_public_site_references(product: dict, errors: list[str]) -> None:
         package_yaml = check_relative_path(device.get("package_yaml"), f"Device {slug} package_yaml", errors)
         build_yaml = check_relative_path(device.get("build_yaml"), f"Device {slug} build_yaml", errors)
         device_yaml = check_relative_path(device.get("device_yaml"), f"Device {slug} device_yaml", errors)
-        for label, text in (
-            ("README.md", readme),
-            ("docs/install.md", install_docs),
-            ("docs/screens.md", screens_docs),
-        ):
-            if model_code:
-                require_contains(text, model_code, label, errors)
-            if panel_url:
-                require_contains(text, panel_url, label, errors)
-            if stand_url:
-                require_contains(text, stand_url, label, errors)
-        if package_yaml:
-            require_contains(manual_setup, f"files: [{package_yaml}]", "docs/manual-setup.md", errors)
+        documentation_url = str(device.get("documentation_url", "")).strip()
+        if documentation_url:
+            if not documentation_url.startswith("https://espframe.com/screens/"):
+                errors.append(f"Device {slug} documentation_url must point to an Espframe hardware guide")
+            require_contains(readme, documentation_url, "README.md", errors)
+        else:
+            for label, text in (
+                ("README.md", readme),
+                ("docs/install.md", install_docs),
+                ("docs/screens.md", screens_docs),
+            ):
+                if model_code:
+                    require_contains(text, model_code, label, errors)
+                if panel_url:
+                    require_contains(text, panel_url, label, errors)
+                if stand_url:
+                    require_contains(text, stand_url, label, errors)
+            if package_yaml:
+                require_contains(manual_setup, f"files: [{package_yaml}]", "docs/manual-setup.md", errors)
         if build_yaml:
             if esphome_config_mount:
                 require_contains(build_guide, f"compile {esphome_config_mount}/{build_yaml}", "builds/README.md compile example", errors)

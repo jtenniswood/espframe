@@ -180,7 +180,7 @@
     f2.appendChild(keyWrap);
     connBody.appendChild(f2);
 
-    connBody.appendChild(productSelectSettingField("Connection Timeout", "conn_timeout"));
+    if (!isEpaperDisplay()) connBody.appendChild(productSelectSettingField("Connection Timeout", "conn_timeout"));
 
     connBody.appendChild(connStatus);
     nativeAdminOnly: if (nativeAdmin && window["espframeWatchImmich"]) {
@@ -521,8 +521,48 @@
           saveSetting("interval", nativeIntervalLabel(seconds));
         }));
     }
-    if (!nativeAdmin) dispBody.appendChild(productSelectSettingField("Slideshow Interval", "interval"));
-    if (hasWritableSetting("slideshow_progress_ring_enabled")) {
+    if (isEpaperDisplay()) {
+      dispBody.appendChild(productSelectSettingField("Slideshow Interval", "interval", {
+        values: productSettingOptions("interval").filter(epaperIntervalSupported)
+      }));
+      var playback = el("div", "fw-actions");
+      var pause = button("Pause", "btn btn-secondary btn-sm", function () {
+        var paused = pause.getAttribute("aria-pressed") === "true";
+        post(eid("switch", "Pause Slideshow") + (paused ? "/turn_off" : "/turn_on")).then(function () {
+          updatePause(!paused);
+        }).catch(function () { status.textContent = "Could not change slideshow playback."; });
+      });
+      function updatePause(paused) {
+        pause.setAttribute("aria-pressed", String(paused));
+        pause.textContent = paused ? "Resume" : "Pause";
+      }
+      var status = el("div", "status");
+      status.setAttribute("role", "status");
+      playback.append(pause, button("Next Photo", "btn btn-secondary btn-sm", function () {
+        post(eid("button", "Next Photo") + "/press").then(function () {
+          status.textContent = "Next photo queued for the next available refresh.";
+        }).catch(function () { status.textContent = "Could not queue the next photo."; });
+      }));
+      var playbackStatus = el("div", "status");
+      playbackStatus.id = "ee03-playback-status";
+      playbackStatus.setAttribute("role", "status");
+      playbackStatus.textContent = ee03PlaybackStatus;
+      dispBody.append(playback, playbackStatus, status);
+      if (!ee03PlaybackStatus) {
+        safeGet(eid("text_sensor", "Photos: Playback Status")).then(function (state) {
+          if (state && !ee03PlaybackStatus) {
+            ee03PlaybackStatus = state.value || state.state || "";
+            playbackStatus.textContent = ee03PlaybackStatus;
+          }
+        });
+      }
+      safeGet(eid("switch", "Pause Slideshow")).then(function (state) {
+        if (state) updatePause(state.value === true || state.state === "ON");
+      });
+    } else if (!nativeAdmin) {
+      dispBody.appendChild(productSelectSettingField("Slideshow Interval", "interval"));
+    }
+    if (!isEpaperDisplay() && hasWritableSetting("slideshow_progress_ring_enabled")) {
       dispBody.appendChild(toggleSettingRow({
         label: "Slideshow Progress Ring",
         value: S.slideshow_progress_ring_enabled,
@@ -592,6 +632,7 @@
 
   function makeFiltersCard() {
     var body = el("div");
+    if (isEpaperDisplay()) body.appendChild(productSelectSettingField("Photo Orientation", "photo_orientation"));
     var memoriesActive = S.photo_source === "Memories";
     var filterCard: HTMLElement;
     function filtersActive() {

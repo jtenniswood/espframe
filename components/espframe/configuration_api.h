@@ -10,7 +10,9 @@
 
 #include "configuration_contract_generated.h"
 #include "esphome/components/json/json_util.h"
+#ifdef USE_NUMBER
 #include "esphome/components/number/number.h"
+#endif
 #include "esphome/components/select/select.h"
 #include "esphome/components/switch/switch.h"
 #include "esphome/components/text/text.h"
@@ -32,6 +34,8 @@ class ConfigurationApiHandler final : public AsyncWebHandler {
  public:
   explicit ConfigurationApiHandler(ConfigurationUpdateScheduler *scheduler, ResetCoordinator *reset)
       : scheduler_(scheduler), reset_(reset) {}
+
+  void set_display_kind(const char *kind) { this->display_kind_ = kind; }
 
   bool canHandle(AsyncWebServerRequest *request) const override {
     if (this->find_secret_text_get_(request) != nullptr) return true;
@@ -153,6 +157,7 @@ class ConfigurationApiHandler final : public AsyncWebHandler {
       secrets[field.key] = this->secret_configured_(field);
     }
     JsonObject values = root["values"].to<JsonObject>();
+    if (this->display_kind_ != nullptr) values["display_kind"] = this->display_kind_;
     JsonArray unavailable = root["unavailable"].to<JsonArray>();
     for (const auto &field : contract::CONFIGURATION_FIELDS) {
       if (!this->write_field_value_(values, field)) unavailable.add(field.key);
@@ -181,12 +186,14 @@ class ConfigurationApiHandler final : public AsyncWebHandler {
       values[field.key] = entity->current_option().c_str();
       return true;
     }
+#ifdef USE_NUMBER
     if (std::strcmp(field.domain, "number") == 0) {
       auto *entity = find_entity_<number::Number>(App.get_numbers(), field.entity_name);
       if (entity == nullptr) return false;
       values[field.key] = entity->state;
       return true;
     }
+#endif
     if (std::strcmp(field.domain, "switch") == 0) {
       auto *entity = find_entity_<switch_::Switch>(App.get_switches(), field.entity_name);
       if (entity == nullptr) return false;
@@ -258,6 +265,7 @@ class ConfigurationApiHandler final : public AsyncWebHandler {
     }
 
     if (std::strcmp(field.domain, "number") == 0) {
+#ifdef USE_NUMBER
       if (!value.is<float>() || value.is<bool>()) {
         error = "invalid_type";
         return false;
@@ -287,6 +295,10 @@ class ConfigurationApiHandler final : public AsyncWebHandler {
       pending.entity = entity;
       pending.number_value = number_value;
       return true;
+#else
+      error = "unavailable";
+      return false;
+#endif
     }
 
     if (std::strcmp(field.domain, "switch") == 0) {
@@ -438,9 +450,11 @@ class ConfigurationApiHandler final : public AsyncWebHandler {
         break;
       }
       case PendingDomain::NUMBER: {
+#ifdef USE_NUMBER
         auto call = static_cast<number::Number *>(pending.entity)->make_call();
         call.set_value(pending.number_value);
         call.perform();
+#endif
         break;
       }
       case PendingDomain::SWITCH:
@@ -455,6 +469,7 @@ class ConfigurationApiHandler final : public AsyncWebHandler {
     }
   }
 
+  const char *display_kind_{nullptr};
   ConfigurationUpdateScheduler *scheduler_;
   ResetCoordinator *reset_;
   std::atomic<bool> update_pending_{false};

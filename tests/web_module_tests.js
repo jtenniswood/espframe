@@ -130,17 +130,14 @@ assert.ok(
     /\bS\d*\[spec\[1\]\] = nextValue/.test(publicApp),
   "location fields should be independently saveable"
 );
-const filterFlush = immichFilterSource.slice(
-  immichFilterSource.indexOf("- id: flush_slots_and_refetch"),
-  immichFilterSource.indexOf("- id: auto_apply_photo_source")
-);
+const filterFlush = fs.readFileSync(path.join(root, "common/addon/immich_filter_slots.yaml"), "utf8");
 assert.ok(
   filterFlush.includes("id(immich_request_state).empty_branch_attempts = 0"),
   "applying a photo filter should reset exhausted inclusion-branch attempts"
 );
 assert.ok(
   filterFlush.includes("id(immich_request_state).empty_id_attempts = 0") &&
-    immichFilterSource.includes("reuse_active_filter_branch = false") &&
+    filterFlush.includes("reuse_active_filter_branch = false") &&
     (immichApiSource.match(/prepare_any_id_retry/g) || []).length === 4,
   "applying a photo filter should reset any-selected ID retry state"
 );
@@ -185,7 +182,7 @@ assert.ok(
     immichApiSource.includes("retry_available(MAX_ERROR_RETRIES)") &&
     immichApiSource.includes("memory_fallback") &&
     immichApiSource.includes("memory_request_is_current") &&
-    immichApiSource.includes("MemoriesJsonParser") &&
+    immichApiSource.includes("sample_immich_memories") &&
     immichApiSource.includes("!id(sntp_time).now().is_valid()") &&
     !immichApiSource.includes("JsonDocument filter"),
   "Memories should use the On This Day API with a configurable window and fallback"

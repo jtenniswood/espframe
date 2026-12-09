@@ -4,7 +4,10 @@
     if (!d || !d.id) return;
     var id = d.id;
     var stateSpec = ENTITY_STATE_MAP[id];
-    if (id === "update/Firmware: Update") {
+    if (id === "text_sensor/Photos: Playback Status") {
+      var status = document.getElementById("ee03-playback-status");
+      if (status) status.textContent = ee03PlaybackStatus;
+    } else if (id === "update/Firmware: Update") {
       refreshFirmwareUi();
     } else if (stateSpec && stateSpec.key === "firmware_device") {
       S.firmware_versions_loaded = false;
@@ -104,7 +107,7 @@
     var f = field(labelText);
     var current = opts.current !== undefined ? opts.current : S[key];
     f.appendChild(
-      selectFromOptions(productSettingOptions(key, opts.includeDeveloper), current, function (v) {
+      selectFromOptions(opts.values || productSettingOptions(key, opts.includeDeveloper), current, function (v) {
         saveSetting(key, v);
         if (opts.onChange) opts.onChange(v);
       }, opts.optionDisplayFn)

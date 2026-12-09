@@ -32,11 +32,23 @@
     return renderSettingsCardEntriesForTab(tabId).map(function (entry) { return entry.element; });
   }
 
+  function isEpaperDisplay() {
+    return S.display_kind === "it8951";
+  }
+
+  function epaperIntervalSupported(option) {
+    return typeof option === "string" && !option.includes("second") &&
+      option !== "1 minute" && option !== "2 minutes";
+  }
+
   function renderSettingsCardEntriesForTab(tabId) {
     var renderers = settingsCardRenderers();
+    var epaperCards = ["makeConnectionCard", "makeFrequencyCard", "makeFrameNameCard",
+      "makeBackupCard", "makeFirmwareCard", "makeResetCard", "makeFiltersCard", "makeMemoriesCard"];
     if (!Array.isArray(WEB_UI_CARDS) || !WEB_UI_CARDS.length) return [];
     return WEB_UI_CARDS.filter(function (card) {
       return card && card.tab === tabId &&
+        (!isEpaperDisplay() || epaperCards.includes(card.function)) &&
         (!nativeAdmin || window["espframeNativeCards"]?.[card.function]?.every(function (key) { return nativeSettings.has(key); }));
     }).map(function (card) {
       var renderer = renderers[card.function];
@@ -77,7 +89,7 @@
 
     var immichCards = renderSettingsCardsForTab("immich");
     var settingsCardEntries = renderSettingsCardEntriesForTab("settings");
-    if (!immichCards.length && !nativeAdmin) immichCards = [
+    if (!immichCards.length && !nativeAdmin && !isEpaperDisplay()) immichCards = [
       makeConnectionCard(),
       makeFrequencyCard(),
       makePortraitPairingCard(),
@@ -89,7 +101,7 @@
     appendCards(immichWrap, immichCards);
     immichApp.appendChild(immichWrap);
 
-    if (!settingsCardEntries.length && !nativeAdmin) settingsCardEntries = [
+    if (!settingsCardEntries.length && !nativeAdmin && !isEpaperDisplay()) settingsCardEntries = [
       { section: "Display", element: makeScreenBrightnessCard() },
       { section: "Display", element: makeScreenToneCard() },
       { section: "Display", element: makeRotationCard() },

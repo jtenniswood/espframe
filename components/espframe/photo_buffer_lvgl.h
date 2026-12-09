@@ -1,5 +1,7 @@
 #pragma once
 
+#ifdef USE_LVGL
+
 #include "lvgl.h"
 #include "src/misc/cache/instance/lv_image_cache.h"
 #include "src/misc/cache/instance/lv_image_header_cache.h"
@@ -27,3 +29,5 @@ struct PortraitBufferBindings {
     return true;
   }
 };
+
+#endif  // USE_LVGL

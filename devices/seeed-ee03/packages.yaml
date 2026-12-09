@@ -1,0 +1,12 @@
+# ESPFRAME: generated from product/contract; run `npm run generate` to update.
+
+substitutions:
+  display_width: "1872"
+  display_height: "1404"
+  firmware_device_slug: "seeed-ee03"
+  firmware_manifest_url: "https://jtenniswood.github.io/espframe/firmware/seeed-ee03/manifest.json"
+
+packages:
+  device: !include device/device.yaml
+  immich_filter: !include ../../common/addon/immich_filter.yaml
+  player: !include device/player.yaml

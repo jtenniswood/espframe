@@ -1,0 +1,72 @@
+#include "components/espframe/epaper_album_pages.h"
+#include "components/espframe/epaper_schedule.h"
+
+#include <cassert>
+
+using esphome::espframe::EPaperSchedule;
+using Action = EPaperSchedule::Action;
+
+int main() {
+  esphome::espframe::EPaperAlbumPages album_pages;
+  assert(album_pages.page_for("family") == 1);
+  album_pages.advance("family", 1, true);
+  album_pages.advance("trips", 1, true);
+  album_pages.advance("trips", 2, true);
+  assert(album_pages.page_for("family") == 2);
+  assert(album_pages.page_for("trips") == 3);
+  album_pages.advance("trips", 3, false);
+  assert(album_pages.page_for("trips") == 1);
+  assert(album_pages.page_for("family") == 2);
+  album_pages.clear();
+  assert(album_pages.page_for("family") == 1);
+
+  {
+    esphome::espframe::EPaperSchedule player;
+    player.start_refresh(1000);
+    player.finish_refresh(1000, true);
+    player.keep_current_photo(901000);
+    assert(player.next_action(1800999, true) == esphome::espframe::EPaperSchedule::Action::NONE);
+    assert(player.next_action(1801000, true) == esphome::espframe::EPaperSchedule::Action::FETCH_PHOTO);
+    assert(player.next_action(86401000, true) == esphome::espframe::EPaperSchedule::Action::REFRESH_LAST_FRAME);
+  }
+
+  EPaperSchedule schedule;
+  assert(schedule.next_action(0, false) == Action::NONE);
+  assert(schedule.next_action(0, true) == Action::FETCH_PHOTO);
+  schedule.begin_fetch();
+  schedule.start_refresh(100);
+  schedule.finish_refresh(5'100, true);
+  assert(schedule.next_action(905'099, true) == Action::NONE);
+  assert(schedule.next_action(905'100, true) == Action::FETCH_PHOTO);
+
+  schedule.set_paused(true);
+  schedule.set_interval(1'000);
+  schedule.request_next();
+  schedule.request_next();
+  assert(schedule.next_action(185'099, true) == Action::NONE);
+  assert(schedule.next_action(185'100, true) == Action::FETCH_PHOTO);
+  schedule.begin_fetch();
+  assert(schedule.next_action(185'100, true) == Action::NONE);
+  schedule.fetch_failed(185'100);
+  assert(schedule.next_action(215'099, true) == Action::NONE);
+  assert(schedule.next_action(215'100, true) == Action::FETCH_PHOTO);
+  schedule.begin_fetch();
+  assert(schedule.next_action(86'405'099, false) == Action::NONE);
+  assert(schedule.next_action(86'405'100, false) == Action::REFRESH_LAST_FRAME);
+
+  EPaperSchedule automatic_retry;
+  automatic_retry.begin_fetch();
+  automatic_retry.fetch_failed(500);
+  assert(automatic_retry.next_action(30'499, true) == Action::NONE);
+  automatic_retry.set_paused(true);
+  assert(automatic_retry.next_action(30'500, true) == Action::NONE);
+  automatic_retry.set_paused(false);
+  assert(automatic_retry.next_action(30'500, true) == Action::FETCH_PHOTO);
+
+  EPaperSchedule wrapping;
+  wrapping.start_refresh(UINT32_MAX - 10);
+  wrapping.finish_refresh(UINT32_MAX - 5, true);
+  wrapping.set_interval(1);
+  assert(wrapping.next_action(179'993, true) == Action::NONE);
+  assert(wrapping.next_action(179'994, true) == Action::FETCH_PHOTO);
+}

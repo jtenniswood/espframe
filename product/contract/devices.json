@@ -98,6 +98,10 @@
         "path": "../../common/addon/immich_filter.yaml"
       },
       {
+        "alias": "immich_filter_slots",
+        "path": "../../common/addon/immich_filter_slots.yaml"
+      },
+      {
         "alias": "backlight",
         "path": "../../common/addon/backlight.yaml"
       },
@@ -338,6 +342,10 @@
       {
         "alias": "immich_filter",
         "path": "../../common/addon/immich_filter.yaml"
+      },
+      {
+        "alias": "immich_filter_slots",
+        "path": "../../common/addon/immich_filter_slots.yaml"
       },
       {
         "alias": "backlight",
@@ -584,6 +592,10 @@
         "path": "../../common/addon/immich_filter.yaml"
       },
       {
+        "alias": "immich_filter_slots",
+        "path": "../../common/addon/immich_filter_slots.yaml"
+      },
+      {
         "alias": "backlight",
         "path": "../../common/addon/backlight.yaml"
       },
@@ -732,5 +744,74 @@
     "panel_revision": "production silicon (ESP32-P4 v3.x)",
     "display_controller": "JD9365",
     "cpu_frequency": "360MHz"
+  },
+  {
+    "slug": "seeed-ee03",
+    "name": "Espframe EE03",
+    "model": "Seeed XIAO ePaper Display Board EE03",
+    "esphome_name": "espframe-ee03",
+    "friendly_name": "Espframe EE03",
+    "chip": "ESP32-S3",
+    "display_kind": "it8951",
+    "display_panel": "Seeed-EE03",
+    "display_controller": "IT8951",
+    "display_native_width": 1872,
+    "display_native_height": 1404,
+    "display_ui_width": 1872,
+    "display_ui_height": 1404,
+    "minimum_refresh_seconds": 180,
+    "flash_size": "16MB",
+    "framework_type": "esp-idf",
+    "esp32_variant": "esp32s3",
+    "psram_mode": "octal",
+    "psram_speed": "80MHz",
+    "platformio_flash_mode": "dio",
+    "engineering_sample": false,
+    "idf_experimental_features": false,
+    "hardware_pins": {
+      "display_clock": "GPIO7",
+      "display_data": "GPIO9",
+      "display_read": "GPIO8",
+      "display_chip_select": "GPIO44",
+      "display_reset": "GPIO38",
+      "display_busy": "GPIO4",
+      "display_enable": "GPIO43"
+    },
+    "build_yaml": "builds/seeed-ee03.factory.yaml",
+    "package_yaml": "devices/seeed-ee03/packages.yaml",
+    "local_yaml": "devices/seeed-ee03/esphome.yaml",
+    "device_yaml": "devices/seeed-ee03/device/device.yaml",
+    "panel_url": "https://wiki.seeedstudio.com/getting_started_with_ee03/",
+    "public_manifest": "firmware/seeed-ee03/manifest.json",
+    "public_beta_manifest": "firmware/seeed-ee03/beta/manifest.json",
+    "package_includes": [
+      {
+        "alias": "device",
+        "path": "device/device.yaml"
+      },
+      {
+        "alias": "immich_filter",
+        "path": "../../common/addon/immich_filter.yaml"
+      },
+      {
+        "alias": "player",
+        "path": "device/player.yaml"
+      }
+    ],
+    "package_substitutions": {
+      "display_width": "1872",
+      "display_height": "1404",
+      "firmware_device_slug": "seeed-ee03",
+      "firmware_manifest_url": "https://jtenniswood.github.io/espframe/firmware/seeed-ee03/manifest.json"
+    },
+    "grayscale_levels": 16,
+    "external_components": [
+      "captive_portal",
+      "remote_image",
+      "espframe"
+    ],
+    "documentation_url": "https://espframe.com/screens/seeed-ee03",
+    "platformio_build_flags": [],
+    "build_flags": []
   }
 ]

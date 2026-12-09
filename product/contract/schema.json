@@ -121,6 +121,7 @@
         "esphome_name": { "type": "string", "minLength": 1 },
         "chip": { "type": "string", "minLength": 1 },
         "model": { "type": "string", "minLength": 1 },
+        "display_kind": { "enum": ["mipi_dsi", "it8951"] },
         "hardware_pins": { "type": "object", "minProperties": 1 },
         "package_includes": {
           "type": "array",
@@ -140,7 +141,18 @@
         "local_yaml": { "type": "string", "pattern": "\\.ya?ml$" },
         "public_manifest": { "type": "string", "pattern": "\\.json$" }
       },
-      "additionalProperties": true
+      "additionalProperties": true,
+      "if": {
+        "required": ["display_kind"],
+        "properties": { "display_kind": { "const": "it8951" } }
+      },
+      "then": {
+        "required": ["minimum_refresh_seconds", "grayscale_levels"],
+        "properties": {
+          "minimum_refresh_seconds": { "type": "integer", "minimum": 1 },
+          "grayscale_levels": { "enum": [2, 16] }
+        }
+      }
     },
     "entity": {
       "type": "object",

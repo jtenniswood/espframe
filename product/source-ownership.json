@@ -62,6 +62,11 @@
       "generator": "scripts/generate_assets.py"
     },
     {
+      "path": "devices/seeed-ee03/packages.yaml",
+      "sources": ["product/contract"],
+      "generator": "scripts/generate_assets.py"
+    },
+    {
       "path": "docs/public/webserver/app.js",
       "sources": ["docs/webserver/src", "product/contract"],
       "generator": "scripts/generate_assets.py"
@@ -170,7 +175,7 @@
       "revision": "Project-maintained derivative; original import revision is not preserved",
       "license": "MIT",
       "license_file": "components/remote_image/LICENSE",
-      "local_changes": "Renamed component with JPEG/WebP decoders, reliability fixes, buffer controls, direct RGB565 WebP decoding for matching opaque buffers, and Espframe display behavior."
+      "local_changes": "Renamed component with JPEG/WebP decoders, reliability fixes, capped downloads, white fit margins, direct RGB565 WebP decoding for matching opaque buffers, and Espframe display behavior."
     },
     {
       "path": "components/mipi_dsi",
@@ -241,7 +246,10 @@
     },
     {
       "usage": "Device text fonts",
-      "declarations": ["devices/guition-esp32-p4-jc8012p4a1/assets/fonts.yaml"],
+      "declarations": [
+        "devices/guition-esp32-p4-jc8012p4a1/assets/fonts.yaml",
+        "devices/seeed-ee03/device/player.yaml"
+      ],
       "upstream": "https://fonts.google.com/noto",
       "revision": "ESPHome gfonts provider family and weight selector",
       "license": "OFL-1.1"

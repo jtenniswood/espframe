@@ -330,7 +330,7 @@ def check_external_components_metadata(product: dict, errors: list[str]) -> None
         slug = str(device.get("slug", "")).strip()
         device_yaml = check_relative_path(device.get("device_yaml"), f"Device {slug} device_yaml", errors)
         build_yaml = check_relative_path(device.get("build_yaml"), f"Device {slug} build_yaml", errors)
-        device_components = component_names
+        device_components = device.get("external_components", component_names)
         device_components_inline = f"components: [{', '.join(device_components)}]" if device_components else ""
         if device_yaml:
             device_text = read(ROOT / device_yaml, errors)
@@ -348,8 +348,13 @@ def check_external_components_metadata(product: dict, errors: list[str]) -> None
             if device_components_inline:
                 require_contains(device_text, f"    {device_components_inline}", device_yaml, errors)
             require_contains(device_text, "    refresh: 0s", device_yaml, errors)
-            require_contains(device_text, "espframe:", device_yaml, errors)
-            require_contains(device_text, "  id: espframe_core", device_yaml, errors)
+            core_path = ROOT / device_yaml
+            core_text = device_text
+            if device.get("display_kind") == "it8951":
+                core_path = core_path.with_name("player.yaml")
+                core_text = read(core_path, errors)
+            require_contains(core_text, "espframe:", rel(core_path), errors)
+            require_contains(core_text, "  id: espframe_core", rel(core_path), errors)
         if build_yaml:
             build_paths = [build_yaml]
             if build_yaml.endswith(".factory.yaml"):

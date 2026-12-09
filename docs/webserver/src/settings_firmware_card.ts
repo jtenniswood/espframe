@@ -433,7 +433,7 @@
 
   function makeFirmwareCard() {
     var showAppFirmware = !nativeAdmin || (hasWritableSetting("auto_update") && hasWritableSetting("update_frequency"));
-    var showWifiFirmware = !nativeAdmin || hasWritableSetting("c6_auto_update");
+    var showWifiFirmware = !isEpaperDisplay() && (!nativeAdmin || hasWritableSetting("c6_auto_update"));
     if (!showAppFirmware && !showWifiFirmware) return null;
     var requestWifiFirmware = null;
     var fwBody = el("div", "fw-body");
@@ -493,7 +493,7 @@
     autoBody.appendChild(frequencyField);
     els.fwFrequencyField = frequencyField;
     els.autoUpdateBadge = autoBadge;
-    if (showAppFirmware) subpanels.appendChild(makeInlineDisclosure("Auto updates", autoBody, false, autoBadge));
+    if (showAppFirmware && !isEpaperDisplay()) subpanels.appendChild(makeInlineDisclosure("Auto updates", autoBody, false, autoBadge));
 
     var wifiBody = el("div");
     var c6CurrentRow = el("div", "fw-row");
@@ -580,7 +580,7 @@
     els.fwPreviousInstallBtn = previousInstall;
     var previousPanel = makeInlineDisclosure("Previous firmware", previousBody, false);
     els.fwPreviousPanel = previousPanel;
-    if (showAppFirmware) subpanels.appendChild(previousPanel);
+    if (showAppFirmware && !isEpaperDisplay()) subpanels.appendChild(previousPanel);
 
     fwBody.appendChild(subpanels);
     var cardBadge = makeBadge(false, "Update available", "Firmware update available");
@@ -593,7 +593,7 @@
         requestWifiFirmware = window["espframeNativeWifiFirmware"](firmwareCard, S, refreshC6FirmwareUi, showBanner);
         refreshC6FirmwareUi();
       }
-    } else {
+    } else if (!isEpaperDisplay()) {
       refreshC6FirmwareUi();
       fetchPublicFirmwareVersions();
       var migrationNotice = el("p", "fw-status");

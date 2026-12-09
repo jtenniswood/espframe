@@ -1,0 +1,16 @@
+# Developer target for measuring the Immich-to-panel path.
+substitutions:
+  name: espframe-ee03-photo-test
+  friendly_name: Espframe EE03 Photo Test
+
+packages:
+  device: !include packages.yaml
+
+external_components:
+  - source: ../../components
+    components: [captive_portal, remote_image, espframe]
+
+web_server:
+  js_url: ""
+  css_include: "../../docs/public/webserver/style.css"
+  js_include: "../../docs/public/webserver/app.js"

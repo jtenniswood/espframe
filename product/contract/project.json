@@ -1396,6 +1396,7 @@
     }
   },
   "web_local_state_keys": [
+    "display_kind",
     "api_key_configured",
     "immich_filter_support",
     "photo_source_mode",
@@ -1642,6 +1643,7 @@
     "devices/guition-esp32-p4-jc8012p4a1/packages.yaml",
     "devices/guition-esp32-p4-jc8012p4a1-v2/packages.yaml",
     "devices/guition-esp32-p4-jc8012p4a1-v3/packages.yaml",
+    "devices/seeed-ee03/packages.yaml",
     "docs/public/webserver/app.js",
     "docs/public/webserver/style.css",
     "firmware/native/main/web/admin/app.js",
@@ -1655,6 +1657,7 @@
     "devices/guition-esp32-p4-jc8012p4a1/packages.yaml": "# ESPFRAME: generated from product/contract; run `npm run generate` to update.",
     "devices/guition-esp32-p4-jc8012p4a1-v2/packages.yaml": "# ESPFRAME: generated from product/contract; run `npm run generate` to update.",
     "devices/guition-esp32-p4-jc8012p4a1-v3/packages.yaml": "# ESPFRAME: generated from product/contract; run `npm run generate` to update.",
+    "devices/seeed-ee03/packages.yaml": "# ESPFRAME: generated from product/contract; run `npm run generate` to update.",
     "docs/public/webserver/app.js": "// ESPFRAME: generated from typed docs/webserver/src and product/contract; run `npm run generate` to update.",
     "docs/public/webserver/style.css": "/* ESPFRAME: generated from docs/webserver/src/style.css; run `npm run generate` to update. */",
     "firmware/native/main/web/admin/app.js": "// ESPFRAME: generated from typed docs/webserver/src and product/contract; run `npm run generate` to update.",

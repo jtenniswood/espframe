@@ -1,4 +1,5 @@
   var evtSource = null;
+  var ee03PlaybackStatus = "";
   var rendered = false;
   var wizardActive = false;
   var renderTimer = null;
@@ -165,6 +166,8 @@
   }
 
   function collectState(d) {
+    if (d && d.id === "text_sensor/Photos: Playback Status")
+      ee03PlaybackStatus = d.value || d.state || "";
     applyEntityToState(d);
   }
 

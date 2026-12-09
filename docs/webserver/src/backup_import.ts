@@ -26,7 +26,7 @@
     };
     BACKUP_SCHEMA.forEach(function (entry) {
       if (!entry || !entry.group || !entry.field ||
-          (nativeAdmin && !entry.state_keys.every(key => nativeSettings.has(key)))) return;
+          ((nativeAdmin || S.display_kind === "it8951") && !entry.state_keys.every(key => nativeSettings.has(key)))) return;
       if (!data[entry.group]) data[entry.group] = {};
       data[entry.group][entry.field] = backupExportFieldValue(entry);
     });
@@ -169,8 +169,9 @@
 
   function queueBackupImportSetting(key, value) {
     if (!backupImportValues) return false;
-    if ((nativeAdmin && !nativeSettings.has(key)) || (isBrightnessTransition(key) && S[key] === undefined))
+    if (((nativeAdmin || (S.display_kind === "it8951")) && !nativeSettings.has(key)) || (isBrightnessTransition(key) && S[key] === undefined))
       return skipBackupImportField(key.replace(/_/g, " ") + " is unavailable");
+    if ((S.display_kind === "it8951") && key === "interval" && !epaperIntervalSupported(value)) value = "3 minutes";
     backupImportValues[key] = value;
     return true;
   }
