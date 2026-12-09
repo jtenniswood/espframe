@@ -1777,7 +1777,10 @@ function smokeAssertionsForScenario(scenario) {
           if (!wifiNotice?.textContent.includes("The frame tries the primary network first.")) {
             throw new Error("Wi-Fi network priority should be explained in the shared info banner");
           }
-          const profile = document.querySelector("#wifi-profile");
+          const profile = document.querySelector("#wifi-profile[role='switch']");
+          if (profile?.getAttribute("aria-checked") !== "false") {
+            throw new Error("The Wi-Fi switch should start on the primary network");
+          }
           const nearby = document.querySelector("#wifi-network");
           const ssid = document.querySelector("#wifi-ssid");
           const password = document.querySelector("#wifi-password");
@@ -1790,6 +1793,12 @@ function smokeAssertionsForScenario(scenario) {
             select.dispatchEvent(new Event("change"));
           };
           await waitFor(() => Array.from(nearby.options).some(option => option.textContent === "New  home"), 4000, "nearby networks");
+          const scanRect = buttonByText("List networks").getBoundingClientRect();
+          const saveRect = buttonByText("Save network").getBoundingClientRect();
+          if (scanRect.right >= saveRect.left || Math.abs((scanRect.top + scanRect.bottom) - (saveRect.top + saveRect.bottom)) > 2 ||
+              Math.abs(saveRect.right - password.getBoundingClientRect().right) > 1) {
+            throw new Error("Scan and Save must share the right-aligned action row, in that order: " + JSON.stringify({ scanRect, saveRect, passwordRect: password.getBoundingClientRect() }));
+          }
           clickButton("Save network");
           const wifiWrites = () => window.__smoke.postRecords.filter(entry => entry.url === "/espframe/api/v1/wifi");
           await waitFor(() => wifiWrites().length === 1 && !buttonByText("Save network").disabled, 4000, "preserving the password");
@@ -1802,7 +1811,8 @@ function smokeAssertionsForScenario(scenario) {
           clickButton("Save network");
           await waitFor(() => window.__smoke.wifi.primary_ssid === "New  home" && password.value === mask,
             4000, "saved primary network");
-          choose(profile, "backup");
+          profile.click();
+          if (profile.getAttribute("aria-checked") !== "true") throw new Error("The Wi-Fi switch did not select the backup network");
           choose(nearby, "-1");
           const rect = ssid.getBoundingClientRect();
           const passwordRect = password.getBoundingClientRect();

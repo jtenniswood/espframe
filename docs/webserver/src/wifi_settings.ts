@@ -49,14 +49,22 @@
       status.hidden = !message;
     }
     if (wifiSettingsChanged) showStatus("Network saved. Restart the frame to apply the change.");
-    var profile = document.createElement("select");
+    var editingBackup = false;
+    var profile = button("", "toggle", function () {
+      editingBackup = !editingBackup;
+      showProfile();
+    });
     profile.id = "wifi-profile";
-    profile.add(new Option("Primary network", "primary"));
-    profile.add(new Option("Backup network", "backup"));
-    profile.options[1].disabled = !wifiSettings.primary_ssid;
+    profile.setAttribute("role", "switch");
+    profile.setAttribute("aria-label", "Edit backup network");
+    var profileLabel = el("span");
+    profileLabel.textContent = "Edit backup network";
+    var profileRow = el("div", "toggle-row");
+    profileRow.append(profileLabel, profile);
     var nearby = document.createElement("select");
     nearby.id = "wifi-network";
     var scanStatus = el("p", "field-hint");
+    scanStatus.hidden = true;
     scanStatus.setAttribute("role", "status");
     var ssid = document.createElement("input");
     ssid.id = "wifi-ssid";
@@ -75,7 +83,7 @@
     var manualField = wifiField("Network name (SSID)", ssid);
 
     function savedSsid(): string {
-      return profile.value === "primary" ? wifiSettings.primary_ssid : wifiSettings.backup_ssid;
+      return editingBackup ? wifiSettings.backup_ssid : wifiSettings.primary_ssid;
     }
 
     function populateNetworks(selected: string): void {
@@ -107,7 +115,7 @@
       }
     }
 
-    var scan = button(nativeAdmin ? "Scan for networks" : "List nearby networks", "btn btn-secondary btn-sm", scanNetworks);
+    var scan = button(nativeAdmin ? "Scan networks" : "List networks", "btn btn-secondary", scanNetworks);
     [ "focus", "beforeinput" ].forEach(function (event) {
       password.addEventListener(event, function () { if (keepSavedPassword) password.select(); });
     });
@@ -129,7 +137,7 @@
       if (!manualField.hidden) ssid.focus();
     });
 
-    var save = button("Save network", "btn btn-primary", function () { void saveProfile(profile.value); });
+    var save = button("Save network", "btn btn-primary", function () { void saveProfile(editingBackup ? "backup" : "primary"); });
     var remove = button("Remove backup", "btn btn-secondary", function () { void saveProfile("remove_backup"); });
     var restart = button("Restart frame", "btn btn-secondary", async function () {
       restart.disabled = true;
@@ -145,7 +153,7 @@
 
     function showPassword(): void {
       keepSavedPassword = !!ssid.value && ssid.value === savedSsid() &&
-        (profile.value === "primary" ? wifiSettings.primary_password_saved : wifiSettings.backup_password_saved);
+        (editingBackup ? wifiSettings.backup_password_saved : wifiSettings.primary_password_saved);
       password.value = keepSavedPassword ? "••••••••" : "";
       passwordHint.hidden = !keepSavedPassword;
     }
@@ -154,8 +162,10 @@
       ssid.value = savedSsid();
       populateNetworks(ssid.value);
       showPassword();
-      profile.options[1].disabled = !wifiSettings.primary_ssid;
-      remove.hidden = profile.value !== "backup" || !wifiSettings.backup_ssid;
+      profile.classList.toggle("on", editingBackup);
+      profile.setAttribute("aria-checked", String(editingBackup));
+      profile.disabled = !wifiSettings.primary_ssid;
+      remove.hidden = !editingBackup || !wifiSettings.backup_ssid;
       restart.hidden = !wifiSettingsChanged;
     }
 
@@ -182,6 +192,7 @@
         showStatus(error instanceof Error ? error.message : "Could not save the network.");
       } finally {
         controls.forEach(function (control) { control.disabled = false; });
+        profile.disabled = !wifiSettings.primary_ssid;
       }
     }
 
@@ -192,17 +203,19 @@
       return row;
     }
 
-    profile.addEventListener("change", showProfile);
     var actions = el("div", "frame-name-row");
-    actions.append(save, remove, restart);
+    actions.style.justifyContent = "flex-end";
+    actions.style.flexWrap = "wrap";
+    var networkActions = el("div", "frame-name-row");
+    networkActions.style.justifyContent = "flex-end";
+    networkActions.append(scan, save);
+    actions.append(remove, restart, networkActions);
     var explanation = makeSettingInfoBanner("The frame tries the primary network first. The backup is used if it can’t connect.");
     explanation.style.marginBottom = "0";
-    var scanActions = el("div", "frame-name-row");
-    scanActions.append(scan, scanStatus);
     var passwordField = wifiField("Password", password);
     passwordField.appendChild(passwordHint);
-    body.append(explanation, wifiField("Network to change", profile), wifiField("Wi-Fi network", nearby),
-      manualField, scanActions, passwordField, actions, status);
+    body.append(explanation, profileRow, wifiField("Wi-Fi network", nearby),
+      manualField, passwordField, actions, scanStatus, status);
     showProfile();
     var card = makeCollapsibleCard("Wi-Fi", body, !wifiSettingsChanged);
     card.querySelector(".card-toggle").addEventListener("click", function () {
