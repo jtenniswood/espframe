@@ -21,7 +21,7 @@ concurrency:
 jobs:
   validate:
     name: Validate PR Gate
-    runs-on: [self-hosted, Linux, X64, espframe, runner]
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
