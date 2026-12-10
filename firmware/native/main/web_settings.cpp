@@ -116,7 +116,7 @@ uint32_t local_address(httpd_req_t *request) {
 }
 
 bool hotspot_socket(httpd_req_t *request) {
-  return network(request).recovery_status() != NativeNetwork::RecoveryStatus::Off &&
+  return network(request).setup_hotspot_active() &&
          local_address(request) == inet_addr(recovery_host);
 }
 
@@ -255,14 +255,14 @@ esp_err_t redirect_to_wifi_setup(httpd_req_t *request) {
 
 esp_err_t captive_not_found(httpd_req_t *request, httpd_err_code_t error) {
   auto &wifi = *static_cast<NativeNetwork *>(httpd_get_global_user_ctx(request->handle));
-  if (wifi.first_run_recovery() && local_address(request) == inet_addr(recovery_host))
+  if (wifi.setup_hotspot_active() && local_address(request) == inet_addr(recovery_host))
     return redirect_to_wifi_setup(request);
   return httpd_resp_send_err(request, error, nullptr);
 }
 
 esp_err_t home_page(httpd_req_t *request) {
   if (hotspot_socket(request)) {
-    if (network(request).first_run_recovery() && !header_is(request, "Host", recovery_host))
+    if (!header_is(request, "Host", recovery_host))
       return redirect_to_wifi_setup(request);
     return recovery_asset(request, "text/html; charset=utf-8", recovery_start, recovery_end);
   }
@@ -367,10 +367,10 @@ esp_err_t send_wifi_networks(httpd_req_t *request, const NativeNetwork::Reply &s
 esp_err_t recovery_networks(httpd_req_t *request) {
   set_response_headers(request);
   auto &wifi = network(request);
-  if (!wifi.first_run_recovery() || !hotspot_socket(request) || !header_is(request, "Host", recovery_host))
+  if (!hotspot_socket(request) || !header_is(request, "Host", recovery_host))
     return httpd_resp_send_err(request, HTTPD_404_NOT_FOUND, "The Wi-Fi setup hotspot is unavailable.");
 
-  const auto *scan = wifi.setup_networks();
+  const auto scan = wifi.setup_networks();
   if (!scan) {
     httpd_resp_set_status(request, "202 Accepted");
     return httpd_resp_send(request, nullptr, 0);

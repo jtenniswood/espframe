@@ -81,7 +81,6 @@ extern const uint8_t caption_atlas[] asm("_binary_caption_glyphs_bin_start");
 extern const uint8_t caption_atlas_end[] asm("_binary_caption_glyphs_bin_end");
 extern const uint8_t date_atlas[] asm("_binary_date_glyphs_bin_start");
 extern const uint8_t date_atlas_end[] asm("_binary_date_glyphs_bin_end");
-extern const uint8_t recovery_atlas[] asm("_binary_recovery_glyphs_bin_start");
 extern const uint8_t status_masks[] asm("_binary_status_masks_bin_start");
 extern const uint8_t status_masks_end[] asm("_binary_status_masks_bin_end");
 NativeNetwork network;
@@ -687,7 +686,6 @@ void run(void *) {
   int64_t next_clock_poll = 0;
   bool clock_dirty = false;
   bool local_time_ready = false;
-  bool recovery_painted = false;
   std::optional<uint8_t> setup_language;
   uint32_t setup_ipv4{};
   int64_t setup_dim_at{};
@@ -768,7 +766,6 @@ void run(void *) {
     if constexpr (capture_motion)
       motion_epoch.update(MotionPhase::Crossfade);
     submit_frame(fade.anchor() * viewport.width);
-    recovery_painted = false;
     painted_source_status = PhotoSourceStatus::None;
     painted_connection_notice = ImmichResponse::Pending;
     fade.submitted(progress);
@@ -925,13 +922,16 @@ void run(void *) {
     }
 
     if constexpr (!esphome_trial) {
-      const bool first_run = network.first_run_recovery();
-      const auto address = first_run && network.busy() ? 0 : network.address().ipv4;
-      const auto page = setup_page(first_run, live, address);
+      const bool hotspot = network.setup_hotspot_active();
+      const auto address = hotspot && network.busy() ? 0 : network.address().ipv4;
+      const auto page = setup_page(hotspot, live, address);
       if (page != SetupPage::None) {
         constexpr int64_t dim_delay_us = 120'000'000;
-        if (!setup_language || setup_ipv4 != address)
+        if (!setup_language || setup_ipv4 != address) {
           setup_dim_at = now + dim_delay_us;
+          if (page == SetupPage::Wifi && !input.awake())
+            schedule.wake(now);
+        }
         TouchReport report;
         while (touch.poll(report, rotation)) {
           if (report.valid) {
@@ -958,8 +958,12 @@ void run(void *) {
               draw_wifi_setup(output, text, network.recovery_network(), rotation);
             }
             if (submit_frame(swipe.settled() * viewport.width, false)) {
-              if (page == SetupPage::Immich && (!setup_language || setup_ipv4 != address))
-                ESP_LOGI(tag, "Immich browser setup instructions displayed");
+              if (!setup_language || setup_ipv4 != address) {
+                if (page == SetupPage::Wifi)
+                  ESP_LOGI(tag, "Wi-Fi setup instructions displayed");
+                else
+                  ESP_LOGI(tag, "Immich browser setup instructions displayed");
+              }
               setup_language = language;
               setup_ipv4 = address;
             }
@@ -1221,7 +1225,6 @@ void run(void *) {
       if constexpr (!SWIPE_TRIAL_BENCHMARK) {
         if (effect == SwipeInput::Effect::Tap && swipe.idle() && swipe.settled() > 0 &&
             swipe.position() == display.handoff_position() && !fade.running() && !fade.held() && !blend.pending() &&
-            network.recovery_status() == NativeNetwork::RecoveryStatus::Off && !recovery_painted &&
             cache.find(swipe.settled())) {
           const bool opening = !controls.target_open();
           if (opening || last_control_progress < PhotoControls::open || input.contact_y() >= PhotoControls::toolbar_bottom)
@@ -1486,7 +1489,6 @@ void run(void *) {
             swipe.show(fade.target());
             last_submitted = last_inside = swipe.position();
             submit_frame(last_submitted);
-            recovery_painted = false;
             painted_source_status = PhotoSourceStatus::None;
             painted_connection_notice = ImmichResponse::Pending;
             fade.finish();
@@ -1528,14 +1530,13 @@ void run(void *) {
     const bool use_edge = inside != position;
     const bool show_clock = live && swipe.settled() != 0;
     const bool show_notice = backlight_ready && input.awake() && !input.engaged() && swipe.idle() && !fade.held();
-    const bool show_recovery = show_notice && network.recovery_status() != NativeNetwork::RecoveryStatus::Off;
-    const bool show_source_notice = show_notice && !show_recovery && ready_last == center;
+    const bool show_source_notice = show_notice && ready_last == center;
     const auto connection_notice = !esphome_trial && live && show_source_notice && (!showed_photo || source_anchor >= 0)
                                        ? initial_photo_timeout.notice(now, active_connection_timeout.load(std::memory_order_relaxed))
                                        : ImmichResponse::Pending;
     const auto source_notice = show_source_notice && connection_notice == ImmichResponse::Pending
                                    ? source_status : PhotoSourceStatus::None;
-    const bool paints_notice = show_recovery || connection_notice != ImmichResponse::Pending ||
+    const bool paints_notice = connection_notice != ImmichResponse::Pending ||
                                source_notice != PhotoSourceStatus::None;
     const auto notice_language = paints_notice ? active_device_language.load(std::memory_order_relaxed) : uint8_t{0};
     const bool sliding = swipe.dragging() || swipe.settling();
@@ -1558,8 +1559,7 @@ void run(void *) {
         prepared_zoom = {scratch, zoom_source, control_progress, rotation};
     }
     const bool clock_changed = show_clock && (clock_dirty || (clock.visible() && text_opacity != last_text_opacity));
-    const auto caption_slot = caption_sample.opacity && !show_recovery ? cache.ready_slot(caption_sample.slide)
-                                                                      : std::nullopt;
+    const auto caption_slot = caption_sample.opacity ? cache.ready_slot(caption_sample.slide) : std::nullopt;
     const auto *caption = caption_slot && captions[*caption_slot].band_rows() &&
                                   (!clock.visible() || captions[*caption_slot].fits_beside_clock(rotation))
                               ? &captions[*caption_slot]
@@ -1569,8 +1569,8 @@ void run(void *) {
     if (auto *output = display.writable_buffer(); output != nullptr &&
         (position != last_submitted || inside != last_inside || control_progress != last_control_progress ||
          (control_progress == 0 &&
-          (show_recovery != recovery_painted || source_notice != painted_source_status ||
-           connection_notice != painted_connection_notice || notice_language != painted_notice_language ||
+          (source_notice != painted_source_status || connection_notice != painted_connection_notice ||
+           notice_language != painted_notice_language ||
            (display.borrowing() && !sliding) || clock_changed || caption_sample != last_caption ||
            ring_progress != last_ring_progress)))) {
       const auto index = inside / viewport.width;
@@ -1675,13 +1675,10 @@ void run(void *) {
         }
         paint_caption();
         const StatusText status_text{{status_masks, static_cast<size_t>(status_masks_end - status_masks)}, notice_language};
-        if (show_recovery)
-          draw_recovery_card(output, recovery_atlas, status_text, network.recovery_network(), rotation);
-        else if (connection_notice != ImmichResponse::Pending)
+        if (connection_notice != ImmichResponse::Pending)
           draw_connection_notice(output, status_text, connection_notice, rotation);
         else if (source_notice != PhotoSourceStatus::None)
           draw_source_status(output, status_text, source_notice, rotation);
-        recovery_painted = show_recovery;
         painted_source_status = source_notice;
         painted_connection_notice = connection_notice;
         painted_notice_language = notice_language;

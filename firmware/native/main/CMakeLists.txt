@@ -50,7 +50,7 @@ idf_component_register(
                    web/recovery.html web/recovery.css web/recovery.js
                    "${repo_root}/docs/public/webserver/style.css"
                    "../installer/setup.css"
-    EMBED_FILES "../assets/clock_glyphs.bin" "../assets/recovery_glyphs.bin" "../assets/caption_glyphs.bin"
+    EMBED_FILES "../assets/clock_glyphs.bin" "../assets/caption_glyphs.bin"
                 "../assets/date_glyphs.bin" "../assets/status_masks.bin"
 )
 
