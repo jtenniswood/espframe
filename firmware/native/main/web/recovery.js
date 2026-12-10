@@ -65,7 +65,7 @@ function show(result) {
   switch (result.status) {
     case 'connected':
       status.textContent = ''
-      continueSetup.textContent = `Open the address shown on the frame to continue setup. The frame’s address is ${result.ipv4}.`
+      continueSetup.textContent = `The frame is connected to Wi-Fi. Open ${result.ipv4} to view its settings.`
       if (result.web_settings === false) {
         continueSetup.textContent += ' To set up Immich or enable web settings, connect by USB and open “Connect Wi-Fi and Immich” in the native browser installer.'
       }

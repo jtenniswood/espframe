@@ -5,6 +5,7 @@
 #include "esphome/components/update/update_entity.h"
 #include "configuration_api.h"
 #include "reset_coordinator.h"
+#include "wifi_settings.h"
 #include "frame_identity_api.h"
 #include "espframe_helpers.h"
 #include "memory_pressure.h"
@@ -22,11 +23,13 @@ class EspFrameComponent : public Component, public ConfigurationUpdateScheduler 
   void setup() override {
     this->reset_.setup();
     this->identity_.setup();
+    this->wifi_settings_.setup();
     auto *base = web_server_base::global_web_server_base;
     if (base != nullptr) {
       base->add_handler(&this->configuration_api_);
       base->add_handler(&this->reset_api_);
       base->add_handler(&this->identity_api_);
+      base->add_handler(&this->wifi_settings_);
     }
     this->set_interval("memory-sample", 1000, [this]() { this->sample_memory_(); });
     this->set_interval("memory-report", 60000, [this]() { this->record_memory("periodic"); });
@@ -123,6 +126,7 @@ class EspFrameComponent : public Component, public ConfigurationUpdateScheduler 
   ResetApiHandler reset_api_;
   FrameIdentity identity_;
   FrameIdentityApiHandler identity_api_;
+  WifiSettingsHandler wifi_settings_{&this->reset_};
   EspFrameSlideshow slideshow_{};
 };
 

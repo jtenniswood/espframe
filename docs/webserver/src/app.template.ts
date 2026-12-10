@@ -497,6 +497,7 @@ import {
   __ESPFRAME_WEB_LIVE_HELPERS__
 
   __ESPFRAME_WEB_FRAME_IDENTITY__
+__ESPFRAME_WEB_WIFI_SETTINGS__
 
   __ESPFRAME_WEB_BACKUP_IMPORT__
 
@@ -509,3 +510,4 @@ import {
   }
   else initSSE();
   loadFrameIdentity();
+  loadWifiSettings();

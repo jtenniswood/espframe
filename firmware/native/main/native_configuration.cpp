@@ -2,6 +2,7 @@
 
 #include "configuration_contract_generated.h"
 #include "frame_identity_model.h"
+#include "wifi_network_policy.h"
 #include "frame_status.h"
 #include "screen_control.h"
 #include "settings.h"
@@ -242,6 +243,22 @@ std::optional<std::string> decode_identity_form(std::string_view form) {
   if (!value || !esphome::espframe::normalize_frame_name(*value, normalized))
     return std::nullopt;
   return normalized;
+}
+
+std::optional<WifiSettingsUpdate> decode_wifi_form(std::string_view form) {
+  constexpr std::string_view legacy_prefix = "profile=primary&";
+  if (form.starts_with(legacy_prefix))
+    form.remove_prefix(legacy_prefix.size());
+  const auto second = form.find('&');
+  if (second == form.npos)
+    return {};
+  const auto ssid = decode_form(form.substr(0, second), "ssid=", 32);
+  const bool keep_password = form.substr(second + 1) == "keep_password=1";
+  const auto password = keep_password ? std::optional{std::string{}} : decode_form(form.substr(second + 1), "password=", 64);
+  if (!ssid || !password || !esphome::espframe::valid_wifi_credentials(*ssid, *password))
+    return {};
+  const auto credentials = WifiCredentials::from(*ssid, *password);
+  return credentials ? std::optional{WifiSettingsUpdate{*credentials, keep_password}} : std::nullopt;
 }
 
 ConfigurationUpdate update_configuration(const char *json) {

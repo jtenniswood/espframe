@@ -19,7 +19,6 @@
 #include "esp_mac.h"
 #include "esp_netif.h"
 #include "esp_netif_sntp.h"
-#include "esp_random.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "lwip/sockets.h"
@@ -146,6 +145,8 @@ bool NativeNetwork::submit(Request request, const WifiCredentials &wifi) {
     }
     recovery_status_.store(RecoveryStatus::Joining, std::memory_order_release);
   }
+  if (request == Request::WebScan)
+    xQueueReset(web_scan_replies_);
   const Command command{request, wifi};
   if (xQueueSend(commands_, &command, 0) != pdPASS) {
     if (request == Request::Recover)
@@ -287,33 +288,21 @@ bool NativeNetwork::prepare_recovery_() {
     return false;
   std::snprintf(recovery_network_.ssid.data(), recovery_network_.ssid.size(), "espframe_%02X%02X%02X",
                 static_cast<unsigned>(mac[3]), static_cast<unsigned>(mac[4]), static_cast<unsigned>(mac[5]));
-  // ESP-IDF leaves the P4 SAR ADC random source enabled at application startup.
-  constexpr char alphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  static_assert(sizeof(alphabet) == 33);
-  esp_fill_random(recovery_network_.password.data(), recovery_network_.password.size() - 1);
-  for (size_t i = 0; i + 1 < recovery_network_.password.size(); ++i)
-    recovery_network_.password[i] = alphabet[static_cast<uint8_t>(recovery_network_.password[i]) & 31u];
-  return configure_recovery_ap_(false);
-}
-
-bool NativeNetwork::configure_recovery_ap_(bool open) {
   wifi_config_t config{};
   std::memcpy(config.ap.ssid, recovery_network_.ssid.data(), recovery_network_.ssid.size());
-  if (!open)
-    std::memcpy(config.ap.password, recovery_network_.password.data(), recovery_network_.password.size());
   config.ap.ssid_len = std::strlen(recovery_network_.ssid.data());
   config.ap.channel = 1;
   config.ap.max_connection = 2;
-  config.ap.authmode = open ? WIFI_AUTH_OPEN : WIFI_AUTH_WPA2_PSK;
+  config.ap.authmode = WIFI_AUTH_OPEN;
   return esp_wifi_set_config(WIFI_IF_AP, &config) == ESP_OK;
 }
 
-bool NativeNetwork::start_recovery_(bool first_run) {
+bool NativeNetwork::start_recovery_() {
   if (!hotspot_configured_)
     return false;
   if (!hotspot_) {
     hotspot_ = esp_netif_create_default_wifi_ap();
-    if (hotspot_ && first_run) {
+    if (hotspot_) {
       uint8_t offer_dns = 1;
       esp_netif_dns_info_t dns{};
       dns.ip.type = ESP_IPADDR_TYPE_V4;
@@ -326,10 +315,6 @@ bool NativeNetwork::start_recovery_(bool first_run) {
   }
   if (!hotspot_ || !start_web_settings(*settings_, *this) || esp_wifi_set_mode(WIFI_MODE_APSTA) != ESP_OK)
     return false;
-  if (first_run && !configure_recovery_ap_(true)) {
-    esp_wifi_set_mode(WIFI_MODE_STA);
-    return false;
-  }
   if (!station_running_) {
     if (esp_wifi_start() != ESP_OK) {
       esp_wifi_set_mode(WIFI_MODE_STA);
@@ -345,15 +330,18 @@ bool NativeNetwork::start_recovery_(bool first_run) {
     }
     vTaskDelay(pdMS_TO_TICKS(25));
   }
-  first_run_recovery_.store(first_run, std::memory_order_relaxed);
+  {
+    const std::lock_guard lock(setup_scan_mutex_);
+    setup_scan_.reset();
+  }
   recovery_status_.store(RecoveryStatus::Ready, std::memory_order_release);
   ESP_LOGI(tag, "Wi-Fi setup hotspot %s ready at %s", recovery_network_.ssid.data(), recovery_url);
-  if (first_run) {
-    if (xTaskCreatePinnedToCore(serve_setup_dns_, "setup-dns", 3072, this, 2, nullptr, network_core) != pdPASS)
-      ESP_LOGW(tag, "Could not start the captive portal DNS task");
-    scan_(setup_scan_);
-    setup_scan_ready_.store(true, std::memory_order_release);
-  }
+  if (xTaskCreatePinnedToCore(serve_setup_dns_, "setup-dns", 3072, this, 2, nullptr, network_core) != pdPASS)
+    ESP_LOGW(tag, "Could not start the captive portal DNS task");
+  Reply scan{Request::Scan};
+  scan_(scan);
+  const std::lock_guard lock(setup_scan_mutex_);
+  setup_scan_ = scan;
   return true;
 }
 
@@ -370,13 +358,13 @@ void NativeNetwork::serve_setup_dns_(void *context) {
     std::array<uint8_t, 512> packet;
     std::array<uint8_t, 4> address;
     std::memcpy(address.data(), &local.sin_addr.s_addr, address.size());
-    while (network.first_run_recovery()) {
+    while (network.setup_hotspot_active()) {
       sockaddr_in client{};
       socklen_t client_length = sizeof(client);
       const auto size = recvfrom(fd, packet.data(), packet.size(), 0, reinterpret_cast<sockaddr *>(&client), &client_length);
       if (size < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)
         break;
-      if (size <= 0 || !network.first_run_recovery())
+      if (size <= 0 || !network.setup_hotspot_active())
         continue;
       const auto reply = setup_dns_reply(packet, static_cast<size_t>(size), address);
       if (reply)
@@ -391,9 +379,6 @@ void NativeNetwork::serve_setup_dns_(void *context) {
 }
 
 bool NativeNetwork::stop_recovery_() {
-  // Restore the protected AP configuration before taking first-run setup down.
-  if (first_run_recovery() && !configure_recovery_ap_(false))
-    return false;
   if (esp_wifi_set_mode(WIFI_MODE_STA) != ESP_OK)
     return false;
   recovery_status_.store(RecoveryStatus::Off, std::memory_order_release);
@@ -423,6 +408,16 @@ bool NativeNetwork::try_provision_(const WifiCredentials &wifi) {
   return false;
 }
 
+std::optional<NativeNetwork::Reply> NativeNetwork::setup_networks() const {
+  const std::lock_guard lock(setup_scan_mutex_);
+  return setup_scan_;
+}
+
+bool NativeNetwork::scan_for_admin(Reply &reply) {
+  return address().ipv4 && submit(Request::WebScan) &&
+         xQueueReceive(web_scan_replies_, &reply, pdMS_TO_TICKS(8000)) == pdPASS && reply.success;
+}
+
 void NativeNetwork::scan_(Reply &reply) {
   if (!station_running_ || esp_wifi_scan_start(nullptr, true) != ESP_OK)
     return;
@@ -446,7 +441,7 @@ void NativeNetwork::scan_(Reply &reply) {
 
 void NativeNetwork::handle_(const Command &command, WifiCredentials &saved) {
   Reply reply{command.request};
-  if (command.request == Request::Scan) {
+  if (command.request == Request::Scan || command.request == Request::WebScan) {
     scan_(reply);
   } else {
     provisioning_.store(true, std::memory_order_release);
@@ -463,6 +458,8 @@ void NativeNetwork::handle_(const Command &command, WifiCredentials &saved) {
   }
   if (command.request == Request::Recover)
     recovery_status_.store(reply.success ? RecoveryStatus::Saved : RecoveryStatus::Failed, std::memory_order_release);
+  else if (command.request == Request::WebScan)
+    xQueueOverwrite(web_scan_replies_, &reply);
   else
     xQueueOverwrite(replies_, &reply);
   busy_.store(false, std::memory_order_release);
@@ -517,7 +514,7 @@ void NativeNetwork::connect_loop_(WifiCredentials saved) {
       Command command{};
       if (xQueueReceive(commands_, &command, 0) == pdPASS) {
         handle_(command, saved);
-        if (command.request != Request::Scan) {
+        if (command.request != Request::Scan && command.request != Request::WebScan) {
           retry = {};
           events = 0;
         }
@@ -554,7 +551,7 @@ void NativeNetwork::connect_loop_(WifiCredentials saved) {
     if constexpr (!trial_immich) {
       if (const auto change = recovery.change_at(saved.configured(), hotspot);
           hotspot_configured_ && change && now >= std::max(*change, next_hotspot_attempt)) {
-        if (hotspot ? stop_recovery_() : start_recovery_(!saved.configured())) {
+        if (hotspot ? stop_recovery_() : start_recovery_()) {
           hotspot = !hotspot;
           next_hotspot_attempt = 0;
         } else {
@@ -686,9 +683,10 @@ void NativeNetwork::run_(void *context) {
   if constexpr (!trial_immich) {
     network.commands_ = xQueueCreate(1, sizeof(Command));
     network.replies_ = xQueueCreate(1, sizeof(Reply));
+    network.web_scan_replies_ = xQueueCreate(1, sizeof(Reply));
   }
   const auto wifi = WifiCredentials::from(network.settings_->ssid, network.settings_->password).value_or(WifiCredentials{});
-  if ((trial_immich || (network.commands_ && network.replies_)) && network.init_station_(wifi)) {
+  if ((trial_immich || (network.commands_ && network.replies_ && network.web_scan_replies_)) && network.init_station_(wifi)) {
     network.available_.store(true, std::memory_order_release);
     network.connect_loop_(wifi);
   }

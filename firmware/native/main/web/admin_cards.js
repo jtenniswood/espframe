@@ -14,6 +14,7 @@ window.espframeNativeCards = {
   makeDeveloperCard: ["developer_features_enabled"],
   makeLanguageCard: ["device_language"],
   makeClockCard: ["clock_format", "timezone", "ntp_server_1", "ntp_server_2", "ntp_server_3"],
+  makeWifiSettingsCard: [],
   makeFrameNameCard: ["frame_name"],
   makeFirmwareCard: [],
   makeBackupCard: [],

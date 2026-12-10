@@ -1,18 +1,5 @@
   var syncMemoryFilterUi = function () {};
 
-  function makeMemoriesInfoBanner() {
-    var banner = el("div", "setting-info-banner");
-    banner.setAttribute("role", "note");
-    var icon = el("span", "setting-info-banner-icon");
-    icon.textContent = "i";
-    icon.setAttribute("aria-hidden", "true");
-    var message = el("span");
-    message.textContent = "Using Memories disables any configured filters";
-    banner.appendChild(icon);
-    banner.appendChild(message);
-    return banner;
-  }
-
   function hasConfiguredPhotoFilters() {
     return ["date_filter_enabled", "albums_enabled", "people_enabled", "tags_enabled",
       "favorites_enabled", "rating_enabled", "location_enabled"].some(function (key) {
@@ -23,7 +10,7 @@
   function makeMemoriesCard() {
     var body = el("div");
     var memoriesActive = S.photo_source === "Memories";
-    var infoBanner = makeMemoriesInfoBanner();
+    var infoBanner = makeSettingInfoBanner("Using Memories disables any configured filters");
     var memoriesBadge = makeBadge(memoriesActive);
     var memoriesSecondaryFields = [];
 
@@ -670,7 +657,7 @@
       updateFilterBadge();
     }
 
-    var filtersInfoBanner = makeMemoriesInfoBanner();
+    var filtersInfoBanner = makeSettingInfoBanner("Using Memories disables any configured filters");
     filtersInfoBanner.style.display = memoriesActive ? "" : "none";
     body.appendChild(filtersInfoBanner);
     appendDateFilterControls(body, updateFilterBadge);

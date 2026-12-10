@@ -69,6 +69,11 @@ def _register_psram_bss_component():
 async def to_code(config):
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
+    if "wifi" in CORE.config:
+        from esphome.components import wifi
+
+        wifi.request_wifi_scan_results()
+        wifi.request_wifi_scan_results_lock()
     # Make the helper functions and structs available to YAML lambdas generated
     # for the device package.
     cg.add_global(cg.RawStatement('#include "esphome/components/espframe/espframe_component.h"'))

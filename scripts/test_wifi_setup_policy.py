@@ -29,7 +29,8 @@ setup = reset_source[start:end]
 # Use the production preference selector and preservation predicates, rather
 # than assuming that a partial reset keeps every modeled storage entry.
 policy_start = reset_source.index("std::string preference_key(uint32_t id)")
-policy = reset_source[policy_start:reset_source.index("\n}  // namespace", policy_start)]
+policy_end = reset_source.index("\nbool ResetCoordinator::load_()", policy_start)
+policy = reset_source[policy_start:policy_end].replace("}  // namespace", "").replace("namespace {", "")
 entry = re.search(r"struct PreferenceEntry \{.*?\};", reset_source, re.S).group(0)
 constants = "\n".join(line for line in reset_source.splitlines()
                       if line.startswith("constexpr ") and any(name in line for name in
