@@ -2746,6 +2746,20 @@ def test_firmware_workflows_copy_sources_into_isolated_docker() -> None:
         assert '-v "${PWD}:${ESPHOME_CONFIG_MOUNT}"' not in workflow_text
 
 
+def test_release_full_checkouts_restore_files_omitted_by_sparse_jobs() -> None:
+    workflow_name = "release.yml"
+    workflow = (ROOT / ".github" / "workflows" / workflow_name).read_text()
+    errors: list[str] = []
+    for job in ("release-notes", "build-firmware", "assemble-candidate"):
+        block = workflow_job_block(workflow, job, workflow_name, errors)
+        checkout, restore, *_ = workflow_job_step_blocks(block)
+        assert workflow_step_uses(checkout) == "actions/checkout@v7"
+        assert workflow_step_run(restore) == (
+            "git restore --source=HEAD --worktree --ignore-skip-worktree-bits -- ."
+        )
+    assert errors == []
+
+
 def test_release_promotes_only_the_verified_draft() -> None:
     workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text()
     assert "default: false" in workflow
