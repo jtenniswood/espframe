@@ -35,12 +35,6 @@ WORKFLOW_SPARSE_CHECKOUT_TARGETS = {
 }
 
 
-WORKFLOW_FIRMWARE_TIMEOUT_TARGETS = {
-    "compile.compile",
-    "release.build-firmware",
-}
-
-
 def append_list_drift_errors(
     expected_values: list[str],
     actual_values: list[str],
@@ -1181,15 +1175,14 @@ def check_workflow_job_strategy_matrix(
 
 
 def check_workflow_job_timeout_usage(
-    expected_timeout: object,
+    expected_timeouts: dict[str, object],
     workflow_texts: dict[str, tuple[str, str]],
     errors: list[str],
 ) -> None:
-    if not isinstance(expected_timeout, int) or isinstance(expected_timeout, bool):
-        return
-    expected_timeout_value = str(expected_timeout)
-
-    for target in sorted(WORKFLOW_FIRMWARE_TIMEOUT_TARGETS):
+    for target, expected_timeout in sorted(expected_timeouts.items()):
+        if not isinstance(expected_timeout, int) or isinstance(expected_timeout, bool):
+            continue
+        expected_timeout_value = str(expected_timeout)
         target_job = workflow_target_job_block(target, workflow_texts, errors)
         if target_job is None:
             continue
@@ -1504,7 +1497,6 @@ def check_device_workflow_contract(product: dict, errors: list[str]) -> None:
     pages_url_output = str(project.get("github_pages_url_output", "")).strip()
     prerelease_lookup_limit = project.get("github_prerelease_lookup_limit")
     github_cli_env = project.get("github_cli_env", {})
-    firmware_compile_timeout = project.get("firmware_compile_timeout_minutes")
     esphome_config_mount = str(project.get("esphome_config_mount", "")).strip()
     slugs = [str(device.get("slug", "")).strip() for device in product["devices"]]
     expected_slugs = " ".join(slugs)
@@ -2214,7 +2206,10 @@ def check_device_workflow_contract(product: dict, errors: list[str]) -> None:
             errors,
         )
     check_workflow_job_timeout_usage(
-        firmware_compile_timeout,
+        {
+            "compile.compile": project.get("firmware_compile_timeout_minutes"),
+            "release.build-firmware": project.get("firmware_release_timeout_minutes"),
+        },
         {
             "compile": (".github/workflows/compile.yml", compile_workflow),
             "release": (".github/workflows/release.yml", release_workflow),

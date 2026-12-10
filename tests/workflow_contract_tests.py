@@ -1092,7 +1092,7 @@ def test_workflow_job_timeout_minutes_reads_job_timeout() -> None:
 def test_workflow_job_timeout_usage_rejects_drift_from_product_metadata() -> None:
     errors: list[str] = []
     check_workflow_job_timeout_usage(
-        30,
+        {"compile.compile": 30, "release.build-firmware": 60},
         {
             "compile": ("compile.yml", TIMEOUT_WORKFLOW),
             "release": (
@@ -1114,7 +1114,7 @@ jobs:
 
     errors = []
     check_workflow_job_timeout_usage(
-        30,
+        {"compile.compile": 30, "release.build-firmware": 60},
         {
             "compile": ("compile.yml", TIMEOUT_WORKFLOW),
             "release": ("release.yml", TIMEOUT_WORKFLOW),
@@ -1123,7 +1123,7 @@ jobs:
     )
 
     assert errors == [
-        "release.yml job build-firmware timeout-minutes must be '30', found '45'",
+        "release.yml job build-firmware timeout-minutes must be '60', found '45'",
     ]
 
 
