@@ -67,6 +67,9 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
+      - name: Restore files omitted by previous sparse checkouts
+        run: git restore --source=HEAD --worktree --ignore-skip-worktree-bits -- .
+
       - name: Require an existing draft release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -117,6 +120,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
+
+      - name: Restore files omitted by previous sparse checkouts
+        run: git restore --source=HEAD --worktree --ignore-skip-worktree-bits -- .
 
       - name: Reclaim runner Docker storage
         run: |
@@ -351,6 +357,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
+
+      - name: Restore files omitted by previous sparse checkouts
+        run: git restore --source=HEAD --worktree --ignore-skip-worktree-bits -- .
 
       - uses: actions/setup-node@v7
         with:
