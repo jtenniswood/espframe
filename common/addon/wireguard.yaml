@@ -6,9 +6,7 @@
 # stays OFF until it is enabled and fully configured in the web UI. Values are
 # saved to NVS flash and applied once at boot, so a change needs a reboot.
 #
-# The ESPHome component only routes traffic whose destination falls inside the
-# tunnel address and netmask; it adds no default route. Give the frame an
-# address inside the subnet Immich lives on and set the netmask to match.
+# Allowed IPs add routes to remote networks after directly connected networks.
 # Boot never waits for the tunnel, so the setup screens still appear when the
 # VPN is down.
 # =============================================================================
@@ -96,6 +94,7 @@ esphome:
             for (const auto &allowed_ip : config.allowed_ips) {
               ESP_LOGI("wireguard", "  allowed IP %s/%s", allowed_ip.first.c_str(), allowed_ip.second.c_str());
             }
+            espframe_set_wireguard_routes(&config, nullptr);
             espframe_wireguard_active() = true;
 
 # -----------------------------------------------------------------------------

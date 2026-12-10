@@ -69,6 +69,8 @@ def _register_psram_bss_component():
 async def to_code(config):
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
+    if "wireguard" in CORE.config:
+        cg.add_build_flag("-Wl,--wrap=ip4_route_src_hook")
     if "wifi" in CORE.config:
         from esphome.components import wifi
 
