@@ -190,6 +190,7 @@ def check_project_screen_feature_metadata_shape(product: dict, errors: list[str]
         "docs_firmware_verify_retries",
         "docs_firmware_verify_delay_seconds",
         "firmware_compile_timeout_minutes",
+        "firmware_release_timeout_minutes",
     ):
         if not isinstance(project.get(field), int) or isinstance(project.get(field), bool) or project.get(field) < 1:
             errors.append(f"project.{field} must be a positive integer")

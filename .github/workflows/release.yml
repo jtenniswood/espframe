@@ -104,7 +104,7 @@ jobs:
     name: Build espframe
     needs: release-metadata
     runs-on: espframe
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       ESPHOME_DOCKER_IMAGE: ${{ needs.release-metadata.outputs.esphome_docker_image }}
       ESPHOME_VERSION: ${{ needs.release-metadata.outputs.esphome_version }}
