@@ -20,5 +20,9 @@ jobs:
       - name: Report workspace and shared Docker usage
         run: |
           set -euo pipefail
-          df -h "$GITHUB_WORKSPACE" "$HOME"
-          docker system df
+          if ! df -h "$GITHUB_WORKSPACE" "$HOME"; then
+            echo "::warning::Could not report workspace and home filesystem usage."
+          fi
+          if ! docker system df; then
+            echo "::warning::Could not report shared Docker disk usage."
+          fi
