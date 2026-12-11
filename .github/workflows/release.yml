@@ -8,6 +8,10 @@ on:
         description: Publish the existing draft for the selected tag after verifying its firmware
         type: boolean
         default: false
+      parallel_candidate:
+        description: Rehearse two simultaneous board builds on an unpublished branch
+        type: boolean
+        default: false
       bridge_version:
         description: ESPHome bridge version when it differs from the native release tag
         type: string
@@ -112,9 +116,10 @@ jobs:
       ESPHOME_DOCKER_REMOVE_FLAG: ${{ needs.release-metadata.outputs.esphome_docker_remove_flag }}
       RELEASE_ESPHOME_CACHE_DIR: ${{ needs.release-metadata.outputs.release_esphome_cache_dir }}
       RELEASE_ESPHOME_CACHE_KEY_PREFIX: ${{ needs.release-metadata.outputs.release_esphome_cache_key_prefix }}
+      CANDIDATE_BUILD_JOBS: ${{ github.ref_type == 'branch' && !inputs.publish && inputs.parallel_candidate && '4' || '' }}
     strategy:
       fail-fast: false
-      max-parallel: 1
+      max-parallel: ${{ github.ref_type == 'branch' && !inputs.publish && inputs.parallel_candidate && 2 || 1 }}
       matrix: ${{ fromJson(needs.release-metadata.outputs.release_matrix) }}
     steps:
       - uses: actions/checkout@v7
@@ -124,22 +129,23 @@ jobs:
       - name: Restore files omitted by previous sparse checkouts
         run: git restore --source=HEAD --worktree --ignore-skip-worktree-bits -- .
 
-      - name: Reclaim runner Docker storage
+      - name: Ensure pinned ESPHome image is available
         run: |
           set -euo pipefail
-          docker container prune -f
-          docker image prune -af
-          docker builder prune -af --keep-storage 2GB
-          docker volume prune --all --force
-          docker pull "${ESPHOME_DOCKER_IMAGE}:${ESPHOME_VERSION}"
+          image="${ESPHOME_DOCKER_IMAGE}:${ESPHOME_VERSION}"
+          if docker image inspect "$image" >/dev/null 2>&1; then
+            echo "Using local image $image"
+          else
+            docker pull "$image"
+          fi
 
       - name: Cache ESPHome build
         uses: actions/cache@v6
         with:
           path: ${{ needs.release-metadata.outputs.release_esphome_cache_dir }}
-          key: ${{ needs.release-metadata.outputs.release_esphome_cache_key_prefix }}-${{ matrix.slug }}-${{ hashFiles('builds/*.yaml', 'common/**', 'devices/**', 'components/**') }}
+          key: ${{ needs.release-metadata.outputs.release_esphome_cache_key_prefix }}-${{ needs.release-metadata.outputs.esphome_version }}-${{ matrix.slug }}--${{ hashFiles('builds/*.yaml', 'common/**', 'devices/**', 'components/**') }}
           restore-keys: |
-            ${{ needs.release-metadata.outputs.release_esphome_cache_key_prefix }}-${{ matrix.slug }}-
+            ${{ needs.release-metadata.outputs.release_esphome_cache_key_prefix }}-${{ needs.release-metadata.outputs.esphome_version }}-${{ matrix.slug }}--
 
       - name: Build legacy-layout native firmware
         env:
@@ -166,8 +172,12 @@ jobs:
             docker volume rm "$native_volume" >/dev/null 2>&1 || true
           }
           trap cleanup_native_build EXIT
+          native_build_env=()
+          if [ -n "$CANDIDATE_BUILD_JOBS" ]; then
+            native_build_env=(-e "IDF_PY_BUILD_JOBS=$CANDIDATE_BUILD_JOBS")
+          fi
           docker volume create "$native_volume" >/dev/null
-          native_container=$(docker create \
+          native_container=$(docker create "${native_build_env[@]}" \
             --mount "type=volume,source=$native_volume,target=/workspace" -w /workspace espressif/idf:v6.1.1 \
             idf.py -C firmware/native -B /workspace/native-build -D "SWIPE_BOARD=$board" \
             -D NATIVE_LEGACY_MIGRATION=ON -D "NATIVE_STABLE_VERSION=$NATIVE_VERSION" build)
@@ -206,8 +216,16 @@ jobs:
           image="${ESPHOME_DOCKER_IMAGE}:${ESPHOME_VERSION}"
           workspace_volume="espframe-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${{ matrix.slug }}"
           staging_container=""
+          build_container=""
+          esphome_build_env=()
+          if [ -n "$CANDIDATE_BUILD_JOBS" ]; then
+            esphome_build_env=(-e "ESPHOME_DEFAULT_COMPILE_PROCESS_LIMIT=$CANDIDATE_BUILD_JOBS")
+          fi
 
           cleanup_workspace() {
+            if [ -n "${build_container}" ]; then
+              docker rm -f "${build_container}" >/dev/null 2>&1 || true
+            fi
             if [ -n "${staging_container}" ]; then
               docker rm -f "${staging_container}" >/dev/null 2>&1 || true
             fi
@@ -240,8 +258,7 @@ jobs:
                 -s native_migration_md5 "$MIGRATION_MD5" -s native_migration_elf "$MIGRATION_ELF"
                 -s native_migration_target_version "$MIGRATION_TARGET_VERSION")
             fi
-            local container
-            container=$(docker create \
+            build_container=$(docker create "${esphome_build_env[@]}" \
               --user "$(id -u):$(id -g)" \
               -e HOME="${ESPHOME_CONFIG_MOUNT}" \
               -e PLATFORMIO_SETTING_ENABLE_TELEMETRY=false \
@@ -252,13 +269,8 @@ jobs:
               -s espframe_component_ref HEAD "${migration[@]}" \
               compile "${ESPHOME_CONFIG_MOUNT}/builds/${config_file}")
 
-            cleanup_container() {
-              docker rm -f "${container}" >/dev/null 2>&1 || true
-            }
-            trap cleanup_container RETURN
-
             set +e
-            docker start -a "${container}" 2>&1 | tee "${log_file}"
+            docker start -a "${build_container}" 2>&1 | tee "${log_file}"
             local status=${PIPESTATUS[0]}
             set -e
             if [ "${status}" -ne 0 ]; then
@@ -266,11 +278,12 @@ jobs:
             fi
 
             local container_build_dir="${ESPHOME_CONFIG_MOUNT}/${RELEASE_ESPHOME_CACHE_DIR}/build/${{ matrix.build_name }}/build"
-            if ! docker cp "${container}:${container_build_dir}/${binary_name}" "${output_binary}"; then
+            if ! docker cp "${build_container}:${container_build_dir}/${binary_name}" "${output_binary}"; then
               echo "::error::Firmware compilation failed - ${binary_name} not found"
               return 1
             fi
-
+            docker rm "${build_container}" >/dev/null
+            build_container=""
           }
 
           compile_in_isolated_container \

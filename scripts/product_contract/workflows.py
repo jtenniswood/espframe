@@ -1819,7 +1819,7 @@ def check_device_workflow_contract(product: dict, errors: list[str]) -> None:
                 (
                     "restore-keys: |\n"
                     f"            ${{{{ needs.{metadata_job}.outputs.release_esphome_cache_key_prefix }}}}-"
-                    f"${{{{ matrix.slug }}}}-"
+                    f"${{{{ needs.{metadata_job}.outputs.esphome_version }}}}-${{{{ matrix.slug }}}}--"
                 ),
             ]
             check_workflow_named_step_contains(
@@ -1846,7 +1846,8 @@ def check_device_workflow_contract(product: dict, errors: list[str]) -> None:
                 "path": f"${{{{ needs.{metadata_job}.outputs.release_esphome_cache_dir }}}}",
                 "key": (
                     f"${{{{ needs.{metadata_job}.outputs.release_esphome_cache_key_prefix }}}}-"
-                    f"${{{{ matrix.slug }}}}-${{{{ hashFiles('{hash_files}') }}}}"
+                    f"${{{{ needs.{metadata_job}.outputs.esphome_version }}}}-"
+                    f"${{{{ matrix.slug }}}}--${{{{ hashFiles('{hash_files}') }}}}"
                 ),
             }
             check_workflow_named_step_with(
@@ -2403,7 +2404,7 @@ def check_esphome_version(product: dict, errors: list[str]) -> None:
     if config_mount:
         require_contains(build_guide, f'-v "${{PWD}}:{config_mount}"', build_guide_path, errors)
     if remove_container is True:
-        docker_run_fragments.append('docker rm -f "${container}"')
+        docker_run_fragments.append('docker rm -f "${build_container}"')
         require_contains(build_guide, "docker run --rm", build_guide_path, errors)
 
     for target, step_name in (

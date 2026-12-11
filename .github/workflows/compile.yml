@@ -112,24 +112,23 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Reclaim runner Docker storage
+      - name: Ensure pinned ESPHome image is available
         run: |
           set -euo pipefail
-          docker system df || true
-          docker container prune -f
-          docker image prune -af
-          docker builder prune -af --keep-storage 2GB
-          docker volume prune --all --force
-          docker pull "${ESPHOME_DOCKER_IMAGE}:${ESPHOME_VERSION}"
-          docker system df
+          image="${ESPHOME_DOCKER_IMAGE}:${ESPHOME_VERSION}"
+          if docker image inspect "$image" >/dev/null 2>&1; then
+            echo "Using local image $image"
+          else
+            docker pull "$image"
+          fi
 
       - name: Cache ESPHome build
         uses: actions/cache@v6
         with:
           path: ${{ needs.firmware-metadata.outputs.release_esphome_cache_dir }}
-          key: ${{ needs.firmware-metadata.outputs.release_esphome_cache_key_prefix }}-${{ matrix.slug }}-${{ hashFiles('builds/*.yaml', 'common/**', 'devices/**', 'components/**') }}
+          key: ${{ needs.firmware-metadata.outputs.release_esphome_cache_key_prefix }}-${{ needs.firmware-metadata.outputs.esphome_version }}-${{ matrix.slug }}--${{ hashFiles('builds/*.yaml', 'common/**', 'devices/**', 'components/**') }}
           restore-keys: |
-            ${{ needs.firmware-metadata.outputs.release_esphome_cache_key_prefix }}-${{ matrix.slug }}-
+            ${{ needs.firmware-metadata.outputs.release_esphome_cache_key_prefix }}-${{ needs.firmware-metadata.outputs.esphome_version }}-${{ matrix.slug }}--
 
       - name: Compile test firmware artifacts
         run: |
@@ -139,8 +138,12 @@ jobs:
           image="${ESPHOME_DOCKER_IMAGE}:${ESPHOME_VERSION}"
           workspace_volume="espframe-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${{ matrix.slug }}"
           staging_container=""
+          build_container=""
 
           cleanup_workspace() {
+            if [ -n "${build_container}" ]; then
+              docker rm -f "${build_container}" >/dev/null 2>&1 || true
+            fi
             if [ -n "${staging_container}" ]; then
               docker rm -f "${staging_container}" >/dev/null 2>&1 || true
             fi
@@ -166,8 +169,7 @@ jobs:
             local binary_name="$3"
             local log_file="output/${{ matrix.slug }}.${profile}.log"
             local output_binary="output/${{ matrix.slug }}.${profile}.bin"
-            local container
-            container=$(docker create \
+            build_container=$(docker create \
               --user "$(id -u):$(id -g)" \
               -e HOME="${ESPHOME_CONFIG_MOUNT}" \
               -e PLATFORMIO_SETTING_ENABLE_TELEMETRY=false \
@@ -176,13 +178,8 @@ jobs:
               -s firmware_version "${TEST_VERSION}" \
               compile "${ESPHOME_CONFIG_MOUNT}/builds/${config_file}")
 
-            cleanup_container() {
-              docker rm -f "${container}" >/dev/null 2>&1 || true
-            }
-            trap cleanup_container RETURN
-
             set +e
-            docker start -a "${container}" 2>&1 | tee "${log_file}"
+            docker start -a "${build_container}" 2>&1 | tee "${log_file}"
             local status=${PIPESTATUS[0]}
             set -e
             if [ "${status}" -ne 0 ]; then
@@ -190,11 +187,12 @@ jobs:
             fi
 
             local container_build_dir="${ESPHOME_CONFIG_MOUNT}/${RELEASE_ESPHOME_CACHE_DIR}/build/${{ matrix.build_name }}/build"
-            if ! docker cp "${container}:${container_build_dir}/${binary_name}" "${output_binary}"; then
+            if ! docker cp "${build_container}:${container_build_dir}/${binary_name}" "${output_binary}"; then
               echo "::error::Firmware compilation failed - ${binary_name} not found"
               return 1
             fi
-
+            docker rm "${build_container}" >/dev/null
+            build_container=""
           }
 
           compile_in_isolated_container \

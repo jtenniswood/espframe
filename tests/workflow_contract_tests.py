@@ -650,9 +650,9 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ needs.firmware-metadata.outputs.release_esphome_cache_dir }}
-          key: ${{ needs.firmware-metadata.outputs.release_esphome_cache_key_prefix }}-${{ matrix.slug }}-${{ hashFiles('builds/*.yaml', 'common/**') }}
+          key: ${{ needs.firmware-metadata.outputs.release_esphome_cache_key_prefix }}-${{ needs.firmware-metadata.outputs.esphome_version }}-${{ matrix.slug }}--${{ hashFiles('builds/*.yaml', 'common/**') }}
           restore-keys: |
-            ${{ needs.firmware-metadata.outputs.release_esphome_cache_key_prefix }}-${{ matrix.slug }}-
+            ${{ needs.firmware-metadata.outputs.release_esphome_cache_key_prefix }}-${{ needs.firmware-metadata.outputs.esphome_version }}-${{ matrix.slug }}--
 
       - name: Fix ESPHome cache permissions
         run: |
@@ -669,7 +669,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ${{ needs.release-metadata.outputs.wrong_cache_dir }}
-          key: ${{ needs.release-metadata.outputs.release_esphome_cache_key_prefix }}-${{ matrix.slug }}-${{ hashFiles('builds/*.yaml', 'common/**') }}
+          key: ${{ needs.release-metadata.outputs.release_esphome_cache_key_prefix }}-${{ needs.release-metadata.outputs.esphome_version }}-${{ matrix.slug }}--${{ hashFiles('builds/*.yaml', 'common/**') }}
           restore-keys: |
             ${{ needs.release-metadata.outputs.wrong_cache_prefix }}-${{ matrix.slug }}-
 
@@ -1578,11 +1578,11 @@ def test_workflow_named_step_helpers_check_cache_metadata() -> None:
     workflow_texts = {"compile": ("compile.yml", CACHE_WORKFLOW), "release": ("release.yml", CACHE_WORKFLOW)}
     cache_key = (
         "${{ needs.firmware-metadata.outputs.release_esphome_cache_key_prefix }}-"
-        "${{ matrix.slug }}-${{ hashFiles('builds/*.yaml', 'common/**') }}"
+        "${{ needs.firmware-metadata.outputs.esphome_version }}-${{ matrix.slug }}--${{ hashFiles('builds/*.yaml', 'common/**') }}"
     )
     release_cache_key = (
         "${{ needs.release-metadata.outputs.release_esphome_cache_key_prefix }}-"
-        "${{ matrix.slug }}-${{ hashFiles('builds/*.yaml', 'common/**') }}"
+        "${{ needs.release-metadata.outputs.esphome_version }}-${{ matrix.slug }}--${{ hashFiles('builds/*.yaml', 'common/**') }}"
     )
 
     check_workflow_named_step_uses(
@@ -1608,7 +1608,7 @@ def test_workflow_named_step_helpers_check_cache_metadata() -> None:
         [
             (
                 "restore-keys: |\n"
-                "            ${{ needs.firmware-metadata.outputs.release_esphome_cache_key_prefix }}-${{ matrix.slug }}-"
+                "            ${{ needs.firmware-metadata.outputs.release_esphome_cache_key_prefix }}-${{ needs.firmware-metadata.outputs.esphome_version }}-${{ matrix.slug }}--"
             ),
         ],
         workflow_texts,
@@ -1644,7 +1644,7 @@ def test_workflow_named_step_helpers_check_cache_metadata() -> None:
         [
             (
                 "restore-keys: |\n"
-                "            ${{ needs.release-metadata.outputs.release_esphome_cache_key_prefix }}-${{ matrix.slug }}-"
+                "            ${{ needs.release-metadata.outputs.release_esphome_cache_key_prefix }}-${{ needs.release-metadata.outputs.esphome_version }}-${{ matrix.slug }}--"
             ),
         ],
         workflow_texts,
@@ -1671,7 +1671,7 @@ def test_workflow_named_step_helpers_check_cache_metadata() -> None:
         (
             "release.yml job build-firmware step 'Cache ESPHome build' is missing "
             "'restore-keys: |\\n            "
-            "${{ needs.release-metadata.outputs.release_esphome_cache_key_prefix }}-${{ matrix.slug }}-'"
+            "${{ needs.release-metadata.outputs.release_esphome_cache_key_prefix }}-${{ needs.release-metadata.outputs.esphome_version }}-${{ matrix.slug }}--'"
         ),
         (
             "release.yml job build-firmware step 'Fix ESPHome cache permissions' run is missing "
@@ -2728,16 +2728,41 @@ def test_trusted_workflows_target_the_dedicated_runner() -> None:
     assert docs_workflow.count("runs-on: espframe") == 3
     assert release_workflow.count("runs-on: espframe") == 5
     assert cleanup_workflow.count("runs-on: espframe") == 1
-    assert "docker volume prune --all --force" in cleanup_workflow
     assert '"tzdata==2026.3"' in compile_workflow
+
+
+def test_runner_workflows_do_not_prune_the_shared_daemon() -> None:
+    workflows = ROOT / ".github" / "workflows"
+    for name in ("compile.yml", "release.yml", "runner-cleanup.yml"):
+        workflow = (workflows / name).read_text()
+        for resource in ("system", "container", "image", "builder", "buildx", "volume", "network"):
+            assert f"docker {resource} prune" not in workflow
+    disk_report = (workflows / "runner-cleanup.yml").read_text()
+    assert "workflow_dispatch:" in disk_report
+    assert "schedule:" not in disk_report
+    assert "docker system df" in disk_report
+
+
+def test_release_two_way_parallelism_requires_an_unpublished_branch_opt_in() -> None:
+    workflows = ROOT / ".github" / "workflows"
+    release = (workflows / "release.yml").read_text()
+    compile_workflow = (workflows / "compile.yml").read_text()
+    assert "max-parallel: 1" in compile_workflow
+    assert "parallel_candidate:\n" in release
+    assert "type: boolean\n        default: false" in release.split("parallel_candidate:\n", 1)[1].split("bridge_version:", 1)[0]
+    gate = "github.ref_type == 'branch' && !inputs.publish && inputs.parallel_candidate"
+    assert f"max-parallel: ${{{{ {gate} && 2 || 1 }}}}" in release
+    assert f"CANDIDATE_BUILD_JOBS: ${{{{ {gate} && '4' || '' }}}}" in release
+    assert '-e "IDF_PY_BUILD_JOBS=$CANDIDATE_BUILD_JOBS"' in release
+    assert '-e "ESPHOME_DEFAULT_COMPILE_PROCESS_LIMIT=$CANDIDATE_BUILD_JOBS"' in release
 
 
 def test_firmware_workflows_copy_sources_into_isolated_docker() -> None:
     for workflow_name in ("compile.yml", "release.yml"):
         workflow_text = (ROOT / ".github" / "workflows" / workflow_name).read_text()
-        assert "max-parallel: 1" in workflow_text
-        assert "docker builder prune -af --keep-storage 2GB" in workflow_text
-        assert "docker volume prune --all --force" in workflow_text
+        assert 'if docker image inspect "$image"' in workflow_text
+        assert 'docker pull "$image"' in workflow_text
+        assert 'docker rm -f "${build_container}"' in workflow_text
         assert 'docker cp --archive "${PWD}/." "${staging_container}:${ESPHOME_CONFIG_MOUNT}"' in workflow_text
         assert 'docker volume create "${workspace_volume}"' in workflow_text
         assert 'docker volume rm -f "${workspace_volume}"' in workflow_text
