@@ -36,11 +36,14 @@ class EE03Display : public it8951::IT8951Display {
   bool begin_photo(const uint8_t *left, const uint8_t *right, int width, int height) {
     if (this->is_in_loop_state() || !this->initialised_ || this->is_failed() || this->renderer_ ||
         !this->buffer_ || !this->grayscale_ || this->row_width_ != Renderer::ROW_BYTES ||
-        this->width_ != WIDTH || this->height_ != HEIGHT || this->effective_transform_ || this->invert_colors_ ||
+        this->width_ != WIDTH || this->height_ != HEIGHT || this->invert_colors_ ||
+        (this->effective_transform_ & ~it8951::TRANSFORM_MIRROR_X) ||
         !left || height != HEIGHT || width != (right ? WIDTH / 2 : WIDTH))
       return false;
     this->render_started_ = millis();
-    this->renderer_.reset(new (std::nothrow) Renderer(left, right, this->buffer_, HEIGHT));
+    // Direct buffer writes bypass the driver's coordinate transform used for setup text.
+    const bool mirror_x = this->effective_transform_ == it8951::TRANSFORM_MIRROR_X;
+    this->renderer_.reset(new (std::nothrow) Renderer(left, right, this->buffer_, HEIGHT, mirror_x));
     if (!this->renderer_) return false;
     this->render_loop_.start();
     return true;

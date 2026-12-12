@@ -135,14 +135,14 @@ static void check_independent_portraits() {
   std::fill(left.begin(), left.begin() + left.size() / 2, 48);
   std::fill(right.begin(), right.begin() + right.size() / 2, 208);
   std::vector<uint8_t> panel(side * side);
-  GrayscalePhoto<side * 2> photo(left.data(), right.data(), panel.data(), side);
+  GrayscalePhoto<side * 2> photo(left.data(), right.data(), panel.data(), side, false);
   assert(photo.render_rows(side));
   // The same mid-gray sits above the darker portrait's midpoint and below
   // the lighter one's. A shared curve would produce identical halves here.
   assert((panel.back() & 15) < (panel[panel.size() - side] >> 4));
 }
 
-static void check_panel(bool paired) {
+static void check_panel(bool paired, bool mirror_x) {
   constexpr int width = 1872, height = 1404;
   using Photo = GrayscalePhoto<width>;
   static_assert(sizeof(Photo) < 1024);
@@ -154,7 +154,7 @@ static void check_panel(bool paired) {
   }
   std::vector<uint8_t> panel(Photo::ROW_BYTES * height + 2, 0x55);
   auto render = [&]() {
-    Photo photo(left.data(), paired ? right.data() : nullptr, panel.data() + 1, height);
+    Photo photo(left.data(), paired ? right.data() : nullptr, panel.data() + 1, height, mirror_x);
     int batches = 1;
     while (!photo.render_rows(16)) ++batches;
     assert(batches == (height + 15) / 16);
@@ -167,8 +167,10 @@ static void check_panel(bool paired) {
   assert(render());
   for (int y = 0; y < height; ++y) {
     for (int x = 0; x < width; ++x) {
-      const int byte = panel[1 + y * Photo::ROW_BYTES + x / 2];
-      const int actual = x & 1 ? byte & 15 : byte >> 4;
+      // Read back like the IT8951 glass, one pixel at a time in visible order.
+      const int physical_x = mirror_x ? width - 1 - x : x;
+      const int byte = panel[1 + y * Photo::ROW_BYTES + physical_x / 2];
+      const int actual = physical_x & 1 ? byte & 15 : byte >> 4;
       const auto &source = x < stride ? left : right;
       const auto &curve = x < stride ? left_curve : right_curve;
       assert(actual == panel_level(curve(source[y * stride + x % stride]), x, y));
@@ -190,6 +192,8 @@ int main() {
   check_scaling(17, 3, 36, 7);
   check_scaling(1, 1, 8, 4);
   check_scaling(8, 11, 1, 1);
-  check_panel(false);
-  check_panel(true);
+  for (bool mirror_x : {false, true}) {
+    check_panel(false, mirror_x);
+    check_panel(true, mirror_x);
+  }
 }

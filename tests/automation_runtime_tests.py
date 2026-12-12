@@ -25,6 +25,9 @@ def check_ee03_boot():
     # validation. The result compiles, but the player waits forever.
     CORE.config_path = ROOT / 'builds/seeed-ee03.factory.yaml'
     config = resolve_packages(load_yaml(CORE.config_path))
+    panel = next(display for display in config['display'] if display.get('id') == 'frame_panel')
+    if panel.get('transform') != {'mirror_x': True, 'mirror_y': False}:
+        raise AssertionError('EE03 panel requires horizontal correction for photos and setup text')
     key = next(sensor for sensor in config['binary_sensor'] if sensor.get('id') == 'ee03_button_1')
     next_photo = next(button for button in config['button'] if button.get('name') == 'Next Photo')
     if (key['pin'] != {'number': 'GPIO2', 'mode': 'INPUT_PULLUP', 'inverted': True}

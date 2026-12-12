@@ -69,8 +69,8 @@ template<int Width> class GrayscalePhoto {
   static_assert(Width > 0 && Width % 4 == 0);
   static constexpr int ROW_BYTES = Width / 2;
 
-  GrayscalePhoto(const uint8_t *left, const uint8_t *right, uint8_t *panel, int height)
-      : left_(left), right_(right), panel_(panel), height_(height) {
+  GrayscalePhoto(const uint8_t *left, const uint8_t *right, uint8_t *panel, int height, bool mirror_x)
+      : left_(left), right_(right), panel_(panel), height_(height), mirror_x_(mirror_x) {
     this->left_curve_.prepare(left, right ? Width / 2 : Width, height);
     if (right) this->right_curve_.prepare(right, Width / 2, height);
   }
@@ -93,14 +93,18 @@ template<int Width> class GrayscalePhoto {
  private:
   void pack_(const uint8_t *src, const PhotoContrast &curve, int width, int offset) {
     src += this->row_ * width;
-    auto *dst = this->panel_ + this->row_ * ROW_BYTES + offset / 2;
+    auto *dst = this->panel_ + this->row_ * ROW_BYTES;
     for (int x = 0; x < width; x += 2) {
-      const auto high = panel_level(curve(src[x]), offset + x, this->row_);
-      const auto low = panel_level(curve(src[x + 1]), offset + x + 1, this->row_);
-      const uint8_t packed = (high << 4) | low;
-      if (!this->changed_ && dst[x / 2] == packed) continue;
+      const auto first = panel_level(curve(src[x]), offset + x, this->row_);
+      const auto second = panel_level(curve(src[x + 1]), offset + x + 1, this->row_);
+      // Mirror the whole row after dithering, including the two pixels in each byte.
+      // Both portraits must use the full panel width to keep their visible order.
+      const int column = (offset + x) / 2;
+      const int index = this->mirror_x_ ? ROW_BYTES - 1 - column : column;
+      const uint8_t packed = this->mirror_x_ ? (second << 4) | first : (first << 4) | second;
+      if (!this->changed_ && dst[index] == packed) continue;
       this->changed_ = true;
-      dst[x / 2] = packed;
+      dst[index] = packed;
     }
   }
 
@@ -108,6 +112,7 @@ template<int Width> class GrayscalePhoto {
   const uint8_t *right_;
   uint8_t *panel_;
   int height_;
+  bool mirror_x_;
   int row_{0};
   bool changed_{false};
   PhotoContrast left_curve_, right_curve_;

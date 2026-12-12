@@ -49,6 +49,10 @@ display:
     enable_pin: GPIO43
     vcom: ${ee03_panel_vcom_mv}
     grayscale: true
+    # The 10.3-inch EE03 glass scans each row from right to left.
+    transform:
+      mirror_x: true
+      mirror_y: false
     update_mode: GC16
     update_interval: never
 
