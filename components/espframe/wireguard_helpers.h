@@ -169,6 +169,16 @@ struct EspframeWireguardConfig {
   std::string address;
   std::string netmask;
   std::vector<EspframeWireguardAllowedIp> allowed_ips;
+  // Preparsed for lwIP's per-packet route lookup (host byte order).
+  std::array<std::pair<uint32_t, uint32_t>, ESPFRAME_WIREGUARD_MAX_ALLOWED_IPS> routes{};
+  bool allows(uint32_t destination) const {
+    for (size_t i = 0; i < allowed_ips.size(); ++i) {
+      const auto &route = routes[i];
+      if ((destination & route.second) == route.first) return true;
+    }
+    return false;
+  }
+
   std::string peer_public_key;
   std::string private_key;
 };
@@ -218,6 +228,10 @@ inline bool espframe_build_wireguard_config(const std::string &endpoint, long po
   out.address = trimmed_address;
   out.netmask = trimmed_netmask;
   out.allowed_ips = std::move(parsed_allowed_ips);
+  for (size_t i = 0; i < out.allowed_ips.size(); ++i) {
+    espframe_parse_ipv4(out.allowed_ips[i].first, out.routes[i].first);
+    espframe_parse_ipv4(out.allowed_ips[i].second, out.routes[i].second);
+  }
   out.peer_public_key = trimmed_peer_key;
   out.private_key = trimmed_private_key;
   return true;
@@ -242,15 +256,11 @@ inline bool &espframe_wireguard_active() {
   return active;
 }
 
-// Whether the tunnel would carry traffic to `ip`: lwIP only sends it into the
-// tunnel when it falls inside the tunnel interface's netmask, and the peer only
-// accepts it when it falls inside the allowed IPs.
+struct netif;
+void espframe_set_wireguard_routes(const EspframeWireguardConfig *config, netif *interface);
+
 inline std::string espframe_wireguard_coverage(const EspframeWireguardConfig &config, uint32_t ip) {
   const bool in_netmask = espframe_ipv4_in_network(ip, config.address, config.netmask);
-  bool in_allowed_ips = false;
-  for (const auto &allowed : config.allowed_ips) {
-    if (espframe_ipv4_in_network(ip, allowed.first, allowed.second)) in_allowed_ips = true;
-  }
   return std::string("inside tunnel netmask: ") + (in_netmask ? "yes" : "no") +
-         ", inside allowed IPs: " + (in_allowed_ips ? "yes" : "no");
+         ", inside allowed IPs: " + (config.allows(ip) ? "yes" : "no");
 }

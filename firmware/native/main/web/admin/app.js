@@ -1981,7 +1981,7 @@
       "Frame Address",
       "wireguard_address",
       "192.168.88.200",
-      "The address this frame has inside the VPN. It must match the peer you create on the server. Choose an unused address in the same network as your Immich server.",
+      "The address this frame has inside the VPN. Use the address assigned to this peer on your WireGuard server.",
       15,
       L,
       "Enter an IPv4 address such as 192.168.88.200."
@@ -1990,7 +1990,7 @@
       "Network Mask",
       "wireguard_netmask",
       "255.255.255.0",
-      "Only traffic inside this network is sent through the VPN. Use the mask of the network Immich is on.",
+      "The subnet mask for the frame\u2019s VPN address. Add remote networks under Allowed IPs.",
       15,
       S,
       "Enter a netmask such as 255.255.255.0."
@@ -1999,7 +1999,7 @@
       "Allowed IPs",
       "wireguard_allowed_ips",
       "192.168.88.0/24",
-      "Networks reachable through the VPN, separated by commas (up to 4).",
+      "Up to 4 networks to route through the VPN, separated by commas. Directly connected Wi-Fi networks take priority.",
       100,
       function(value) {
         return !!x(value);

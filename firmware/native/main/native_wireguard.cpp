@@ -44,6 +44,7 @@ void publish(WireguardStatus next) {
 }
 
 void reset_interface(bool running = true) {
+  espframe_set_wireguard_routes(nullptr, nullptr);
   if (context.netif)
     esp_wireguard_disconnect(&context);
   context = {};
@@ -114,6 +115,7 @@ bool start_interface() {
       return false;
     }
   }
+  espframe_set_wireguard_routes(&settings, context.netif);
   ESP_LOGI(tag, "Tunnel started");
   return true;
 }
