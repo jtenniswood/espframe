@@ -27,6 +27,11 @@ def check_ee03_boot():
     hooks = config['esphome']['on_boot']
     if not isinstance(hooks, list):
         raise AssertionError('EE03 boot hooks must merge as a list')
+    # The controller can accept an entire frame without changing any pixels
+    # if the waveform temperature was never set during initialization.
+    if not any('id(frame_panel).set_force_temperature(' in action.get('lambda', '')
+               for hook in hooks if hook['priority'] > 800 for action in hook['then']):
+        raise AssertionError('Set the EE03 waveform temperature before display setup')
     actions = [action for hook in hooks for action in hook['then']]
     ready = 'id(immich_filter_boot_restore_complete)'
     if not any(f'{ready} = true;' in action.get('lambda', '') for action in actions):

@@ -3,6 +3,16 @@ substitutions:
   espframe_component_ref: "main"
   ee03_display_platform: espframe
   ee03_panel_vcom_mv: "1400"
+  ee03_waveform_temperature_c: "25"
+
+esphome:
+  on_boot:
+    # The EE03 preset in ESPHome 2026.11.1 omits force_temperature.
+    # Set it before IT8951 initialization so GC16 has a usable waveform.
+    # https://github.com/esphome/esphome/issues/19324
+    - priority: 900
+      then:
+        - lambda: id(frame_panel).set_force_temperature(${ee03_waveform_temperature_c});
 
 esp32:
   variant: esp32s3
