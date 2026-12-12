@@ -7,6 +7,7 @@
 
 using esphome::espframe::GrayscalePhoto;
 using esphome::espframe::panel_level;
+using esphome::espframe::PhotoContrast;
 using esphome::remote_image::GrayscaleRows;
 
 static void check_tones() {
@@ -55,6 +56,63 @@ static void check_scaling(int w, int h, int width, int height) {
   }
 }
 
+static void check_contrast() {
+  constexpr int side = 128;
+  std::vector<uint8_t> pixels(side * side);
+  auto prepare = [&]() {
+    PhotoContrast curve;
+    curve.prepare(pixels.data(), side, side);
+    assert(curve(0) == 0 && curve(255) == 255);
+    for (int i = 1; i < 255; ++i) {
+      assert(curve(i - 1) <= curve(i));
+      assert(curve(i) > 0 && curve(i) < 255);
+    }
+    return curve;
+  };
+  for (uint8_t flat : {0, 88, 128, 255}) {
+    std::fill(pixels.begin(), pixels.end(), flat);
+    auto curve = prepare();
+    for (int i = 0; i < 256; ++i) assert(curve(i) == i);
+  }
+
+  // Midtone separation should grow more for a flat photo than a broad
+  // range. Preserve the midpoint and the order of all luminance values.
+  auto two_tones = [&](int dark, int light) {
+    std::fill(pixels.begin(), pixels.begin() + pixels.size() / 2, dark);
+    std::fill(pixels.begin() + pixels.size() / 2, pixels.end(), light);
+    return prepare();
+  };
+  const auto broad = two_tones(6, 250);
+  const auto flat = two_tones(90, 166);
+  assert(flat(90) < broad(90) && broad(90) < 90);
+  assert(flat(166) > broad(166) && broad(166) > 166);
+  assert(flat(128) == 128 && flat(166) - flat(90) > 110);
+
+  // White fit margins and a few outliers must not change the curve.
+  for (int y = 0; y < side; ++y) {
+    auto *row = pixels.data() + y * side;
+    std::fill(row, row + 32, 255);
+    std::fill(row + 96, row + side, 255);
+  }
+  pixels[32] = 0;
+  pixels[40] = 254;
+  const auto padded = prepare();
+  for (int i = 0; i < 256; ++i) assert(padded(i) == flat(i));
+}
+
+static void check_independent_portraits() {
+  constexpr int side = 64;
+  std::vector<uint8_t> left(side * side, 128), right(side * side, 128);
+  std::fill(left.begin(), left.begin() + left.size() / 2, 48);
+  std::fill(right.begin(), right.begin() + right.size() / 2, 208);
+  std::vector<uint8_t> panel(side * side);
+  GrayscalePhoto<side * 2> photo(left.data(), right.data(), panel.data(), side);
+  assert(photo.render_rows(side));
+  // The same mid-gray sits above the darker portrait's midpoint and below
+  // the lighter one's. A shared curve would produce identical halves here.
+  assert((panel.back() & 15) < (panel[panel.size() - side] >> 4));
+}
+
 static void check_panel(bool paired) {
   constexpr int width = 1872, height = 1404;
   using Photo = GrayscalePhoto<width>;
@@ -74,13 +132,17 @@ static void check_panel(bool paired) {
     assert(panel.front() == 0x55 && panel.back() == 0x55);
     return photo.changed();
   };
+  PhotoContrast left_curve, right_curve;
+  left_curve.prepare(left.data(), stride, height);
+  if (paired) right_curve.prepare(right.data(), stride, height);
   assert(render());
   for (int y = 0; y < height; ++y) {
     for (int x = 0; x < width; ++x) {
       const int byte = panel[1 + y * Photo::ROW_BYTES + x / 2];
       const int actual = x & 1 ? byte & 15 : byte >> 4;
       const auto &source = x < stride ? left : right;
-      assert(actual == panel_level(source[y * stride + x % stride], x, y));
+      const auto &curve = x < stride ? left_curve : right_curve;
+      assert(actual == panel_level(curve(source[y * stride + x % stride]), x, y));
     }
   }
   assert(!render());
@@ -90,6 +152,8 @@ static void check_panel(bool paired) {
 
 int main() {
   check_tones();
+  check_contrast();
+  check_independent_portraits();
   check_scaling(1872, 1404, 1872, 1404);
   check_scaling(1920, 1440, 1872, 1404);
   check_scaling(1440, 2160, 936, 1404);

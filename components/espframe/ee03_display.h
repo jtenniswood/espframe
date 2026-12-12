@@ -39,9 +39,9 @@ class EE03Display : public it8951::IT8951Display {
         this->width_ != WIDTH || this->height_ != HEIGHT || this->effective_transform_ || this->invert_colors_ ||
         !left || height != HEIGHT || width != (right ? WIDTH / 2 : WIDTH))
       return false;
+    this->render_started_ = millis();
     this->renderer_.reset(new (std::nothrow) Renderer(left, right, this->buffer_, HEIGHT));
     if (!this->renderer_) return false;
-    this->render_started_ = millis();
     this->render_loop_.start();
     return true;
   }
