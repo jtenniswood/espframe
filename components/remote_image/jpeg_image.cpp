@@ -11,6 +11,7 @@
 
 #include "jpeg_accelerator_helpers.h"
 #include "remote_image.h"
+#include "srgb_grayscale.h"
 
 #if defined(CONFIG_IDF_TARGET_ESP32P4)
 #include "driver/jpeg_decode.h"
@@ -320,14 +321,14 @@ int HOT JpegDecoder::decode(uint8_t *buffer, size_t size) {
              src_w, src_h, this->cinfo_->num_components,
              this->cinfo_->progressive_mode ? "yes" : "no");
 
-    // A grayscale fit needs only the JPEG Y channel. Avoid 16-bit RGB
-    // quantization and reserve PSRAM for the native-size output instead.
-    const bool gray = this->image_->get_fixed_width() > 0 && this->image_->get_fixed_height() > 0 &&
-                      this->image_->image_type() == image::ImageType::IMAGE_TYPE_GRAYSCALE &&
-                      !this->image_->has_transparency() && !this->image_->is_fill_mode() &&
-                      (this->cinfo_->jpeg_color_space == JCS_YCbCr || this->cinfo_->jpeg_color_space == JCS_GRAYSCALE);
-    this->cinfo_->out_color_space = gray ? JCS_GRAYSCALE : JCS_RGB;
-    this->cinfo_->dct_method = gray ? JDCT_ISLOW : JDCT_IFAST;
+    // Preserve color through decompression, then mix each scanline in
+    // linear light before fitting it. True grayscale inputs bypass the mix.
+    this->grayscale_fit_ = this->image_->get_fixed_width() > 0 && this->image_->get_fixed_height() > 0 &&
+                           this->image_->image_type() == image::ImageType::IMAGE_TYPE_GRAYSCALE &&
+                           !this->image_->has_transparency() && !this->image_->is_fill_mode();
+    const bool mono = this->grayscale_fit_ && this->cinfo_->jpeg_color_space == JCS_GRAYSCALE;
+    this->cinfo_->out_color_space = mono ? JCS_GRAYSCALE : JCS_RGB;
+    this->cinfo_->dct_method = this->grayscale_fit_ ? JDCT_ISLOW : JDCT_IFAST;
 
     // Use libjpeg's native IDCT downscaling before ESPFrame scaling. This avoids
     // decoding more pixels than the screen can use, which is important on ESP32
@@ -369,7 +370,7 @@ int HOT JpegDecoder::decode(uint8_t *buffer, size_t size) {
 
     jpeg_start_decompress(this->cinfo_);
 
-    if (gray) {
+    if (this->grayscale_fit_) {
       const int stride = this->image_->get_fixed_width();
       auto *dst = this->image_->get_opaque_grayscale_buffer();
       if (!dst || stride <= 0 || this->x_offset_ < 0 || this->y_offset_ < 0 ||
@@ -404,9 +405,10 @@ int HOT JpegDecoder::decode(uint8_t *buffer, size_t size) {
     return DECODE_ERROR_UNSUPPORTED_FORMAT;
   }
 
+  // Color-to-gray decoding does more work per line than direct luma.
+  const int chunk = this->grayscale_fit_ && this->cinfo_->out_color_space == JCS_RGB ? 32 : SCANLINES_PER_CHUNK;
   int lines_this_chunk = 0;
-  while (this->cinfo_->output_scanline < this->cinfo_->output_height &&
-         lines_this_chunk < SCANLINES_PER_CHUNK) {
+  while (this->cinfo_->output_scanline < this->cinfo_->output_height && lines_this_chunk < chunk) {
     uint8_t *row_ptr = this->row_buffer_;
     jpeg_read_scanlines(this->cinfo_, &row_ptr, 1);
 
@@ -415,7 +417,8 @@ int HOT JpegDecoder::decode(uint8_t *buffer, size_t size) {
     }
 
     int dst_y = static_cast<int>(this->current_scanline_ * this->y_scale_) + this->y_offset_;
-    if (this->cinfo_->out_color_space == JCS_GRAYSCALE) {
+    if (this->grayscale_fit_) {
+      if (this->cinfo_->out_color_space == JCS_RGB) grayscale_rgb_row(this->row_buffer_, this->out_w_);
       this->grayscale_rows_.push(this->current_scanline_, this->row_buffer_);
       lines_this_chunk++;
     } else if (dst_y != this->prev_dst_y_) {
@@ -446,7 +449,7 @@ int HOT JpegDecoder::decode(uint8_t *buffer, size_t size) {
   }
 
   if (this->cinfo_->output_scanline >= this->cinfo_->output_height) {
-    if (this->cinfo_->out_color_space != JCS_GRAYSCALE) this->fill_trailing_row_gap(this->prev_gap_end_);
+    if (!this->grayscale_fit_) this->fill_trailing_row_gap(this->prev_gap_end_);
     jpeg_finish_decompress(this->cinfo_);
     this->cleanup_();
     this->phase_ = FINISHED;

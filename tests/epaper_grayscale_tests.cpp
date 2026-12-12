@@ -1,5 +1,6 @@
 #include "components/espframe/epaper_grayscale.h"
 #include "components/remote_image/grayscale_rows.h"
+#include "components/remote_image/srgb_grayscale.h"
 
 #include <cassert>
 #include <cmath>
@@ -9,6 +10,34 @@ using esphome::espframe::GrayscalePhoto;
 using esphome::espframe::panel_level;
 using esphome::espframe::PhotoContrast;
 using esphome::remote_image::GrayscaleRows;
+
+static int reference_gray(int r, int g, int b) {
+  auto linear = [](int code) {
+    const double x = code / 255.0;
+    return x <= 0.04045 ? x / 12.92 : std::pow((x + 0.055) / 1.055, 2.4);
+  };
+  const double y = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+  return std::lround(255 * (y <= 0.0031308 ? 12.92 * y : 1.055 * std::pow(y, 1.0 / 2.4) - 0.055));
+}
+
+static void check_color_conversion() {
+  using esphome::remote_image::srgb_gray;
+  for (int i = 0; i <= 255; ++i) {
+    assert(srgb_gray(i, i, i) == i);
+    assert(std::abs(srgb_gray(i, 0, 0) - reference_gray(i, 0, 0)) <= 1);
+  }
+  for (int r = 0; r <= 255; r += 5)
+    for (int g = 0; g <= 255; g += 5)
+      for (int b = 0; b <= 255; b += 5)
+        assert(std::abs(srgb_gray(r, g, b) - reference_gray(r, g, b)) <= 1);
+
+  // Saturated red and mid-gray both round to 76 in the old JPEG Y channel.
+  // Preserve the difference after mixing, including in an odd RGB scanline.
+  uint8_t row[] = {0x55, 255, 0, 0, 76, 76, 76, 0, 255, 0, 0, 0, 255, 255, 255, 255, 0xAA};
+  esphome::remote_image::grayscale_rgb_row(row + 1, 5);
+  assert(row[0] == 0x55 && row[16] == 0xAA);
+  assert(row[1] == 127 && row[2] == 76 && row[3] == 220 && row[4] == 76 && row[5] == 255);
+}
 
 static void check_tones() {
   // Each 4x4 cell should preserve its mean within half a luminance step.
@@ -151,6 +180,7 @@ static void check_panel(bool paired) {
 }
 
 int main() {
+  check_color_conversion();
   check_tones();
   check_contrast();
   check_independent_portraits();

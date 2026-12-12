@@ -42,6 +42,7 @@ class JpegDecoder : public ImageDecoder {
   int prev_dst_y_ = -1;
   int prev_gap_end_ = 0;
   GrayscaleRows grayscale_rows_;
+  bool grayscale_fit_{false};
   bool use_rgb565_ = false;
   bool big_endian_ = false;
   bool scaling_ = false;

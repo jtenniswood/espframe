@@ -20,6 +20,8 @@ class WebpDecoder : public ImageDecoder {
   void cleanup_();
 
   uint8_t *rgb_buffer_{nullptr};
+  uint8_t *gray_target_{nullptr};
+  int next_gray_row_{0};
   int out_w_{0};
   int out_h_{0};
   bool finished_{false};

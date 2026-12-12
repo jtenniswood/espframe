@@ -23,6 +23,7 @@ namespace esphome {
 namespace remote_image {
 
 void WebpDecoder::cleanup_() {
+  this->gray_target_ = nullptr;
   if (this->rgb_buffer_) {
 #ifdef ESP_PLATFORM
     heap_caps_free(this->rgb_buffer_);
@@ -51,6 +52,20 @@ int HOT WebpDecoder::decode(uint8_t *buffer, size_t size) {
   if (size < this->download_size_) {
     ESP_LOGV(TAG, "Download not complete. Size: %zu/%zu", size, this->download_size_);
     return 0;
+  }
+
+  // Yield between batches so the user can still control playback during
+  // the full-resolution color conversion. The output stays unpublished.
+  if (this->gray_target_) {
+    const int end = std::min(this->next_gray_row_ + 32, this->out_h_);
+    webp_grayscale_rows(this->gray_target_, this->image_->get_fixed_width(), this->out_w_, this->out_h_,
+                        this->rgb_buffer_, this->next_gray_row_, end);
+    this->next_gray_row_ = end;
+    if (end < this->out_h_) return 0;
+    this->cleanup_();
+    this->finished_ = true;
+    this->decoded_bytes_ = size;
+    return size;
   }
 
   WebPDecoderConfig config;
@@ -124,13 +139,15 @@ int HOT WebpDecoder::decode(uint8_t *buffer, size_t size) {
 #endif
     if (!this->rgb_buffer_) return DECODE_ERROR_OUT_OF_MEMORY;
     const size_t offset = static_cast<size_t>((target_h - decode_h) / 2) * target_w + (target_w - decode_w) / 2;
-    const auto result = decode_webp_grayscale(buffer, size, config, gray + offset,
+    const auto result = decode_webp_yuv(buffer, size, config, gray + offset,
         this->image_->get_buffer_capacity() - offset, target_w, decode_w, decode_h, this->rgb_buffer_, chroma);
-    this->cleanup_();
-    if (result != VP8_STATUS_OK) return DECODE_ERROR_UNSUPPORTED_FORMAT;
-    this->finished_ = true;
-    this->decoded_bytes_ = size;
-    return size;
+    if (result != VP8_STATUS_OK) {
+      this->cleanup_();
+      return DECODE_ERROR_UNSUPPORTED_FORMAT;
+    }
+    this->gray_target_ = gray + offset;
+    this->next_gray_row_ = 0;
+    return 0;
   }
 
   uint8_t *direct_buffer = this->image_->get_opaque_rgb565_buffer(decode_w, decode_h);
