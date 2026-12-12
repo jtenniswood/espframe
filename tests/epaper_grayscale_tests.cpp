@@ -86,7 +86,12 @@ static void check_contrast() {
   const auto flat = two_tones(90, 166);
   assert(flat(90) < broad(90) && broad(90) < 90);
   assert(flat(166) > broad(166) && broad(166) > 166);
-  assert(flat(128) == 128 && flat(166) - flat(90) > 110);
+  // Spread these midtones over at least six panel steps (seven on
+  // flatter photos), while retaining detail near both endpoints.
+  assert(broad(128) == 128 && flat(128) == 128);
+  assert(broad(166) - broad(90) >= 6 * 17);
+  assert(flat(166) - flat(90) >= 7 * 17);
+  assert(flat(16) >= 4 && flat(239) <= 251);
 
   // White fit margins and a few outliers must not change the curve.
   for (int y = 0; y < side; ++y) {

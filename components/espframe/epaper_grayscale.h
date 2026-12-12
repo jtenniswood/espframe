@@ -44,9 +44,9 @@ class PhotoContrast {
     const int high = percentile(count ? count - 1 - count / 20 : 0);
     const int span = high - low;
     const int pivot = std::clamp((low + high) / 2, 32, 223);
-    // Boost midtone slope by 35–75%. Taper the boost to zero for nearly
+    // Boost midtone slope by 65–90%. Taper the boost to zero for nearly
     // uniform fields to avoid amplifying compression noise.
-    const int gain = std::min(span * 2, std::clamp(125 - span / 2, 35, 75));
+    const int gain = std::min(span * 2, std::clamp(155 - span / 2, 65, 90));
     // Two quadratics meet at the pivot with matching slopes. Both taper
     // smoothly to black and white instead of clipping either end.
     for (int i = 0; i < 256; ++i) {
