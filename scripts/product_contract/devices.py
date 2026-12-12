@@ -9,6 +9,8 @@ def check_epaper_hardware(device: dict, device_yaml: str, label: str, errors: li
     slug = device["slug"]
     require_contains(device_yaml, "ee03_display_platform: espframe", label, errors)
     require_contains(device_yaml, "platform: ${ee03_display_platform}", label, errors)
+    require_contains(device_yaml, "hardware_uart: USB_SERIAL_JTAG", label, errors)
+    require_contains(device_yaml, "improv_serial:", label, errors)
     require_contains(device_yaml, "update_interval: never", label, errors)
     require_contains(device_yaml, "grayscale: true", label, errors)
     require_contains(device_yaml, "update_mode: GC16", label, errors)

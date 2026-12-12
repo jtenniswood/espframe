@@ -18,6 +18,9 @@ psram:
 logger:
   hardware_uart: USB_SERIAL_JTAG
 
+# Share the USB logger with ESP Web Tools for Wi-Fi setup after flashing.
+improv_serial:
+
 spi:
   clk_pin: GPIO7
   miso_pin: GPIO8

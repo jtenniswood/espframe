@@ -15,7 +15,28 @@ ROOT = Path(__file__).resolve().parent.parent
 CACHE = ROOT / '.esphome' / 'automation-runtime'
 
 
+def check_ee03_boot():
+    from esphome.components.packages import resolve_packages
+    from esphome.core import CORE
+    from esphome.yaml_util import load_yaml
+
+    # A mapping in the player replaces the shared on_boot list before
+    # validation. The result compiles, but the player waits forever.
+    CORE.config_path = ROOT / 'builds/seeed-ee03.factory.yaml'
+    config = resolve_packages(load_yaml(CORE.config_path))
+    hooks = config['esphome']['on_boot']
+    if not isinstance(hooks, list):
+        raise AssertionError('EE03 boot hooks must merge as a list')
+    actions = [action for hook in hooks for action in hook['then']]
+    ready = 'id(immich_filter_boot_restore_complete)'
+    if not any(f'{ready} = true;' in action.get('lambda', '') for action in actions):
+        raise AssertionError('EE03 boot must restore filters and unblock playback')
+    if not any(ready in action.get('wait_until', {}).get('condition', {}).get('lambda', '') for action in actions):
+        raise AssertionError('EE03 player must wait for the shared filter restore')
+
+
 def main():
+    check_ee03_boot()
     rotation = yaml.safe_load((ROOT / 'common/addon/screen_rotation.yaml').read_text())
     slideshow = (ROOT / 'common/addon/immich_slideshow.yaml').read_text()
     developer = yaml.safe_load((ROOT / 'common/addon/developer_features.yaml').read_text())
