@@ -62,6 +62,70 @@ class PhotoContrast {
   std::array<uint8_t, 256> levels_;
 };
 
+// Compare each tone with nearby tones in the same photo. Close tones
+// separate, while large differences (e.g. a skyline) have no influence.
+// The signed weights cancel for a uniform patch at any brightness.
+class LocalContrast {
+ public:
+  // 12 x 9 square tiles on the EE03, six across each portrait.
+  static constexpr int TILE = 156;
+  static constexpr int HALF = TILE / 2;
+  static constexpr int BINS = 17;
+  using Column = std::array<int16_t, BINS>;
+
+  void prepare(const uint8_t *src, int stride, int width, int height, const PhotoContrast &curve) {
+    std::array<int, BINS> histogram{};
+    int total = 0;
+    for (int y = 0; y < height; y += 6) {
+      const auto *row = src + y * stride;
+      for (int x = (y / 6 * 5) % 6; x < width; x += 6) {
+        if (row[x] == 255) continue;  // White fit margins.
+        const int tone = curve(row[x]);
+        // Split each vote across the two nearest 16-step control points.
+        histogram[tone >> 4] += 16 - (tone & 15);
+        histogram[(tone >> 4) + 1] += tone & 15;
+        total += 16;
+      }
+    }
+    // Peak at a difference of 48 and taper to zero by 112. Keep the
+    // downward slope gentler than one so tone order cannot reverse.
+    static constexpr std::array<int, 7> boost = {0, 16, 32, 36, 29, 19, 9};
+    for (int i = 0; i < BINS; ++i) {
+      int sum = 0;
+      for (int d = 1; d < static_cast<int>(boost.size()); ++d) {
+        if (i >= d) sum += histogram[i - d] * boost[d];
+        if (i + d < BINS) sum -= histogram[i + d] * boost[d];
+      }
+      this->delta_[i] = total ? (sum + (sum < 0 ? -total : total) / 2) / total : 0;
+    }
+  }
+
+  // Interpolate vertically once per tile column per scanline. Keep the
+  // extra precision until the final tone and horizontal interpolation.
+  Column blend(const LocalContrast &below, int y) const {
+    Column result;
+    for (int i = 0; i < BINS; ++i)
+      result[i] = this->delta_[i] * (TILE - y) + below.delta_[i] * y;
+    return result;
+  }
+
+  static uint8_t adjust(uint8_t tone, const Column &a, const Column &b, int x) {
+    const int i = tone >> 4, f = tone & 15;
+    const int left = a[i] * (16 - f) + a[i + 1] * f;
+    const int right = b[i] * (16 - f) + b[i + 1] * f;
+    constexpr int scale = 16 * TILE * TILE;
+    const int delta = (left * (TILE - x) + right * x) / scale;
+    // Ignore small fluctuations. Protect one full panel shade at both
+    // ends and spend at most half the remaining headroom on detail.
+    const int detail = delta - std::clamp(delta, -2, 2);
+    const int limit = std::max(0, std::min<int>(tone, 255 - tone) - 17) / 2;
+    return tone + std::clamp(detail, -limit, limit);
+  }
+
+ private:
+  std::array<int8_t, BINS> delta_;
+};
+
 // Inputs are native-resolution luminance planes. Read a single full-width
 // photo or two half-width portraits directly into the packed IT8951 buffer.
 template<int Width> class GrayscalePhoto {
@@ -91,12 +155,45 @@ template<int Width> class GrayscalePhoto {
   }
 
  private:
+  static constexpr int TILE = LocalContrast::TILE, HALF = LocalContrast::HALF;
+  static constexpr int PORTRAIT_TILES = (Width / 2 + TILE - 1) / TILE;
+  // Only two rows of curves are needed, including both portraits.
+  LocalContrast tiles_[2][2 * PORTRAIT_TILES];
+
   void pack_(const uint8_t *src, const PhotoContrast &curve, int width, int offset) {
+    const int start = offset ? PORTRAIT_TILES : 0;
+    const int columns = (width + TILE - 1) / TILE;
+    // Blend between tile centres. At each outer edge, repeat the closest
+    // centre instead of borrowing tones from outside the photo.
+    const int next = (this->row_ + HALF) / TILE;
+    const int y = (this->row_ + HALF) % TILE;
+    const int top = std::max(0, next - 1);
+    const int bottom = next * TILE < this->height_ ? next : top;
+    if ((this->row_ == 0 || y == 0) && bottom == next) {
+      for (int col = 0; col < columns; ++col) {
+        const int x0 = col * TILE, y0 = next * TILE;
+        this->tiles_[next & 1][start + col].prepare(src + y0 * width + x0, width,
+            std::min(TILE, width - x0), std::min(TILE, this->height_ - y0), curve);
+      }
+    }
+
+    auto blend_column = [&](int col) {
+      return this->tiles_[top & 1][start + col].blend(this->tiles_[bottom & 1][start + col], y);
+    };
+    auto left = blend_column(0), right = left;
+    int weight = HALF;
     src += this->row_ * width;
     auto *dst = this->panel_ + this->row_ * ROW_BYTES;
-    for (int x = 0; x < width; x += 2) {
-      const auto first = panel_level(curve(src[x]), offset + x, this->row_);
-      const auto second = panel_level(curve(src[x + 1]), offset + x + 1, this->row_);
+    for (int x = 0; x < width; x += 2, weight += 2) {
+      if (weight == TILE) {
+        weight = 0;
+        left = right;
+        right = blend_column(std::min((x + HALF) / TILE, columns - 1));
+      }
+      const auto first_tone = LocalContrast::adjust(curve(src[x]), left, right, weight);
+      const auto second_tone = LocalContrast::adjust(curve(src[x + 1]), left, right, weight + 1);
+      const auto first = panel_level(first_tone, offset + x, this->row_);
+      const auto second = panel_level(second_tone, offset + x + 1, this->row_);
       // Mirror the whole row after dithering, including the two pixels in each byte.
       // Both portraits must use the full panel width to keep their visible order.
       const int column = (offset + x) / 2;

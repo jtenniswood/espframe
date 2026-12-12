@@ -9,6 +9,7 @@
 using esphome::espframe::GrayscalePhoto;
 using esphome::espframe::panel_level;
 using esphome::espframe::PhotoContrast;
+using esphome::espframe::LocalContrast;
 using esphome::remote_image::GrayscaleRows;
 
 static int reference_gray(int r, int g, int b) {
@@ -129,6 +130,59 @@ static void check_contrast() {
   for (int i = 0; i < 256; ++i) assert(padded(i) == flat(i));
 }
 
+static void check_local_contrast() {
+  constexpr int size = LocalContrast::TILE;
+  std::vector<uint8_t> patch(size * size, 128);
+  PhotoContrast identity;
+  identity.prepare(patch.data(), size, size);
+  LocalContrast local;
+  auto prepare = [&]() {
+    local.prepare(patch.data(), size, size, size, identity);
+    return local.blend(local, 0);
+  };
+  // Uniform patches should stay flat even between histogram bins. Ramps
+  // must stay ordered, and neither end of the panel range can be clipped.
+  for (int background = 0; background <= 255; ++background) {
+    std::fill(patch.begin(), patch.end(), background);
+    auto column = prepare();
+    int previous = -1;
+    for (int tone = 0; tone <= 255; ++tone) {
+      const int value = LocalContrast::adjust(tone, column, column, 0);
+      assert(value >= previous);
+      if (std::abs(tone - background) <= 2 || std::abs(tone - background) >= 128 ||
+          tone <= 17 || tone >= 238 || background == 255)
+        assert(value == tone);
+      previous = value;
+    }
+  }
+
+  // A flat midtone pair should separate even when the global curve is
+  // neutral. White fit margins must not push the pair toward black.
+  std::fill(patch.begin(), patch.begin() + patch.size() / 2, 112);
+  std::fill(patch.begin() + patch.size() / 2, patch.end(), 144);
+  const auto pair = prepare();
+  assert(LocalContrast::adjust(112, pair, pair, 0) <= 102);
+  assert(LocalContrast::adjust(144, pair, pair, 0) >= 154);
+  for (int y = 0; y < size; ++y)
+    std::fill_n(patch.data() + y * size, 36, 255);
+  assert(prepare() == pair);
+
+  // A smooth transition between dark and light surroundings must not
+  // introduce a seam, even when the same tone moves in opposite directions.
+  std::fill(patch.begin(), patch.end(), 96);
+  const auto dark = prepare();
+  std::fill(patch.begin(), patch.end(), 160);
+  const auto light = prepare();
+  int previous = LocalContrast::adjust(128, dark, light, 0);
+  assert(previous > 128);
+  for (int x = 1; x < size; ++x) {
+    int next = LocalContrast::adjust(128, dark, light, x);
+    assert(next <= previous && next >= previous - 1);
+    previous = next;
+  }
+  assert(previous < 128);
+}
+
 static void check_independent_portraits() {
   constexpr int side = 64;
   std::vector<uint8_t> left(side * side, 128), right(side * side, 128);
@@ -164,6 +218,31 @@ static void check_panel(bool paired, bool mirror_x) {
   PhotoContrast left_curve, right_curve;
   left_curve.prepare(left.data(), stride, height);
   if (paired) right_curve.prepare(right.data(), stride, height);
+  // Keep the full grid for the reference. The renderer instead reuses two
+  // rows and must clamp its neighbours to the current photo on both axes.
+  constexpr int tile = LocalContrast::TILE, half = tile / 2;
+  const int columns = stride / tile;
+  std::vector<LocalContrast> grid(width / tile * (height / tile));
+  for (int y = 0; y < height; y += tile) {
+    for (int x = 0; x < width; x += tile) {
+      const auto &source = x < stride ? left : right;
+      const auto &curve = x < stride ? left_curve : right_curve;
+      grid[y / tile * (width / tile) + x / tile].prepare(
+          &source[y * stride + x % stride], stride, tile, tile, curve);
+    }
+  }
+  auto reference = [&](int x, int y) {
+    const int sx = x % stride, base = (x / stride) * columns;
+    const int col = (sx + half) / tile, row = (y + half) / tile;
+    auto at = [&](int c, int r) -> const LocalContrast & {
+      return grid[std::clamp(r, 0, height / tile - 1) * (width / tile) + base + std::clamp(c, 0, columns - 1)];
+    };
+    const auto a = at(col - 1, row - 1).blend(at(col - 1, row), (y + half) % tile);
+    const auto b = at(col, row - 1).blend(at(col, row), (y + half) % tile);
+    const auto &source = x < stride ? left : right;
+    const auto &curve = x < stride ? left_curve : right_curve;
+    return panel_level(LocalContrast::adjust(curve(source[y * stride + sx]), a, b, (sx + half) % tile), x, y);
+  };
   assert(render());
   for (int y = 0; y < height; ++y) {
     for (int x = 0; x < width; ++x) {
@@ -171,9 +250,7 @@ static void check_panel(bool paired, bool mirror_x) {
       const int physical_x = mirror_x ? width - 1 - x : x;
       const int byte = panel[1 + y * Photo::ROW_BYTES + physical_x / 2];
       const int actual = physical_x & 1 ? byte & 15 : byte >> 4;
-      const auto &source = x < stride ? left : right;
-      const auto &curve = x < stride ? left_curve : right_curve;
-      assert(actual == panel_level(curve(source[y * stride + x % stride]), x, y));
+      assert(actual == reference(x, y));
     }
   }
   assert(!render());
@@ -185,6 +262,7 @@ int main() {
   check_color_conversion();
   check_tones();
   check_contrast();
+  check_local_contrast();
   check_independent_portraits();
   check_scaling(1872, 1404, 1872, 1404);
   check_scaling(1920, 1440, 1872, 1404);
