@@ -32,6 +32,7 @@ int main(int argc, char **argv) {
 
   constexpr uint32_t home_ip = 0xc0a8012a;
   static_assert(setup_page(true, false, 0) == SetupPage::Wifi);
+  static_assert(setup_page(true, true, 0) == SetupPage::Wifi);
   static_assert(setup_page(true, false, home_ip) == SetupPage::Immich);
   static_assert(setup_page(false, false, home_ip) == SetupPage::Immich);
   static_assert(setup_page(false, false, 0) == SetupPage::None);
@@ -55,24 +56,15 @@ int main(int argc, char **argv) {
   assert(!recovery.change_at(true, true));
   assert(recovery.change_at(true, false) == 132'000'000);
 
-  assert(argc == 3);
-  std::ifstream atlas_file(argv[1], std::ios::binary);
-  std::vector<uint8_t> atlas{std::istreambuf_iterator<char>{atlas_file}, {}};
-  assert(atlas.size() == 95 * (1 + 32 * 36 / 2));
-  std::ifstream masks_file(argv[2], std::ios::binary);
+  assert(argc == 2);
+  std::ifstream masks_file(argv[1], std::ios::binary);
   const std::vector<uint8_t> masks{std::istreambuf_iterator<char>{masks_file}, {}};
   const StatusText english{masks, 0};
   RecoveryNetwork access_point;
   std::memcpy(access_point.ssid.data(), "espframe_BBBBBB", sizeof("espframe_BBBBBB"));
-  std::memcpy(access_point.password.data(), "WWWWWWWWWWWW", sizeof("WWWWWWWWWWWW"));
   const uint16_t photo = 0x4321;
   std::vector<uint16_t> normal(pixel_count, photo);
   std::vector<uint16_t> inverted(pixel_count, photo);
-  draw_recovery_card(normal.data(), atlas.data(), english, access_point, ScreenRotation::Normal);
-  draw_recovery_card(inverted.data(), atlas.data(), english, access_point, ScreenRotation::UpsideDown);
-  assert(std::equal(normal.begin(), normal.end(), inverted.rbegin()));
-  assert(std::count(normal.begin(), normal.end(), photo) == pixel_count - 504 * 184);
-  assert(std::count(normal.begin(), normal.end(), 0xffff) > 900);
 
   constexpr PhotoSourceStatus notices[]{
       PhotoSourceStatus::WaitingForTime, PhotoSourceStatus::MemoriesEmpty,
@@ -102,9 +94,6 @@ int main(int argc, char **argv) {
   };
   for (uint8_t language = 0; language < espframe_i18n_catalogue::LANGUAGE_COUNT; ++language) {
     const StatusText localized{masks, language};
-    verify_notice([&](uint16_t *frame, ScreenRotation rotation) {
-      draw_recovery_card(frame, atlas.data(), localized, access_point, rotation);
-    });
     verify_notice([&](uint16_t *frame, ScreenRotation rotation) {
       draw_connection_notice(frame, localized, ImmichResponse::Unreachable, rotation);
     });

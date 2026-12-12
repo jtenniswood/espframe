@@ -74,6 +74,13 @@ async def to_code(config):
     await cg.register_component(var, config)
     if CONF_DISPLAY_KIND in config:
         cg.add(var.set_display_kind(config[CONF_DISPLAY_KIND]))
+    if "wireguard" in CORE.config:
+        cg.add_build_flag("-Wl,--wrap=ip4_route_src_hook")
+    if "wifi" in CORE.config:
+        from esphome.components import wifi
+
+        wifi.request_wifi_scan_results()
+        wifi.request_wifi_scan_results_lock()
     # Make the helper functions and structs available to YAML lambdas generated
     # for the device package.
     cg.add_global(cg.RawStatement('#include "esphome/components/espframe/espframe_component.h"'))

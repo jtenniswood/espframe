@@ -11,6 +11,7 @@ class EPaperSchedule {
   static constexpr uint32_t DEFAULT_INTERVAL_MS = 900'000;
   static constexpr uint32_t MAINTENANCE_MS = 86'400'000;
 
+  enum class Setup { NONE, AVAILABLE, CHANGED };
   enum class Action { NONE, FETCH_PHOTO, RETRY_PHOTO, REFRESH_LAST_FRAME };
 
   void set_interval(uint32_t milliseconds) {
@@ -29,6 +30,7 @@ class EPaperSchedule {
     this->request_next();
   }
 
+  bool has_photo() const { return this->has_photo_; }
   bool panel_failed() const { return this->retry_ != Action::NONE; }
   bool photo_queued() const { return this->next_pending_; }
   // A partial transfer can leave the panel different from the last saved frame.
@@ -38,7 +40,7 @@ class EPaperSchedule {
     return !this->has_refresh_attempt_ || now - this->last_refresh_attempt_ >= MIN_REFRESH_MS;
   }
 
-  Action next_action(uint32_t now, bool can_fetch, bool show_setup_address = false) const {
+  Action next_action(uint32_t now, bool can_fetch, Setup setup = Setup::NONE) const {
     if (!this->can_refresh(now)) return Action::NONE;
     if (this->retry_ == Action::RETRY_PHOTO) return Action::RETRY_PHOTO;
     const bool scheduled = !this->paused_ &&
@@ -49,7 +51,7 @@ class EPaperSchedule {
     // A new photo also refreshes the panel. Only redraw the previous image
     // when no photo is due or the source is unavailable.
     if (this->retry_ == Action::REFRESH_LAST_FRAME ||
-        (this->has_frame_ && !this->has_photo_ && show_setup_address) ||
+        (!this->has_photo_ && (setup == Setup::CHANGED || (!this->has_frame_ && setup == Setup::AVAILABLE))) ||
         (this->has_frame_ && now - this->last_refresh_success_ >= MAINTENANCE_MS))
       return Action::REFRESH_LAST_FRAME;
     return Action::NONE;

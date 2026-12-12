@@ -14,6 +14,7 @@ window.espframeNativeCards = {
   makeDeveloperCard: ["developer_features_enabled"],
   makeLanguageCard: ["device_language"],
   makeClockCard: ["clock_format", "timezone", "ntp_server_1", "ntp_server_2", "ntp_server_3"],
+  makeWifiSettingsCard: [],
   makeFrameNameCard: ["frame_name"],
   makeFirmwareCard: [],
   makeBackupCard: [],
@@ -279,6 +280,7 @@ window.espframeNativeReconnect = async function (readSettings) {
 window.espframeNativeWifiFirmware = function (card, state, refresh, showBanner) {
   const path = "/api/firmware/wifi";
   let requestInFlight = false;
+  let requestGeneration = 0;
   let pendingVersion = "";
   let timer;
 
@@ -289,11 +291,13 @@ window.espframeNativeWifiFirmware = function (card, state, refresh, showBanner) 
 
   async function read() {
     if (!card.isConnected || requestInFlight) return;
+    const generation = requestGeneration;
     try {
+      if (document.hidden) return;
       const response = await fetch(path, { cache: "no-store", signal: AbortSignal.timeout(2500) });
       if (!response.ok) throw Error("wifi_firmware_unavailable");
       const wifi = await response.json();
-      if (!card.isConnected || requestInFlight) return;
+      if (!card.isConnected || generation !== requestGeneration) return;
       state.c6_current_firmware = wifi.current;
       state.c6_available_firmware = wifi.latest;
       state.c6_firmware_checking = wifi.status === "checking";
@@ -310,13 +314,15 @@ window.espframeNativeWifiFirmware = function (card, state, refresh, showBanner) 
     } catch (_) {
       // Installing Wi-Fi firmware temporarily disconnects the frame.
     } finally {
-      schedule();
+      if (generation === requestGeneration) schedule();
     }
   }
 
-  setTimeout(read, 0);
+  timer = setTimeout(read, 0);
   return async install => {
     if (requestInFlight || state.firmware_uploading || !card.isConnected) return;
+    ++requestGeneration;
+    clearTimeout(timer);
     requestInFlight = true;
     state.c6_firmware_installing = install;
     state.c6_firmware_checking = !install;
@@ -360,6 +366,7 @@ window.espframeNativeFirmware = function (card, state, refreshUi, compareVersion
     const generation = requestGeneration;
     const isCurrent = () => card.isConnected && generation === requestGeneration;
     try {
+      if (document.hidden) return;
       const response = await fetch(path, { cache: "no-store", signal: AbortSignal.timeout(2500) });
       if (!response.ok) throw Error("release_status_unavailable");
       const release = await response.json();

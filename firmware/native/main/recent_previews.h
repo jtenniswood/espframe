@@ -93,11 +93,12 @@ class RecentPreviews {
     if (!may_evict && empty == this->entries_.end())
       return;
     auto &entry = empty != this->entries_.end() ? *empty : this->oldest_();
-    this->remove_(entry);
     Buffer copy(static_cast<uint8_t *>(heap_caps_malloc(data.size(), MALLOC_CAP_SPIRAM)));
     if (!copy)
       return;
     std::memcpy(copy.get(), data.data(), data.size());
+    // Slot pressure alone should not evict a playable preview if allocation fails.
+    this->remove_(entry);
     this->used_ += data.size();
     entry = {key, std::move(copy), data.size(), ++this->clock_, !may_evict};
   }

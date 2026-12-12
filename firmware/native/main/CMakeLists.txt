@@ -37,7 +37,7 @@ idf_component_register(
          ${platform_source}
          web_logs.cpp
          c6_firmware_manifest.cpp c6_firmware_update.cpp
-         native_wireguard.cpp
+         native_wireguard.cpp "${repo_root}/components/espframe/wireguard_route.cpp"
          "${touch_source}/gsl_point_id.cpp"
     PRIV_INCLUDE_DIRS "${touch_source}" "${repo_root}/components/remote_image" "${repo_root}/components/espframe"
                       "${CMAKE_CURRENT_BINARY_DIR}"
@@ -50,9 +50,11 @@ idf_component_register(
                    web/recovery.html web/recovery.css web/recovery.js
                    "${repo_root}/docs/public/webserver/style.css"
                    "../installer/setup.css"
-    EMBED_FILES "../assets/clock_glyphs.bin" "../assets/recovery_glyphs.bin" "../assets/caption_glyphs.bin"
+    EMBED_FILES "../assets/clock_glyphs.bin" "../assets/caption_glyphs.bin"
                 "../assets/date_glyphs.bin" "../assets/status_masks.bin"
 )
+
+target_link_options(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=ip4_route_src_hook")
 
 idf_component_get_property(wireguard_lib esphome__wireguard COMPONENT_LIB)
 # Four configured networks and the library's entry for the frame address.

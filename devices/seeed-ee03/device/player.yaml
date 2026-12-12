@@ -34,26 +34,6 @@ esphome:
               id(photo_source_select).current_option() != "All Photos") return;
           id(immich_album_ids).publish_state(album);
           id(immich_albums_enabled).turn_on();
-      - if:
-          condition:
-            lambda: |-
-              return id(ee03_base_url).empty() ||
-                     id(immich_api_key_value).empty();
-          then:
-            - wait_until:
-                condition:
-                  or:
-                    - wifi.connected:
-                    - wifi.ap_active:
-                timeout: 35s
-            - if:
-                condition:
-                  lambda: |-
-                    return id(ee03_base_url).empty() ||
-                           id(immich_api_key_value).empty();
-                then:
-                  - lambda: id(ee03_setup_card) = true;
-                  - script.execute: refresh_panel
   project:
     name: jtenniswood.immich-frame
     version: "${firmware_version}"
@@ -61,6 +41,7 @@ esphome:
 wifi:
   ap:
     ssid: espframe
+    ap_timeout: 90s
   reboot_timeout: 0s
 
 captive_portal:
@@ -72,7 +53,15 @@ time:
 
 ota:
   - platform: esphome
+    on_begin: &ota_begin
+      - lambda: id(espframe_core).set_firmware_update_in_progress(true);
+    on_error: &ota_failed
+      - lambda: id(espframe_core).set_firmware_update_in_progress(false);
+    on_abort: *ota_failed
   - platform: http_request
+    on_begin: *ota_begin
+    on_error: *ota_failed
+    on_abort: *ota_failed
 
 update:
   - platform: http_request
@@ -96,12 +85,8 @@ font:
       - GF_Latin_Core
 
 globals:
-  - id: ee03_setup_card
-    type: bool
-    initial_value: 'false'
-  - id: ee03_setup_shows_address
-    type: bool
-    initial_value: 'false'
+  - id: ee03_setup_address
+    type: esphome::network::IPAddress
   - id: ee03_photo_unavailable
     type: bool
     initial_value: 'false'
@@ -216,6 +201,10 @@ text_sensor:
     lambda: 'return {"${firmware_version}"};'
 
 button:
+  - platform: restart
+    name: "Device: Reboot Screen"
+    entity_category: config
+
   - platform: template
     name: "Firmware: Check for Update"
     entity_category: config
@@ -323,12 +312,20 @@ interval:
           if (id(ee03_playback_status).state != status) id(ee03_playback_status).publish_state(status);
 
           if (fetching || updating_panel || id(frame_panel).is_in_loop_state() || id(frame_panel).is_failed()) return;
-          const bool can_fetch = configured && id(immich_filter_boot_restore_complete) && wifi_connected;
-          // Once the captive portal connects, replace Wi-Fi instructions with
-          // the address exactly once, unless Immich is already configured.
-          const bool show_address = id(ee03_setup_card) && !id(ee03_setup_shows_address) &&
-              !configured && wifi_connected && wifi::global_wifi_component->get_ip_addresses()[0].is_set();
-          switch (schedule.next_action(millis(), can_fetch, show_address)) {
+          if (!id(immich_filter_boot_restore_complete)) return;
+          // Only offer a hotspot once it is actually available. An outage
+          // during playback must leave the current photo on the panel.
+          using Setup = esphome::espframe::EPaperSchedule::Setup;
+          auto setup = Setup::NONE;
+          if (!schedule.has_photo()) {
+            if (!wifi_connected && wifi::global_wifi_component->is_ap_active()) {
+              setup = id(ee03_setup_address).is_set() ? Setup::CHANGED : Setup::AVAILABLE;
+            } else if (wifi_connected && !configured) {
+              const auto ip = wifi::global_wifi_component->get_ip_addresses()[0];
+              if (ip.is_set()) setup = ip != id(ee03_setup_address) ? Setup::CHANGED : Setup::AVAILABLE;
+            }
+          }
+          switch (schedule.next_action(millis(), configured && wifi_connected, setup)) {
             case Action::FETCH_PHOTO:
               id(fetch_photo).execute();
               break;
@@ -366,6 +363,9 @@ script:
   - id: immich_settings_changed
     then:
       - lambda: |-
+          // A pending panel transfer can finish after the server changes.
+          // Its asset ID must not suppress the first download from the new server.
+          id(incoming_photo).clear();
           id(shown_photo).clear();
           id(immich_generation_known) = false;
           id(immich_server_version).publish_state("Unknown");
@@ -608,7 +608,6 @@ script:
           }
           if (id(refresh_is_photo)) {
             id(ee03_photo_unavailable) = false;
-            id(ee03_setup_card) = false;
             id(shown_photo) = id(incoming_photo);
           }
           esphome::espframe::epaper_schedule().finish_refresh(millis(), id(refresh_is_photo));
@@ -617,16 +616,17 @@ display:
   - id: !extend frame_panel
     auto_clear_enabled: false
     lambda: |-
-      if (id(ee03_setup_card) && !id(refresh_is_photo)) {
+      if (!id(refresh_is_photo) && !esphome::espframe::epaper_schedule().has_photo()) {
         const Color black(0, 0, 0);
         const Color white(255, 255, 255);
         const int x = it.get_width() / 10;
         const int y = it.get_height() / 4;
         it.fill(white);
         it.print(x, y, id(ee03_setup_font), black, "Set up your Espframe");
-        const auto ip = wifi::global_wifi_component->get_ip_addresses()[0];
-        id(ee03_setup_shows_address) = wifi::global_wifi_component->is_connected() && ip.is_set();
-        if (id(ee03_setup_shows_address)) {
+        auto &ip = id(ee03_setup_address);
+        ip = wifi::global_wifi_component->is_connected()
+                 ? wifi::global_wifi_component->get_ip_addresses()[0] : esphome::network::IPAddress{};
+        if (ip.is_set()) {
           char address[esphome::network::IP_ADDRESS_BUFFER_SIZE];
           it.printf(x, y + 110, id(ee03_setup_font), black,
                     ip.is_ip4() ? "Open http://%s in a browser." : "Open http://[%s] in a browser.",

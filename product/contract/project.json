@@ -901,6 +901,13 @@
       ]
     },
     {
+      "id": "wifi_settings",
+      "label": "Wi-Fi",
+      "tab": "settings",
+      "section": "System",
+      "function": "makeWifiSettingsCard"
+    },
+    {
       "id": "factory_reset",
       "label": "Reset",
       "tab": "settings",
@@ -1721,6 +1728,7 @@
   ],
   "web_template_placeholders": [
     "__ESPFRAME_WEB_FRAME_IDENTITY__",
+    "__ESPFRAME_WEB_WIFI_SETTINGS__",
     "__ESPFRAME_TIMEZONES__",
     "__ESPFRAME_TIMEZONE_LABELS__",
     "__ESPFRAME_PRODUCT_SETTINGS__",
@@ -2004,6 +2012,7 @@
   ],
   "github_sparse_checkout_cone_mode": false,
   "firmware_compile_timeout_minutes": 30,
+  "firmware_release_timeout_minutes": 60,
   "esphome_docker_image": "ghcr.io/esphome/esphome",
   "esphome_config_mount": "/config",
   "esphome_docker_remove_container": true,

@@ -59,6 +59,8 @@ bool collect_entries(std::vector<PreferenceEntry> &entries) {
 
 std::string preference_key(uint32_t id) { return std::to_string(id); }
 
+}  // namespace
+
 uint32_t wifi_preference_id() {
   uint32_t id = WIFI_FALLBACK_PREFERENCE_KEY;
   if (wifi::global_wifi_component != nullptr && wifi::global_wifi_component->has_sta()) {
@@ -67,6 +69,7 @@ uint32_t wifi_preference_id() {
   return id;
 }
 
+namespace {
 bool keep_customization_preference(const PreferenceEntry &entry) {
   if (entry.name_space != "esphome") return false;
   const uint32_t wifi_id = wifi_preference_id();

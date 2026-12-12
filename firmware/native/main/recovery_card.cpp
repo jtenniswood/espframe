@@ -7,13 +7,10 @@
 namespace espframe::native {
 namespace {
 
-constexpr int glyph_width = 32;
 constexpr int glyph_height = 36;
-constexpr int glyph_bytes = 1 + glyph_width * glyph_height / 2;
 constexpr uint16_t compact_mask = 0x8000;
 constexpr uint16_t glyph_sequence = 0x4000;
 constexpr uint16_t background = 0x1105;
-constexpr uint16_t muted = 0xaeb5;
 constexpr uint16_t white = 0xffff;
 constexpr uint16_t setup_background = 0x0000;
 constexpr uint16_t setup_muted = 0x8c51;
@@ -83,36 +80,6 @@ uint16_t masked(uint16_t color, unsigned opacity, uint16_t backdrop) {
   const auto channel = [opacity](unsigned from, unsigned to) { return (from * (15 - opacity) + to * opacity + 7) / 15; };
   return static_cast<uint16_t>((channel(backdrop >> 11, color >> 11) << 11) |
       (channel((backdrop >> 5) & 63, (color >> 5) & 63) << 5) | channel(backdrop & 31, color & 31));
-}
-
-const uint8_t *ascii_glyph(const uint8_t *atlas, unsigned char character) {
-  const int code = character >= ' ' && character <= '~' ? character : '?';
-  return atlas + (code - ' ') * glyph_bytes;
-}
-
-int ascii_width(const uint8_t *atlas, std::string_view value) {
-  int width = 0;
-  for (const unsigned char character : value)
-    width += *ascii_glyph(atlas, character);
-  return width;
-}
-
-void ascii_text(uint16_t *frame, const uint8_t *atlas, ScreenRotation rotation, int x, int y, std::string_view value) {
-  const Viewport viewport{rotation};
-  for (const unsigned char character : value) {
-    const auto *glyph = ascii_glyph(atlas, character);
-    const int advance = *glyph++;
-    for (int column = 0; column < std::min(glyph_width, viewport.width - x); ++column) {
-      auto *pixels = frame + viewport.offset(x + column, y);
-      for (int row = 0; row < glyph_height; ++row) {
-        const auto mask = glyph[row * (glyph_width / 2) + column / 2];
-        const unsigned opacity = column % 2 ? mask & 15 : mask >> 4;
-        if (opacity)
-          pixels[row * viewport.y_stride] = masked(white, opacity, background);
-      }
-    }
-    x += advance;
-  }
 }
 
 void localized_text(uint16_t *frame, Line line, ScreenRotation rotation, int x, int y, uint16_t color,
@@ -253,36 +220,6 @@ void draw_immich_setup(uint16_t *frame, StatusText text, std::string_view addres
   const int instructions_y = address_y + address_height + gap;
   centered_setup_line(frame, text, rotation, first, instructions_y, setup_muted);
   centered_setup_line(frame, text, rotation, second, instructions_y + first.height, setup_muted);
-}
-
-void draw_recovery_card(uint16_t *frame, const uint8_t *atlas, StatusText text, const RecoveryNetwork &network,
-                        ScreenRotation rotation) {
-  constexpr int left = 48;
-  constexpr int inset = 24;
-  const Viewport viewport{rotation};
-  const auto title = line(text, StatusLabel::wifi_setup);
-  const Line labels[]{line(text, StatusLabel::wifi_network), line(text, StatusLabel::wifi_password),
-                      line(text, StatusLabel::recovery_address)};
-  const std::string_view values[]{network.ssid.data(), network.password.data(), recovery_url};
-  const int label_width = std::max({labels[0].width, labels[1].width, labels[2].width});
-  const int value_width = std::max({ascii_width(atlas, values[0]), ascii_width(atlas, values[1]), ascii_width(atlas, values[2])});
-  const int label_column = std::max(139, label_width + 22);
-  const bool stacked = viewport.portrait;
-  const int height = stacked ? 296 : 184;
-  const int top = viewport.height - height - 48;
-  const int content_width = stacked ? std::max({title.width, label_width, value_width})
-                                    : std::max(title.width, label_column + value_width);
-  const int width = std::min(viewport.width - left, std::max(504, content_width + 2 * inset));
-  const bool right_to_left = rtl(text);
-  const int end = left + width - inset;
-  card(frame, rotation, left, top, width, height);
-  localized_text(frame, title, rotation, right_to_left ? end - title.width : left + inset, top + 12, white);
-  for (size_t i = 0; i < std::size(labels); ++i) {
-    const int y = top + 52 + (stacked ? 76 : 38) * static_cast<int>(i);
-    localized_text(frame, labels[i], rotation, right_to_left ? end - labels[i].width : left + inset, y, muted);
-    const int value_x = stacked || right_to_left ? left + inset : left + inset + label_column;
-    ascii_text(frame, atlas, rotation, value_x, stacked ? y + 36 : y, values[i]);
-  }
 }
 
 void draw_source_status(uint16_t *frame, StatusText text, PhotoSourceStatus status, ScreenRotation rotation) {

@@ -230,6 +230,17 @@ static void test_wireguard_helpers() {
          "inside tunnel netmask: yes, inside allowed IPs: yes");
   assert(espframe_wireguard_coverage(coverage_config, public_ip) ==
          "inside tunnel netmask: no, inside allowed IPs: no");
+  assert(espframe_build_wireguard_config("vpn.example.com", 51820, "10.8.0.2", "255.255.255.0",
+                                         "192.168.88.0/24, 203.0.113.7/32", peer, key, coverage_config, error));
+  assert(coverage_config.allows(immich));
+  assert(coverage_config.allows(public_ip));
+  assert(!coverage_config.allows(public_ip + 1));
+  assert(!coverage_config.allows(0xc0a85900));
+  assert(espframe_wireguard_coverage(coverage_config, immich) ==
+         "inside tunnel netmask: no, inside allowed IPs: yes");
+  assert(espframe_build_wireguard_config("vpn.example.com", 51820, "10.8.0.2", "255.255.255.0",
+                                         "0.0.0.0/0", peer, key, coverage_config, error));
+  assert(coverage_config.allows(public_ip + 1));
   assert(!espframe_wireguard_active());
 }
 
@@ -566,6 +577,14 @@ static void test_smart_filter_helpers() {
   assert(is_valid_immich_uuid(album1));
   assert(!is_valid_immich_uuid("not-a-uuid"));
   assert(build_valid_uuid_json_array(album1 + ",bad").find("bad") == std::string::npos);
+
+  const std::string mixed = " , bad,  " + album1 + ",," + album2 + " , " + album1 + ",  ,";
+  assert((split_uuid_csv(mixed) == std::vector<std::string>{"bad", album1, album2, album1}));
+  assert((split_valid_uuid_csv(mixed) == std::vector<std::string>{album1, album2, album1}));
+  assert(count_valid_uuids_up_to(mixed, 0) == 0);
+  assert(count_valid_uuids_up_to(mixed, 2) == 2);
+  assert(count_valid_uuids_up_to(mixed, 10) == 3);
+  assert(count_valid_uuids_up_to(" , ,bad,\t" + album1, 1) == 0);
 
   ImmichFilterConfig empty;
   assert(!immich_filter_has_missing_enabled_ids(empty));

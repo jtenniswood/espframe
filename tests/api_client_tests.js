@@ -40,7 +40,18 @@ async function main() {
     "/espframe/api/v1/capabilities", "/espframe/api/v1/configuration", "/espframe/api/v1/configuration", "/espframe/api/v1/configuration",
   ], "versioned writes should negotiate once and serialize");
 
-  await client.reset("customization");
+  const reset = client.reset("customization");
+  await Promise.all([
+    reset,
+    assert.rejects(client.post("/button/restart"), error => error.code === "reset_pending"),
+    assert.rejects(client.postText("/text/name/set", "Old name"), error => error.code === "reset_pending"),
+  ]);
+  assert.equal(calls.at(-1)[0], contract.reset_path, "commands queued behind a reset must never reach the device");
+
+  const retry = new EspframeApiClient(contract.capabilities_path);
+  context.fetch = async (url, init) => url === contract.reset_path ? response({}, 500) : fakeFetch(url, init);
+  await Promise.all([assert.rejects(retry.reset("factory")), retry.post("/button/restart")]);
+  assert.equal(calls.at(-1)[0], "/button/restart", "a rejected reset leaves the queue usable");
   await assert.rejects(client.updateSettings({ amount: 4 }, []), error => error.code === "reset_pending");
 
   const oldCapabilities = { ...contract, reset_path: undefined, reset_modes: undefined };

@@ -965,6 +965,26 @@ int main() {
   assert(current.read() && current.photo_orientation == PhotoOrientation::Any &&
          !current.developer_features_enabled && current.screen_rotation == ScreenRotation::Normal);
 
+  using espframe::native::decode_wifi_form;
+  using espframe::native::WifiCredentials;
+  const auto network = decode_wifi_form("ssid=Lab+WiFi%26Co&password=betterpassword");
+  assert(network && std::string_view(network->credentials.ssid.data()) == "Lab WiFi&Co");
+  assert(decode_wifi_form("profile=primary&ssid=Home&password="));
+  assert(!decode_wifi_form("profile=backup&ssid=Home&password="));
+  assert(!decode_wifi_form("ssid=Home&password=short"));
+  assert(!decode_wifi_form("ssid=Home%00&password=validpassword"));
+  assert(!decode_wifi_form("ssid=Home&password=validpassword&ssid=Other"));
+  assert(current.read());
+  const auto original_wifi = WifiCredentials::from(current.ssid, current.password);
+  assert(original_wifi && original_wifi->configured());
+  assert(Settings::update_wifi(network->credentials, network->keep_password) == Settings::UpdateResult::Saved);
+  const auto saved_password = decode_wifi_form("ssid=Lab+WiFi%26Co&keep_password=1");
+  assert(saved_password && saved_password->keep_password);
+  assert(Settings::update_wifi(saved_password->credentials, true) == Settings::UpdateResult::Saved);
+  assert(current.read() && current.ssid == "Lab WiFi&Co" && current.password == "betterpassword");
+  assert(Settings::update_wifi(*WifiCredentials::from("Other", ""), true) == Settings::UpdateResult::Invalid);
+  assert(Settings::update_wifi(*original_wifi, false) == Settings::UpdateResult::Saved);
+
   using espframe::native::decode_identity_form;
   using espframe::native::make_frame_identity;
   assert(decode_identity_form("name=++Salon+%C3%A9t%C3%A9%26co+").value() == "Salon été&co");

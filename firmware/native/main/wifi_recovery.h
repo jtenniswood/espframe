@@ -13,15 +13,14 @@ inline constexpr char setup_address_characters[] = "htp:/0123456789.";
 
 enum class SetupPage : uint8_t { None, Wifi, Immich };
 
-constexpr SetupPage setup_page(bool first_run_hotspot, bool immich_configured, uint32_t ipv4) {
+constexpr SetupPage setup_page(bool setup_hotspot, bool immich_configured, uint32_t ipv4) {
   if (!immich_configured && ipv4)
     return SetupPage::Immich;
-  return first_run_hotspot && !ipv4 ? SetupPage::Wifi : SetupPage::None;
+  return setup_hotspot && !ipv4 ? SetupPage::Wifi : SetupPage::None;
 }
 
 struct RecoveryNetwork {
   std::array<char, 16> ssid{};
-  std::array<char, 13> password{};
 };
 
 class RecoveryWindow {

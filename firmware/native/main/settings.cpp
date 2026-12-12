@@ -26,6 +26,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <new>
 #include <string_view>
 #include <utility>
 
@@ -1148,8 +1149,11 @@ bool Settings::save_wifi(const WifiCredentials &wifi, uint32_t expected_epoch) {
   const std::lock_guard lock(storage_mutex);
   bool may_create = false;
   auto document = load_document(&may_create);
-  Settings existing;
-  if (!parse_all(document.get(), existing)) {
+  // This runs on the Wi-Fi task, which also has to leave stack for IDF's NVS calls.
+  auto settings = std::unique_ptr<Settings>(new (std::nothrow) Settings);
+  if (!settings)
+    return false;
+  if (!parse_all(document.get(), *settings)) {
     if (!may_create)
       return false;
     document.reset(cJSON_CreateObject());
@@ -1158,9 +1162,26 @@ bool Settings::save_wifi(const WifiCredentials &wifi, uint32_t expected_epoch) {
         !fill_setup_preferences(document.get()))
       return false;
   }
-  Settings candidate;
-  return existing.reset_epoch == expected_epoch && put_wifi(document.get(), wifi.ssid.data(), wifi.password.data()) &&
-         parse_all(document.get(), candidate) && write_document(document.get());
+  if (settings->reset_epoch != expected_epoch || !put_wifi(document.get(), wifi.ssid.data(), wifi.password.data()))
+    return false;
+  settings.reset();
+  settings.reset(new (std::nothrow) Settings);
+  return settings && parse_all(document.get(), *settings) && write_document(document.get());
+}
+
+Settings::UpdateResult Settings::update_wifi(const WifiCredentials &wifi, bool keep_password) {
+  if (!wifi.configured() || wifi.ssid.back() != '\0' || wifi.password.back() != '\0')
+    return UpdateResult::Invalid;
+  const std::lock_guard lock(storage_mutex);
+  const auto document = load_document();
+  Settings saved;
+  if (!parse_all(document.get(), saved) || saved.ssid.empty())
+    return UpdateResult::Failed;
+  if (keep_password && saved.ssid != wifi.ssid.data())
+    return UpdateResult::Invalid;
+  const char *password = keep_password ? saved.password.c_str() : wifi.password.data();
+  return put_wifi(document.get(), wifi.ssid.data(), password) && write_document(document.get())
+             ? UpdateResult::Saved : UpdateResult::Failed;
 }
 
 bool Settings::save_slide_interval(uint32_t seconds, std::string_view paired_key) {

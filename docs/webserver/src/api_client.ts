@@ -180,6 +180,8 @@ export class EspframeApiClient {
   }
 
   private async legacyPost(url: string, body?: string): Promise<Response> {
+    // A reset ahead of this command can succeed while it waits in the queue.
+    if (this.resetAccepted) throw new EspframeApiError("conflict", "reset_pending", 409, "reset_pending");
     return this.requestWith(url, body === undefined ? { method: "POST" } : {
       method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body,
     }, async response => {
@@ -240,13 +242,11 @@ export class EspframeApiClient {
   }
 
   post(url: string, params?: Record<string, string | number | boolean>): Promise<Response> {
-    if (this.resetAccepted) return Promise.reject(new EspframeApiError("conflict", "reset_pending", 409, "reset_pending"));
     const query = params ? "?" + new URLSearchParams(Object.entries(params).map(([key, value]) => [key, String(value)])).toString() : "";
     return this.enqueue(() => this.legacyPost(url + query));
   }
 
   postText(url: string, value: string, useQueryFallback = false): Promise<Response> {
-    if (this.resetAccepted) return Promise.reject(new EspframeApiError("conflict", "reset_pending", 409, "reset_pending"));
     return this.enqueue(() => {
       const body = new URLSearchParams({ value }).toString();
       const query = useQueryFallback && (url + "?" + body).length <= 120 ? "?" + body : "";

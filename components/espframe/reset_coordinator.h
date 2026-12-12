@@ -9,6 +9,9 @@ namespace esphome::espframe {
 
 enum class ResetMode : uint8_t { NONE = 0, CUSTOMIZATION = 1, FACTORY = 2 };
 
+// Call before the ESPHome Wi-Fi component loads its persisted station.
+uint32_t wifi_preference_id();
+
 class ResetCoordinator {
  public:
   void setup();

@@ -35,12 +35,6 @@ WORKFLOW_SPARSE_CHECKOUT_TARGETS = {
 }
 
 
-WORKFLOW_FIRMWARE_TIMEOUT_TARGETS = {
-    "compile.compile",
-    "release.build-firmware",
-}
-
-
 def append_list_drift_errors(
     expected_values: list[str],
     actual_values: list[str],
@@ -1181,15 +1175,14 @@ def check_workflow_job_strategy_matrix(
 
 
 def check_workflow_job_timeout_usage(
-    expected_timeout: object,
+    expected_timeouts: dict[str, object],
     workflow_texts: dict[str, tuple[str, str]],
     errors: list[str],
 ) -> None:
-    if not isinstance(expected_timeout, int) or isinstance(expected_timeout, bool):
-        return
-    expected_timeout_value = str(expected_timeout)
-
-    for target in sorted(WORKFLOW_FIRMWARE_TIMEOUT_TARGETS):
+    for target, expected_timeout in sorted(expected_timeouts.items()):
+        if not isinstance(expected_timeout, int) or isinstance(expected_timeout, bool):
+            continue
+        expected_timeout_value = str(expected_timeout)
         target_job = workflow_target_job_block(target, workflow_texts, errors)
         if target_job is None:
             continue
@@ -1504,7 +1497,6 @@ def check_device_workflow_contract(product: dict, errors: list[str]) -> None:
     pages_url_output = str(project.get("github_pages_url_output", "")).strip()
     prerelease_lookup_limit = project.get("github_prerelease_lookup_limit")
     github_cli_env = project.get("github_cli_env", {})
-    firmware_compile_timeout = project.get("firmware_compile_timeout_minutes")
     esphome_config_mount = str(project.get("esphome_config_mount", "")).strip()
     slugs = [str(device.get("slug", "")).strip() for device in product["devices"]]
     expected_slugs = " ".join(slugs)
@@ -1827,7 +1819,7 @@ def check_device_workflow_contract(product: dict, errors: list[str]) -> None:
                 (
                     "restore-keys: |\n"
                     f"            ${{{{ needs.{metadata_job}.outputs.release_esphome_cache_key_prefix }}}}-"
-                    f"${{{{ matrix.slug }}}}-"
+                    f"${{{{ needs.{metadata_job}.outputs.esphome_version }}}}-${{{{ matrix.slug }}}}--"
                 ),
             ]
             check_workflow_named_step_contains(
@@ -1854,7 +1846,8 @@ def check_device_workflow_contract(product: dict, errors: list[str]) -> None:
                 "path": f"${{{{ needs.{metadata_job}.outputs.release_esphome_cache_dir }}}}",
                 "key": (
                     f"${{{{ needs.{metadata_job}.outputs.release_esphome_cache_key_prefix }}}}-"
-                    f"${{{{ matrix.slug }}}}-${{{{ hashFiles('{hash_files}') }}}}"
+                    f"${{{{ needs.{metadata_job}.outputs.esphome_version }}}}-"
+                    f"${{{{ matrix.slug }}}}--${{{{ hashFiles('{hash_files}') }}}}"
                 ),
             }
             check_workflow_named_step_with(
@@ -2214,7 +2207,10 @@ def check_device_workflow_contract(product: dict, errors: list[str]) -> None:
             errors,
         )
     check_workflow_job_timeout_usage(
-        firmware_compile_timeout,
+        {
+            "compile.compile": project.get("firmware_compile_timeout_minutes"),
+            "release.build-firmware": project.get("firmware_release_timeout_minutes"),
+        },
         {
             "compile": (".github/workflows/compile.yml", compile_workflow),
             "release": (".github/workflows/release.yml", release_workflow),
@@ -2408,7 +2404,7 @@ def check_esphome_version(product: dict, errors: list[str]) -> None:
     if config_mount:
         require_contains(build_guide, f'-v "${{PWD}}:{config_mount}"', build_guide_path, errors)
     if remove_container is True:
-        docker_run_fragments.append('docker rm -f "${container}"')
+        docker_run_fragments.append('docker rm -f "${build_container}"')
         require_contains(build_guide, "docker run --rm", build_guide_path, errors)
 
     for target, step_name in (

@@ -1,40 +1,28 @@
-name: Runner Disk Cleanup
+name: Runner Disk Report
 
 on:
-  schedule:
-    - cron: '47 4 * * 0'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: espframe-runner-disk-cleanup
-  cancel-in-progress: true
+  group: espframe-runner-disk-report
+  cancel-in-progress: false
 
 jobs:
-  cleanup:
-    name: Reclaim Espframe Runner Disk
+  report:
+    name: Report ESPFrame Runner Disk Usage
     runs-on: espframe
     timeout-minutes: 10
     steps:
-      - name: Report disk usage before cleanup
+      # The daemon is shared with other jobs and repositories. Do not prune here.
+      - name: Report workspace and shared Docker usage
         run: |
           set -euo pipefail
-          df -h "$GITHUB_WORKSPACE" "$HOME" || true
-          docker system df || true
-
-      - name: Reclaim isolated Docker storage
-        run: |
-          set -euo pipefail
-          docker info >/dev/null
-          docker container prune -f
-          docker image prune -af
-          docker builder prune -af --keep-storage 2GB
-          docker volume prune --all --force
-
-      - name: Report disk usage after cleanup
-        if: always()
-        run: |
-          df -h "$GITHUB_WORKSPACE" "$HOME" || true
-          docker system df || true
+          if ! df -h "$GITHUB_WORKSPACE" "$HOME"; then
+            echo "::warning::Could not report workspace and home filesystem usage."
+          fi
+          if ! docker system df; then
+            echo "::warning::Could not report shared Docker disk usage."
+          fi

@@ -377,7 +377,9 @@
     var deviceCheck = post(endpoints.firmware_check + "/press")
       .then(function () { return waitForFirmwareUpdateResponse(12); })
       .catch(function () { return null; });
-    var publicCheck = fetchPublicFirmwareVersions();
+    // EE03 only supports installation by the device. A browser-only
+    // version result would offer an update the upload path cannot install.
+    var publicCheck = isEpaperDisplay() ? Promise.resolve([]) : fetchPublicFirmwareVersions();
     Promise.all([deviceCheck, publicCheck])
       .then(function (results) {
         var data = firmwareUpdateResponseResolved(results[0]) ? results[0] : null;
@@ -433,7 +435,7 @@
 
   function makeFirmwareCard() {
     var showAppFirmware = !nativeAdmin || (hasWritableSetting("auto_update") && hasWritableSetting("update_frequency"));
-    var showWifiFirmware = !isEpaperDisplay() && (!nativeAdmin || hasWritableSetting("c6_auto_update"));
+    var showWifiFirmware = !nativeAdmin || hasWritableSetting("c6_auto_update");
     if (!showAppFirmware && !showWifiFirmware) return null;
     var requestWifiFirmware = null;
     var fwBody = el("div", "fw-body");
@@ -471,6 +473,15 @@
     els.firmwareUpdatesBadge = updateBadge;
     if (showAppFirmware) subpanels.appendChild(makeInlineDisclosure("Firmware updates", updateBody, false, updateBadge));
 
+    fwBody.appendChild(subpanels);
+    var cardBadge = makeBadge(false, "Update available", "Firmware update available");
+    els.firmwareCardBadge = cardBadge;
+    var firmwareCard = makeCollapsibleCard("Firmware", fwBody, true, cardBadge);
+    if (isEpaperDisplay()) {
+      refreshFirmwareUi();
+      return firmwareCard;
+    }
+
     var autoBody = el("div");
     var autoBadge = makeDisclosureBadge("On", "Automatic firmware updates on");
     var autoToggle = toggleSettingRow({
@@ -493,7 +504,7 @@
     autoBody.appendChild(frequencyField);
     els.fwFrequencyField = frequencyField;
     els.autoUpdateBadge = autoBadge;
-    if (showAppFirmware && !isEpaperDisplay()) subpanels.appendChild(makeInlineDisclosure("Auto updates", autoBody, false, autoBadge));
+    if (showAppFirmware) subpanels.appendChild(makeInlineDisclosure("Auto updates", autoBody, false, autoBadge));
 
     var wifiBody = el("div");
     var c6CurrentRow = el("div", "fw-row");
@@ -580,12 +591,8 @@
     els.fwPreviousInstallBtn = previousInstall;
     var previousPanel = makeInlineDisclosure("Previous firmware", previousBody, false);
     els.fwPreviousPanel = previousPanel;
-    if (showAppFirmware && !isEpaperDisplay()) subpanels.appendChild(previousPanel);
+    if (showAppFirmware) subpanels.appendChild(previousPanel);
 
-    fwBody.appendChild(subpanels);
-    var cardBadge = makeBadge(false, "Update available", "Firmware update available");
-    els.firmwareCardBadge = cardBadge;
-    var firmwareCard = makeCollapsibleCard("Firmware", fwBody, true, cardBadge);
     if (nativeAdmin) {
       if (showAppFirmware)
         nativeFirmware = window["espframeNativeFirmware"](firmwareCard, S, refreshFirmwareUi, compareFirmwareVersions, showBanner);
@@ -593,7 +600,7 @@
         requestWifiFirmware = window["espframeNativeWifiFirmware"](firmwareCard, S, refreshC6FirmwareUi, showBanner);
         refreshC6FirmwareUi();
       }
-    } else if (!isEpaperDisplay()) {
+    } else {
       refreshC6FirmwareUi();
       fetchPublicFirmwareVersions();
       var migrationNotice = el("p", "fw-status");

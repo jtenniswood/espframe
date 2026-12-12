@@ -116,7 +116,7 @@ uint32_t local_address(httpd_req_t *request) {
 }
 
 bool hotspot_socket(httpd_req_t *request) {
-  return network(request).recovery_status() != NativeNetwork::RecoveryStatus::Off &&
+  return network(request).setup_hotspot_active() &&
          local_address(request) == inet_addr(recovery_host);
 }
 
@@ -255,14 +255,14 @@ esp_err_t redirect_to_wifi_setup(httpd_req_t *request) {
 
 esp_err_t captive_not_found(httpd_req_t *request, httpd_err_code_t error) {
   auto &wifi = *static_cast<NativeNetwork *>(httpd_get_global_user_ctx(request->handle));
-  if (wifi.first_run_recovery() && local_address(request) == inet_addr(recovery_host))
+  if (wifi.setup_hotspot_active() && local_address(request) == inet_addr(recovery_host))
     return redirect_to_wifi_setup(request);
   return httpd_resp_send_err(request, error, nullptr);
 }
 
 esp_err_t home_page(httpd_req_t *request) {
   if (hotspot_socket(request)) {
-    if (network(request).first_run_recovery() && !header_is(request, "Host", recovery_host))
+    if (!header_is(request, "Host", recovery_host))
       return redirect_to_wifi_setup(request);
     return recovery_asset(request, "text/html; charset=utf-8", recovery_start, recovery_end);
   }
@@ -329,30 +329,16 @@ esp_err_t recovery_status(httpd_req_t *request) {
   return httpd_resp_sendstr(request, "{\"status\":\"ready\"}");
 }
 
-esp_err_t recovery_networks(httpd_req_t *request) {
-  set_response_headers(request);
-  auto &wifi = network(request);
-  if (!wifi.first_run_recovery() || !hotspot_socket(request) || !header_is(request, "Host", recovery_host))
-    return httpd_resp_send_err(request, HTTPD_404_NOT_FOUND, "The Wi-Fi setup hotspot is unavailable.");
-
-  const auto *scan = wifi.setup_networks();
-  if (!scan) {
-    httpd_resp_set_status(request, "202 Accepted");
-    return httpd_resp_send(request, nullptr, 0);
-  }
-
-  char query[16]{};
-  const bool details = httpd_req_get_url_query_str(request, query, sizeof(query)) == ESP_OK &&
-                       std::string_view(query) == "details=1";
-  const std::unique_ptr<cJSON, decltype(&cJSON_Delete)> names(cJSON_CreateArray(), cJSON_Delete);
+esp_err_t send_wifi_networks(httpd_req_t *request, const NativeNetwork::Reply &scan, bool details, bool wrap = false) {
+  std::unique_ptr<cJSON, decltype(&cJSON_Delete)> names(cJSON_CreateArray(), cJSON_Delete);
   if (!names)
     return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, nullptr);
-  for (uint8_t i = 0; i < scan->count; ++i) {
-    const auto &entry = scan->networks[i];
+  for (uint8_t i = 0; i < scan.count; ++i) {
+    const auto &entry = scan.networks[i];
     const auto *ssid = entry.ssid.data();
     bool duplicate = false;
     for (uint8_t j = 0; j < i; ++j)
-      duplicate |= std::strcmp(ssid, scan->networks[j].ssid.data()) == 0;
+      duplicate |= std::strcmp(ssid, scan.networks[j].ssid.data()) == 0;
     if (duplicate)
       continue;
     auto *name = details ? cJSON_CreateObject() : cJSON_CreateString(ssid);
@@ -367,11 +353,46 @@ esp_err_t recovery_networks(httpd_req_t *request) {
       return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, nullptr);
     }
   }
-  const std::unique_ptr<char, decltype(&cJSON_free)> body(cJSON_PrintUnformatted(names.get()), cJSON_free);
+  const std::unique_ptr<cJSON, decltype(&cJSON_Delete)> object(wrap ? cJSON_CreateObject() : nullptr, cJSON_Delete);
+  if (wrap && (!object || !cJSON_AddItemToObject(object.get(), "networks", names.get())))
+    return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, nullptr);
+  if (wrap) names.release();
+  const std::unique_ptr<char, decltype(&cJSON_free)> body(cJSON_PrintUnformatted(wrap ? object.get() : names.get()), cJSON_free);
   if (!body)
     return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, nullptr);
   httpd_resp_set_type(request, "application/json");
   return httpd_resp_sendstr(request, body.get());
+}
+
+esp_err_t recovery_networks(httpd_req_t *request) {
+  set_response_headers(request);
+  auto &wifi = network(request);
+  if (!hotspot_socket(request) || !header_is(request, "Host", recovery_host))
+    return httpd_resp_send_err(request, HTTPD_404_NOT_FOUND, "The Wi-Fi setup hotspot is unavailable.");
+
+  const auto scan = wifi.setup_networks();
+  if (!scan) {
+    httpd_resp_set_status(request, "202 Accepted");
+    return httpd_resp_send(request, nullptr, 0);
+  }
+
+  char query[16]{};
+  const bool details = httpd_req_get_url_query_str(request, query, sizeof(query)) == ESP_OK &&
+                       std::string_view(query) == "details=1";
+  return send_wifi_networks(request, *scan, details);
+}
+
+esp_err_t scan_wifi_settings(httpd_req_t *request) {
+  if (!authorize(request))
+    return ESP_OK;
+  if (!same_origin(request))
+    return httpd_resp_send_err(request, HTTPD_403_FORBIDDEN, "Open the frame settings directly to look for Wi-Fi networks.");
+  NativeNetwork::Reply scan{};
+  if (esp_timer_is_active(restart_timer) || !network(request).scan_for_admin(scan)) {
+    httpd_resp_set_status(request, "503 Service Unavailable");
+    return httpd_resp_sendstr(request, "Could not scan for nearby networks.");
+  }
+  return send_wifi_networks(request, scan, false, true);
 }
 
 esp_err_t recover_wifi(httpd_req_t *request) {
@@ -750,6 +771,45 @@ esp_err_t identity(httpd_req_t *request) {
   return send_configuration(request, body.get());
 }
 
+esp_err_t wifi_settings(httpd_req_t *request) {
+  if (!authorize(request))
+    return ESP_OK;
+  if (request->method == HTTP_POST) {
+    if (!same_origin(request))
+      return httpd_resp_send_err(request, HTTPD_403_FORBIDDEN, "Open the frame settings directly to change Wi-Fi.");
+    if (esp_timer_is_active(restart_timer) || network(request).busy()) {
+      httpd_resp_set_status(request, "409 Conflict");
+      return httpd_resp_sendstr(request, "Wait for the frame to finish connecting or restarting.");
+    }
+    std::array<char, 3 * (32 + 64) + sizeof("profile=primary&ssid=&keep_password=1")> form{};
+    if (!header_is(request, "Content-Type", "application/x-www-form-urlencoded") ||
+        request->content_len == 0 || request->content_len > form.size())
+      return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Enter a valid Wi-Fi network name and password.");
+    size_t received = 0;
+    while (received < request->content_len) {
+      const int bytes = httpd_req_recv(request, form.data() + received, request->content_len - received);
+      if (bytes <= 0)
+        return ESP_FAIL;
+      received += bytes;
+    }
+    const auto update = decode_wifi_form({form.data(), received});
+    if (!update)
+      return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST,
+                                 "Enter a Wi-Fi name and a valid password, or leave the password empty for an open network.");
+    const auto result = Settings::update_wifi(update->credentials, update->keep_password);
+    if (result == Settings::UpdateResult::Invalid)
+      return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Enter the password for this Wi-Fi network.");
+    if (result != Settings::UpdateResult::Saved)
+      return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "Could not save Wi-Fi settings. Please retry.");
+  }
+  Settings settings;
+  const std::unique_ptr<cJSON, decltype(&cJSON_Delete)> body(cJSON_CreateObject(), cJSON_Delete);
+  if (!settings.read() || !body || !cJSON_AddStringToObject(body.get(), "primary_ssid", settings.ssid.c_str()) ||
+      !cJSON_AddBoolToObject(body.get(), "primary_password_saved", !settings.password.empty()))
+    return send_configuration(request, nullptr);
+  return send_configuration(request, body.get());
+}
+
 esp_err_t change_screen(httpd_req_t *request) {
   if (!authorize(request))
     return ESP_OK;
@@ -1039,6 +1099,9 @@ bool start_web_settings(const Settings &settings, NativeNetwork &network) {
       {.uri = "/api/firmware/wifi", .method = HTTP_GET, .handler = wifi_firmware, .user_ctx = &network},
       {.uri = "/api/firmware/wifi", .method = HTTP_POST, .handler = wifi_firmware, .user_ctx = &network},
       {.uri = "/espframe/api/v1/reboot", .method = HTTP_POST, .handler = reboot_device, .user_ctx = &network},
+      {.uri = "/espframe/api/v1/wifi/networks", .method = HTTP_POST, .handler = scan_wifi_settings, .user_ctx = &network},
+      {.uri = "/espframe/api/v1/wifi", .method = HTTP_GET, .handler = wifi_settings, .user_ctx = &network},
+      {.uri = "/espframe/api/v1/wifi", .method = HTTP_POST, .handler = wifi_settings, .user_ctx = &network},
       {.uri = frame_identity_path, .method = HTTP_GET, .handler = identity, .user_ctx = &network},
       {.uri = frame_identity_path, .method = HTTP_POST, .handler = identity, .user_ctx = &network},
       {.uri = screen_control_path, .method = HTTP_POST, .handler = change_screen, .user_ctx = &network},

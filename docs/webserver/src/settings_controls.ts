@@ -1,3 +1,16 @@
+  function makeSettingInfoBanner(text: string) {
+    var banner = el("div", "setting-info-banner");
+    banner.setAttribute("role", "note");
+    var icon = el("span", "setting-info-banner-icon");
+    icon.textContent = "i";
+    icon.setAttribute("aria-hidden", "true");
+    var message = el("span");
+    message.textContent = text;
+    banner.appendChild(icon);
+    banner.appendChild(message);
+    return banner;
+  }
+
   function appendCards(parent, cards) {
     cards.forEach(function (card) {
       if (card) parent.appendChild(card);
@@ -24,6 +37,7 @@
       makeResetCard: makeResetCard,
       makeDeveloperCard: makeDeveloperCard,
       makeFrameNameCard: makeFrameNameCard,
+      makeWifiSettingsCard: makeWifiSettingsCard,
       makeBackupCard: makeBackupCard
     };
   }
@@ -44,7 +58,7 @@
   function renderSettingsCardEntriesForTab(tabId) {
     var renderers = settingsCardRenderers();
     var epaperCards = ["makeConnectionCard", "makeFrequencyCard", "makeFrameNameCard",
-      "makeBackupCard", "makeFirmwareCard", "makeResetCard", "makeFiltersCard", "makeMemoriesCard"];
+      "makeBackupCard", "makeFirmwareCard", "makeWifiSettingsCard", "makeResetCard", "makeFiltersCard", "makeMemoriesCard"];
     if (!Array.isArray(WEB_UI_CARDS) || !WEB_UI_CARDS.length) return [];
     return WEB_UI_CARDS.filter(function (card) {
       return card && card.tab === tabId &&
@@ -112,6 +126,7 @@
       { section: "System", element: makeBackupCard() },
       { section: "System", element: makeFirmwareCard() },
       { section: "System", element: makeDeviceRebootCard() },
+      { section: "System", element: makeWifiSettingsCard() },
       { section: "System", element: makeResetCard() },
       { section: "System", element: makeDeveloperCard() }
     ];

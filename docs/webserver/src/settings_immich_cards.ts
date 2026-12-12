@@ -1,18 +1,5 @@
   var syncMemoryFilterUi = function () {};
 
-  function makeMemoriesInfoBanner() {
-    var banner = el("div", "setting-info-banner");
-    banner.setAttribute("role", "note");
-    var icon = el("span", "setting-info-banner-icon");
-    icon.textContent = "i";
-    icon.setAttribute("aria-hidden", "true");
-    var message = el("span");
-    message.textContent = "Using Memories disables any configured filters";
-    banner.appendChild(icon);
-    banner.appendChild(message);
-    return banner;
-  }
-
   function hasConfiguredPhotoFilters() {
     return ["date_filter_enabled", "albums_enabled", "people_enabled", "tags_enabled",
       "favorites_enabled", "rating_enabled", "location_enabled"].some(function (key) {
@@ -23,7 +10,7 @@
   function makeMemoriesCard() {
     var body = el("div");
     var memoriesActive = S.photo_source === "Memories";
-    var infoBanner = makeMemoriesInfoBanner();
+    var infoBanner = makeSettingInfoBanner("Using Memories disables any configured filters");
     var memoriesBadge = makeBadge(memoriesActive);
     var memoriesSecondaryFields = [];
 
@@ -388,18 +375,17 @@
 
     detailsBody.appendChild(textField(
       "Frame Address", "wireguard_address", "192.168.88.200",
-      "The address this frame has inside the VPN. It must match the peer you create on the server. " +
-      "Choose an unused address in the same network as your Immich server.",
+      "The address this frame has inside the VPN. Use the address assigned to this peer on your WireGuard server.",
       15, isValidWireguardAddress, "Enter an IPv4 address such as 192.168.88.200."
     ));
     detailsBody.appendChild(textField(
       "Network Mask", "wireguard_netmask", "255.255.255.0",
-      "Only traffic inside this network is sent through the VPN. Use the mask of the network Immich is on.",
+      "The subnet mask for the frame’s VPN address. Add remote networks under Allowed IPs.",
       15, isValidIpv4Netmask, "Enter a netmask such as 255.255.255.0."
     ));
     detailsBody.appendChild(textField(
       "Allowed IPs", "wireguard_allowed_ips", "192.168.88.0/24",
-      "Networks reachable through the VPN, separated by commas (up to 4).",
+      "Up to 4 networks to route through the VPN, separated by commas. Directly connected Wi-Fi networks take priority.",
       100,
       function (value) { return !!normalizeWireguardAllowedIps(value); },
       "Enter up to 4 networks such as 192.168.88.0/24.",
@@ -710,7 +696,7 @@
       updateFilterBadge();
     }
 
-    var filtersInfoBanner = makeMemoriesInfoBanner();
+    var filtersInfoBanner = makeSettingInfoBanner("Using Memories disables any configured filters");
     filtersInfoBanner.style.display = memoriesActive ? "" : "none";
     body.appendChild(filtersInfoBanner);
     appendDateFilterControls(body, updateFilterBadge);

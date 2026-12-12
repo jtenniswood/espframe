@@ -5,6 +5,7 @@
 
 using esphome::espframe::EPaperSchedule;
 using Action = EPaperSchedule::Action;
+using Setup = EPaperSchedule::Setup;
 
 int main() {
   esphome::espframe::EPaperAlbumPages album_pages;
@@ -87,17 +88,24 @@ int main() {
   daily.fetch_failed(EPaperSchedule::MAINTENANCE_MS);
   assert(daily.next_action(EPaperSchedule::MAINTENANCE_MS, true) == Action::REFRESH_LAST_FRAME);
 
+  // A configured device that starts offline can show the recovery AP.
+  // Do not refresh on every poll, or overwrite a photo during an outage.
   EPaperSchedule setup;
-  assert(setup.next_action(0, false, true) == Action::NONE);
+  assert(setup.next_action(0, false) == Action::NONE);
+  assert(setup.next_action(50, false, Setup::AVAILABLE) == Action::REFRESH_LAST_FRAME);
   setup.start_refresh(50);
   setup.finish_refresh(100, false);
-  assert(setup.next_action(180099, false, true) == Action::NONE);
-  assert(setup.next_action(180100, false, true) == Action::REFRESH_LAST_FRAME);
-  assert(setup.next_action(180100, true, true) == Action::FETCH_PHOTO);
+  assert(!setup.has_photo());
+  assert(setup.next_action(180099, false, Setup::CHANGED) == Action::NONE);
+  assert(setup.next_action(180100, false, Setup::AVAILABLE) == Action::NONE);
+  assert(setup.next_action(180100, false, Setup::CHANGED) == Action::REFRESH_LAST_FRAME);
+  assert(setup.next_action(180100, true, Setup::CHANGED) == Action::FETCH_PHOTO);
   setup.finish_refresh(180200, false);
-  assert(setup.next_action(360200, false, false) == Action::NONE);
+  assert(setup.next_action(360200, false, Setup::AVAILABLE) == Action::NONE);
+  assert(setup.next_action(360200, false, Setup::CHANGED) == Action::REFRESH_LAST_FRAME);
   setup.finish_refresh(360300, true);
-  assert(setup.next_action(540300, false, true) == Action::NONE);
+  assert(setup.has_photo());
+  assert(setup.next_action(540300, false, Setup::CHANGED) == Action::NONE);
 
   EPaperSchedule recovery;
   assert(!recovery.can_reuse_photo());

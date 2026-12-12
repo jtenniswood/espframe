@@ -200,6 +200,7 @@
       };
     }
     async legacyPost(e, t) {
+      if (this.resetAccepted) throw new EspframeApiError("conflict", "reset_pending", 409, "reset_pending");
       return this.requestWith(e, t === void 0 ? { method: "POST" } : {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -262,12 +263,11 @@
       });
     }
     post(e, t) {
-      if (this.resetAccepted) return Promise.reject(new EspframeApiError("conflict", "reset_pending", 409, "reset_pending"));
       const n = t ? "?" + new URLSearchParams(Object.entries(t).map(([i, r]) => [i, String(r)])).toString() : "";
       return this.enqueue(() => this.legacyPost(e + n));
     }
     postText(e, t, n = false) {
-      return this.resetAccepted ? Promise.reject(new EspframeApiError("conflict", "reset_pending", 409, "reset_pending")) : this.enqueue(() => {
+      return this.enqueue(() => {
         const i = new URLSearchParams({ value: t }).toString(), r = n && (e + "?" + i).length <= 120 ? "?" + i : "";
         return this.legacyPost(e + r, i);
       });
@@ -469,7 +469,7 @@
   var FIRMWARE_MANIFEST_URLS = { "stable": "https://jtenniswood.github.io/espframe/firmware/manifest.json", "devices": { "immich-frame": { "stable": "https://jtenniswood.github.io/espframe/firmware/manifest.json", "beta": "https://jtenniswood.github.io/espframe/firmware/beta/manifest.json" }, "immich-frame-v2": { "stable": "https://jtenniswood.github.io/espframe/firmware/jc8012p4a1-v2/manifest.json", "beta": "https://jtenniswood.github.io/espframe/firmware/jc8012p4a1-v2/beta/manifest.json" }, "immich-frame-v3": { "stable": "https://jtenniswood.github.io/espframe/firmware/jc8012p4a1-v3/manifest.json", "beta": "https://jtenniswood.github.io/espframe/firmware/jc8012p4a1-v3/beta/manifest.json" }, "seeed-ee03": { "stable": "https://jtenniswood.github.io/espframe/firmware/seeed-ee03/manifest.json", "beta": "https://jtenniswood.github.io/espframe/firmware/seeed-ee03/beta/manifest.json" } } };
   var DOCS_BASE_URL = "https://jtenniswood.github.io/espframe";
   var WEB_UI_TABS = [{ "id": "immich", "label": "Immich" }, { "id": "settings", "label": "Device" }, { "id": "logs", "label": "Logs" }];
-  var WEB_UI_CARDS = [{ "id": "connection", "label": "Connection", "tab": "immich", "section": "", "function": "makeConnectionCard", "settings": ["conn_timeout"], "staticEntities": ["wireguard_enabled", "wireguard_endpoint", "wireguard_port", "wireguard_address", "wireguard_netmask", "wireguard_allowed_ips", "wireguard_peer_public_key", "wireguard_connected", "wireguard_tunnel_enabled", "wireguard_handshake_age"], "manualEntities": ["immich_url", "api_key", "wireguard_private_key"] }, { "id": "frequency", "label": "Frequency", "tab": "immich", "section": "", "function": "makeFrequencyCard", "settings": ["interval", "slideshow_progress_ring_enabled"], "staticEntities": [], "manualEntities": [] }, { "id": "portrait_pairing", "label": "Portrait Pairing", "tab": "immich", "section": "", "function": "makePortraitPairingCard", "settings": ["portrait_pairing", "portrait_pairs_only", "portrait_pairing_range"], "staticEntities": [], "manualEntities": [] }, { "id": "memories", "label": "Memories", "tab": "immich", "section": "", "function": "makeMemoriesCard", "settings": ["memories_window", "memories_fallback"], "staticEntities": ["memories_migration_notice"], "manualEntities": [] }, { "id": "photo_source", "label": "Filters", "tab": "immich", "section": "", "function": "makeFiltersCard", "settings": ["photo_source", "albums_enabled", "people_enabled", "tags_enabled", "date_filter_enabled", "date_filter_mode", "date_from", "date_to", "relative_amount", "relative_unit", "favorites_enabled", "rating_enabled", "location_enabled", "inclusion_matching", "album_matching", "person_matching", "tag_matching", "favorite_mode", "minimum_rating", "filter_country", "filter_state", "filter_city", "album_order"], "staticEntities": ["album_ids", "album_labels", "person_ids", "person_labels", "tag_ids", "tag_labels", "excluded_album_ids", "excluded_album_labels", "excluded_person_ids", "excluded_person_labels", "excluded_tag_ids", "excluded_tag_labels", "immich_server_version", "immich_capability_status"], "manualEntities": ["apply_photo_source"] }, { "id": "layout", "label": "Photo Display", "tab": "immich", "section": "", "function": "makeLayoutCard", "settings": ["photo_orientation", "display_mode", "transition", "transition_speed"], "staticEntities": [], "manualEntities": [] }, { "id": "metadata", "label": "Display", "tab": "immich", "section": "", "function": "makeMetadataCard", "settings": ["photo_metadata_date_enabled", "photo_metadata_location_enabled", "photo_metadata_date_format", "photo_metadata_date_taken_format"], "staticEntities": ["show_clock"], "manualEntities": [] }, { "id": "screen_brightness", "label": "Screen Brightness", "tab": "settings", "section": "Display", "function": "makeScreenBrightnessCard", "settings": ["brightness_day", "brightness_night", "brightness_morning_transition", "brightness_evening_transition"], "staticEntities": ["sunrise", "sunset"], "manualEntities": [] }, { "id": "screen_tone", "label": "Screen Tone", "tab": "settings", "section": "Display", "function": "makeScreenToneCard", "settings": ["base_tone_enabled", "base_tone", "warm_tones_enabled", "warm_tone_intensity", "warm_tone_override"], "staticEntities": [], "manualEntities": [] }, { "id": "rotation", "label": "Rotation", "tab": "settings", "section": "Display", "function": "makeRotationCard", "settings": ["screen_rotation"], "staticEntities": ["developer_features_enabled"], "manualEntities": [] }, { "id": "clock", "label": "Clock", "tab": "settings", "section": "Display", "function": "makeClockCard", "settings": ["clock_format"], "staticEntities": ["timezone", "ntp_server_1", "ntp_server_2", "ntp_server_3"], "manualEntities": [] }, { "id": "night_schedule", "label": "Night Schedule", "tab": "settings", "section": "Sleep & Schedule", "function": "makeNightScheduleCard", "settings": ["schedule_enabled", "schedule_on_hour", "schedule_off_hour", "schedule_wake_timeout"], "staticEntities": ["sunrise", "sunset"], "manualEntities": [] }, { "id": "device_language", "label": "Language", "tab": "settings", "section": "Preferences", "function": "makeLanguageCard", "settings": ["device_language"], "staticEntities": [], "manualEntities": [] }, { "id": "frame_name", "label": "Frame Name", "tab": "settings", "section": "Preferences", "function": "makeFrameNameCard", "settings": [], "staticEntities": [], "manualEntities": [] }, { "id": "backup", "label": "Backup", "tab": "settings", "section": "System", "function": "makeBackupCard", "settings": [], "staticEntities": [], "manualEntities": [] }, { "id": "firmware", "label": "Firmware", "tab": "settings", "section": "System", "function": "makeFirmwareCard", "settings": ["update_frequency", "auto_update", "c6_auto_update"], "staticEntities": ["firmware_device", "firmware", "c6_current_firmware", "c6_available_firmware", "c6_update_status"], "manualEntities": ["update", "firmware_prepare_upload", "firmware_cancel_upload", "firmware_check", "c6_firmware_check", "c6_firmware_install"] }, { "id": "device_reboot", "label": "Device Reboot", "tab": "settings", "section": "System", "function": "makeDeviceRebootCard", "settings": [], "staticEntities": [], "manualEntities": ["reboot_screen"] }, { "id": "factory_reset", "label": "Reset", "tab": "settings", "section": "System", "function": "makeResetCard", "settings": [], "staticEntities": [], "manualEntities": [] }, { "id": "developer", "label": "Developer", "tab": "settings", "section": "System", "function": "makeDeveloperCard", "settings": [], "staticEntities": ["developer_features_enabled"], "manualEntities": [] }];
+  var WEB_UI_CARDS = [{ "id": "connection", "label": "Connection", "tab": "immich", "section": "", "function": "makeConnectionCard", "settings": ["conn_timeout"], "staticEntities": ["wireguard_enabled", "wireguard_endpoint", "wireguard_port", "wireguard_address", "wireguard_netmask", "wireguard_allowed_ips", "wireguard_peer_public_key", "wireguard_connected", "wireguard_tunnel_enabled", "wireguard_handshake_age"], "manualEntities": ["immich_url", "api_key", "wireguard_private_key"] }, { "id": "frequency", "label": "Frequency", "tab": "immich", "section": "", "function": "makeFrequencyCard", "settings": ["interval", "slideshow_progress_ring_enabled"], "staticEntities": [], "manualEntities": [] }, { "id": "portrait_pairing", "label": "Portrait Pairing", "tab": "immich", "section": "", "function": "makePortraitPairingCard", "settings": ["portrait_pairing", "portrait_pairs_only", "portrait_pairing_range"], "staticEntities": [], "manualEntities": [] }, { "id": "memories", "label": "Memories", "tab": "immich", "section": "", "function": "makeMemoriesCard", "settings": ["memories_window", "memories_fallback"], "staticEntities": ["memories_migration_notice"], "manualEntities": [] }, { "id": "photo_source", "label": "Filters", "tab": "immich", "section": "", "function": "makeFiltersCard", "settings": ["photo_source", "albums_enabled", "people_enabled", "tags_enabled", "date_filter_enabled", "date_filter_mode", "date_from", "date_to", "relative_amount", "relative_unit", "favorites_enabled", "rating_enabled", "location_enabled", "inclusion_matching", "album_matching", "person_matching", "tag_matching", "favorite_mode", "minimum_rating", "filter_country", "filter_state", "filter_city", "album_order"], "staticEntities": ["album_ids", "album_labels", "person_ids", "person_labels", "tag_ids", "tag_labels", "excluded_album_ids", "excluded_album_labels", "excluded_person_ids", "excluded_person_labels", "excluded_tag_ids", "excluded_tag_labels", "immich_server_version", "immich_capability_status"], "manualEntities": ["apply_photo_source"] }, { "id": "layout", "label": "Photo Display", "tab": "immich", "section": "", "function": "makeLayoutCard", "settings": ["photo_orientation", "display_mode", "transition", "transition_speed"], "staticEntities": [], "manualEntities": [] }, { "id": "metadata", "label": "Display", "tab": "immich", "section": "", "function": "makeMetadataCard", "settings": ["photo_metadata_date_enabled", "photo_metadata_location_enabled", "photo_metadata_date_format", "photo_metadata_date_taken_format"], "staticEntities": ["show_clock"], "manualEntities": [] }, { "id": "screen_brightness", "label": "Screen Brightness", "tab": "settings", "section": "Display", "function": "makeScreenBrightnessCard", "settings": ["brightness_day", "brightness_night", "brightness_morning_transition", "brightness_evening_transition"], "staticEntities": ["sunrise", "sunset"], "manualEntities": [] }, { "id": "screen_tone", "label": "Screen Tone", "tab": "settings", "section": "Display", "function": "makeScreenToneCard", "settings": ["base_tone_enabled", "base_tone", "warm_tones_enabled", "warm_tone_intensity", "warm_tone_override"], "staticEntities": [], "manualEntities": [] }, { "id": "rotation", "label": "Rotation", "tab": "settings", "section": "Display", "function": "makeRotationCard", "settings": ["screen_rotation"], "staticEntities": ["developer_features_enabled"], "manualEntities": [] }, { "id": "clock", "label": "Clock", "tab": "settings", "section": "Display", "function": "makeClockCard", "settings": ["clock_format"], "staticEntities": ["timezone", "ntp_server_1", "ntp_server_2", "ntp_server_3"], "manualEntities": [] }, { "id": "night_schedule", "label": "Night Schedule", "tab": "settings", "section": "Sleep & Schedule", "function": "makeNightScheduleCard", "settings": ["schedule_enabled", "schedule_on_hour", "schedule_off_hour", "schedule_wake_timeout"], "staticEntities": ["sunrise", "sunset"], "manualEntities": [] }, { "id": "device_language", "label": "Language", "tab": "settings", "section": "Preferences", "function": "makeLanguageCard", "settings": ["device_language"], "staticEntities": [], "manualEntities": [] }, { "id": "frame_name", "label": "Frame Name", "tab": "settings", "section": "Preferences", "function": "makeFrameNameCard", "settings": [], "staticEntities": [], "manualEntities": [] }, { "id": "backup", "label": "Backup", "tab": "settings", "section": "System", "function": "makeBackupCard", "settings": [], "staticEntities": [], "manualEntities": [] }, { "id": "firmware", "label": "Firmware", "tab": "settings", "section": "System", "function": "makeFirmwareCard", "settings": ["update_frequency", "auto_update", "c6_auto_update"], "staticEntities": ["firmware_device", "firmware", "c6_current_firmware", "c6_available_firmware", "c6_update_status"], "manualEntities": ["update", "firmware_prepare_upload", "firmware_cancel_upload", "firmware_check", "c6_firmware_check", "c6_firmware_install"] }, { "id": "device_reboot", "label": "Device Reboot", "tab": "settings", "section": "System", "function": "makeDeviceRebootCard", "settings": [], "staticEntities": [], "manualEntities": ["reboot_screen"] }, { "id": "wifi_settings", "label": "Wi-Fi", "tab": "settings", "section": "System", "function": "makeWifiSettingsCard", "settings": [], "staticEntities": [], "manualEntities": [] }, { "id": "factory_reset", "label": "Reset", "tab": "settings", "section": "System", "function": "makeResetCard", "settings": [], "staticEntities": [], "manualEntities": [] }, { "id": "developer", "label": "Developer", "tab": "settings", "section": "System", "function": "makeDeveloperCard", "settings": [], "staticEntities": ["developer_features_enabled"], "manualEntities": [] }];
   var WEB_UI_LOGS_RETAINED_LINES = 1e3;
   var SUPPORT_URL = "https://www.buymeacoffee.com/jtenniswood";
   var SUPPORT_BUTTON_IMAGE_DATA_URI = "data:image/webp;base64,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";
@@ -1604,18 +1604,6 @@
   }
   var syncMemoryFilterUi = function() {
   };
-  function makeMemoriesInfoBanner() {
-    var banner = el("div", "setting-info-banner");
-    banner.setAttribute("role", "note");
-    var icon = el("span", "setting-info-banner-icon");
-    icon.textContent = "i";
-    icon.setAttribute("aria-hidden", "true");
-    var message = el("span");
-    message.textContent = "Using Memories disables any configured filters";
-    banner.appendChild(icon);
-    banner.appendChild(message);
-    return banner;
-  }
   function hasConfiguredPhotoFilters() {
     return [
       "date_filter_enabled",
@@ -1632,7 +1620,7 @@
   function makeMemoriesCard() {
     var body = el("div");
     var memoriesActive = S2.photo_source === "Memories";
-    var infoBanner = makeMemoriesInfoBanner();
+    var infoBanner = makeSettingInfoBanner("Using Memories disables any configured filters");
     var memoriesBadge = makeBadge(memoriesActive);
     var memoriesSecondaryFields = [];
     function setMemoriesSecondaryVisibility(visible) {
@@ -1947,7 +1935,7 @@
       "Frame Address",
       "wireguard_address",
       "192.168.88.200",
-      "The address this frame has inside the VPN. It must match the peer you create on the server. Choose an unused address in the same network as your Immich server.",
+      "The address this frame has inside the VPN. Use the address assigned to this peer on your WireGuard server.",
       15,
       L,
       "Enter an IPv4 address such as 192.168.88.200."
@@ -1956,7 +1944,7 @@
       "Network Mask",
       "wireguard_netmask",
       "255.255.255.0",
-      "Only traffic inside this network is sent through the VPN. Use the mask of the network Immich is on.",
+      "The subnet mask for the frame\u2019s VPN address. Add remote networks under Allowed IPs.",
       15,
       S,
       "Enter a netmask such as 255.255.255.0."
@@ -1965,7 +1953,7 @@
       "Allowed IPs",
       "wireguard_allowed_ips",
       "192.168.88.0/24",
-      "Networks reachable through the VPN, separated by commas (up to 4).",
+      "Up to 4 networks to route through the VPN, separated by commas. Directly connected Wi-Fi networks take priority.",
       100,
       function(value) {
         return !!x(value);
@@ -2184,7 +2172,7 @@
       if (filterCard) filterCard.classList.toggle("memory-filter-disabled", memoriesActive);
       updateFilterBadge();
     }
-    var filtersInfoBanner = makeMemoriesInfoBanner();
+    var filtersInfoBanner = makeSettingInfoBanner("Using Memories disables any configured filters");
     filtersInfoBanner.style.display = memoriesActive ? "" : "none";
     body.appendChild(filtersInfoBanner);
     appendDateFilterControls(body, updateFilterBadge);
@@ -3349,7 +3337,7 @@
     }).catch(function() {
       return null;
     });
-    var publicCheck = fetchPublicFirmwareVersions();
+    var publicCheck = isEpaperDisplay() ? Promise.resolve([]) : fetchPublicFirmwareVersions();
     Promise.all([deviceCheck, publicCheck]).then(function(results) {
       var data = firmwareUpdateResponseResolved(results[0]) ? results[0] : null;
       var publicVersions = results[1];
@@ -3403,7 +3391,7 @@
   }
   function makeFirmwareCard() {
     var showAppFirmware = !nativeAdmin || hasWritableSetting("auto_update") && hasWritableSetting("update_frequency");
-    var showWifiFirmware = !isEpaperDisplay() && (!nativeAdmin || hasWritableSetting("c6_auto_update"));
+    var showWifiFirmware = !nativeAdmin || hasWritableSetting("c6_auto_update");
     if (!showAppFirmware && !showWifiFirmware) return null;
     var requestWifiFirmware = null;
     var fwBody = el("div", "fw-body");
@@ -3439,6 +3427,14 @@
     var updateBadge = makeDisclosureBadge("Update available", "Firmware update available");
     els.firmwareUpdatesBadge = updateBadge;
     if (showAppFirmware) subpanels.appendChild(makeInlineDisclosure("Firmware updates", updateBody, false, updateBadge));
+    fwBody.appendChild(subpanels);
+    var cardBadge = makeBadge(false, "Update available", "Firmware update available");
+    els.firmwareCardBadge = cardBadge;
+    var firmwareCard = makeCollapsibleCard("Firmware", fwBody, true, cardBadge);
+    if (isEpaperDisplay()) {
+      refreshFirmwareUi();
+      return firmwareCard;
+    }
     var autoBody = el("div");
     var autoBadge = makeDisclosureBadge("On", "Automatic firmware updates on");
     var autoToggle = toggleSettingRow({
@@ -3465,7 +3461,7 @@
     autoBody.appendChild(frequencyField);
     els.fwFrequencyField = frequencyField;
     els.autoUpdateBadge = autoBadge;
-    if (showAppFirmware && !isEpaperDisplay()) subpanels.appendChild(makeInlineDisclosure("Auto updates", autoBody, false, autoBadge));
+    if (showAppFirmware) subpanels.appendChild(makeInlineDisclosure("Auto updates", autoBody, false, autoBadge));
     var wifiBody = el("div");
     var c6CurrentRow = el("div", "fw-row");
     c6CurrentRow.appendChild(textLabel("Current", ""));
@@ -3559,11 +3555,7 @@
     els.fwPreviousInstallBtn = previousInstall;
     var previousPanel = makeInlineDisclosure("Previous firmware", previousBody, false);
     els.fwPreviousPanel = previousPanel;
-    if (showAppFirmware && !isEpaperDisplay()) subpanels.appendChild(previousPanel);
-    fwBody.appendChild(subpanels);
-    var cardBadge = makeBadge(false, "Update available", "Firmware update available");
-    els.firmwareCardBadge = cardBadge;
-    var firmwareCard = makeCollapsibleCard("Firmware", fwBody, true, cardBadge);
+    if (showAppFirmware) subpanels.appendChild(previousPanel);
     if (nativeAdmin) {
       if (showAppFirmware)
         nativeFirmware = window["espframeNativeFirmware"](firmwareCard, S2, refreshFirmwareUi, compareFirmwareVersions, showBanner);
@@ -3571,7 +3563,7 @@
         requestWifiFirmware = window["espframeNativeWifiFirmware"](firmwareCard, S2, refreshC6FirmwareUi, showBanner);
         refreshC6FirmwareUi();
       }
-    } else if (!isEpaperDisplay()) {
+    } else {
       refreshC6FirmwareUi();
       fetchPublicFirmwareVersions();
       var migrationNotice = el("p", "fw-status");
@@ -3739,6 +3731,18 @@
     }).field);
     return makeCollapsibleCard("Developer", devBody, true, devBadge);
   }
+  function makeSettingInfoBanner(text) {
+    var banner = el("div", "setting-info-banner");
+    banner.setAttribute("role", "note");
+    var icon = el("span", "setting-info-banner-icon");
+    icon.textContent = "i";
+    icon.setAttribute("aria-hidden", "true");
+    var message = el("span");
+    message.textContent = text;
+    banner.appendChild(icon);
+    banner.appendChild(message);
+    return banner;
+  }
   function appendCards(parent, cards) {
     cards.forEach(function(card) {
       if (card) parent.appendChild(card);
@@ -3764,6 +3768,7 @@
       makeResetCard,
       makeDeveloperCard,
       makeFrameNameCard,
+      makeWifiSettingsCard,
       makeBackupCard
     };
   }
@@ -3786,6 +3791,7 @@
       "makeFrameNameCard",
       "makeBackupCard",
       "makeFirmwareCard",
+      "makeWifiSettingsCard",
       "makeResetCard",
       "makeFiltersCard",
       "makeMemoriesCard"
@@ -3856,6 +3862,7 @@
       { section: "System", element: makeBackupCard() },
       { section: "System", element: makeFirmwareCard() },
       { section: "System", element: makeDeviceRebootCard() },
+      { section: "System", element: makeWifiSettingsCard() },
       { section: "System", element: makeResetCard() },
       { section: "System", element: makeDeveloperCard() }
     ];
@@ -4693,6 +4700,211 @@
       dialog.showModal();
     });
   }
+  var wifiSettings = null;
+  var wifiSettingsChanged = false;
+  var nearbyWifiNetworks = null;
+  async function requestWifiSettings(form) {
+    var response = await fetch("/espframe/api/v1/wifi", form ? {
+      cache: "no-store",
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: form.toString()
+    } : { cache: "no-store" });
+    if (!response.ok) {
+      var message = response.status === 400 || response.status === 409 ? await response.text() : "";
+      throw new Error(message || "Wi-Fi settings are unavailable. Please retry.");
+    }
+    var data = await response.json();
+    if (!isObject(data) || typeof data.primary_ssid !== "string") {
+      throw new Error("Wi-Fi settings are unavailable.");
+    }
+    return {
+      primary_ssid: data.primary_ssid,
+      primary_password_saved: data.primary_password_saved === true
+    };
+  }
+  async function loadWifiSettings() {
+    try {
+      wifiSettings = await requestWifiSettings();
+      if (rendered) renderSettingsAfterEditing();
+    } catch (_2) {
+    }
+  }
+  function makeWifiSettingsCard() {
+    if (!wifiSettings) return null;
+    var body = el("div", "fw-body");
+    var status = el("p", "field-hint");
+    var scanStatus = el("p", "field-hint");
+    var feedback = el("div");
+    feedback.style.flex = "1 1 180px";
+    feedback.hidden = true;
+    feedback.append(scanStatus, status);
+    [scanStatus, status].forEach(function(message) {
+      message.hidden = true;
+      message.style.margin = "0";
+      message.setAttribute("role", "status");
+    });
+    function showFeedback(element, message) {
+      element.textContent = message;
+      element.hidden = !message;
+      feedback.hidden = !scanStatus.textContent && !status.textContent;
+    }
+    if (wifiSettingsChanged) showFeedback(status, "Network saved. Restart the frame to apply the change.");
+    var nearby = document.createElement("select");
+    nearby.id = "wifi-network";
+    var ssid = document.createElement("input");
+    ssid.id = "wifi-ssid";
+    ssid.type = "text";
+    ssid.spellcheck = false;
+    ssid.autocomplete = "off";
+    ssid.required = true;
+    var password = document.createElement("input");
+    password.id = "wifi-password";
+    password.type = "password";
+    password.autocomplete = "new-password";
+    password.placeholder = "Leave blank if this network has no password";
+    var passwordHint = el("p", "field-hint");
+    passwordHint.textContent = "Type a new password to replace the saved one.";
+    var keepSavedPassword = false;
+    var manualField = wifiField("Network name (SSID)", ssid);
+    function populateNetworks(selected) {
+      var current = wifiSettings.primary_ssid;
+      var names = Array.from(new Set((current ? [current] : []).concat(nearbyWifiNetworks || [])));
+      nearby.replaceChildren(new Option("Enter a network name", "-1"));
+      names.forEach(function(name, index) {
+        nearby.add(new Option(name, String(index)));
+      });
+      nearby.value = String(names.indexOf(selected));
+      manualField.hidden = nearby.value !== "-1";
+    }
+    async function scanNetworks() {
+      scan.disabled = true;
+      showFeedback(scanStatus, "Looking for nearby networks\u2026");
+      try {
+        var response = await fetch("/espframe/api/v1/wifi/networks", { method: "POST", cache: "no-store" });
+        if (!response.ok) throw new Error();
+        var data = await response.json();
+        if (!Array.isArray(data.networks)) throw new Error();
+        nearbyWifiNetworks = data.networks.filter(function(name) {
+          return typeof name === "string" && name.length > 0;
+        });
+        populateNetworks(nearby.value === "-1" ? "" : ssid.value);
+        showFeedback(scanStatus, nearbyWifiNetworks.length ? "" : "No nearby networks found. You can enter the name manually.");
+      } catch (_2) {
+        showFeedback(scanStatus, "Couldn\u2019t list nearby networks. You can enter the name manually.");
+      } finally {
+        scan.disabled = false;
+      }
+    }
+    var scan = button(nativeAdmin ? "Scan networks" : "List networks", "btn btn-secondary", scanNetworks);
+    ["focus", "beforeinput"].forEach(function(event) {
+      password.addEventListener(event, function() {
+        if (keepSavedPassword) password.select();
+      });
+    });
+    password.addEventListener("input", function() {
+      keepSavedPassword = false;
+      passwordHint.hidden = true;
+    });
+    ssid.addEventListener("input", function() {
+      if (keepSavedPassword && ssid.value !== wifiSettings.primary_ssid) {
+        keepSavedPassword = false;
+        password.value = "";
+        passwordHint.hidden = true;
+      }
+    });
+    nearby.addEventListener("change", function() {
+      manualField.hidden = nearby.value !== "-1";
+      ssid.value = manualField.hidden ? nearby.selectedOptions[0].textContent : "";
+      showPassword();
+      if (!manualField.hidden) ssid.focus();
+    });
+    var save = button("Save network", "btn btn-primary", function() {
+      void saveNetwork();
+    });
+    var restart = button("Restart frame", "btn btn-secondary", async function() {
+      restart.disabled = true;
+      showFeedback(status, "Restarting. If the frame can\u2019t connect, wait about 90 seconds and join the setup hotspot shown on its screen to correct the Wi-Fi details.");
+      try {
+        await apiClient.waitForWrites();
+        await rebootFrame();
+      } catch (_2) {
+        showFeedback(status, "Network saved. Choose Restart frame to try again.");
+        restart.disabled = false;
+      }
+    });
+    function showPassword() {
+      keepSavedPassword = !!ssid.value && ssid.value === wifiSettings.primary_ssid && wifiSettings.primary_password_saved;
+      password.value = keepSavedPassword ? "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022" : "";
+      passwordHint.hidden = !keepSavedPassword;
+    }
+    function showNetwork() {
+      ssid.value = wifiSettings.primary_ssid;
+      populateNetworks(ssid.value);
+      showPassword();
+      restart.hidden = !wifiSettingsChanged;
+    }
+    async function saveNetwork() {
+      if (!ssid.value) {
+        showFeedback(status, "Choose a Wi-Fi network or enter its name.");
+        ssid.focus();
+        return;
+      }
+      var form = new URLSearchParams({ ssid: ssid.value });
+      if (keepSavedPassword) form.set("keep_password", "1");
+      else form.set("password", password.value);
+      var controls = [nearby, ssid, password, save, restart];
+      controls.forEach(function(control) {
+        control.disabled = true;
+      });
+      try {
+        wifiSettings = await requestWifiSettings(form);
+        wifiSettingsChanged = true;
+        showFeedback(status, "Network saved. Restart the frame to apply the change.");
+        showNetwork();
+      } catch (error) {
+        showFeedback(status, error instanceof Error ? error.message : "Could not save the network.");
+      } finally {
+        controls.forEach(function(control) {
+          control.disabled = false;
+        });
+      }
+    }
+    function wifiField(label, input2) {
+      var row = field(label);
+      row.querySelector("label").htmlFor = input2.id;
+      row.appendChild(input2);
+      return row;
+    }
+    var actions = el("div", "frame-name-row");
+    actions.style.justifyContent = "flex-end";
+    actions.style.flexWrap = "wrap";
+    var networkActions = el("div", "frame-name-row");
+    networkActions.style.justifyContent = "flex-end";
+    networkActions.append(scan, save);
+    actions.append(restart, networkActions);
+    var footer = el("div", "frame-name-row mt-12");
+    footer.style.justifyContent = "flex-end";
+    footer.style.flexWrap = "wrap";
+    footer.append(feedback, actions);
+    var explanation = makeSettingInfoBanner("Restart after saving. If the frame can\u2019t connect, join the setup hotspot shown on its screen to correct the Wi-Fi settings.");
+    explanation.style.marginBottom = "0";
+    var passwordField = wifiField("Password", password);
+    passwordField.appendChild(passwordHint);
+    body.append(
+      explanation,
+      wifiField("Wi-Fi network", nearby),
+      manualField,
+      passwordField,
+      footer
+    );
+    showNetwork();
+    var card = makeCollapsibleCard("Wi-Fi", body, !wifiSettingsChanged);
+    card.querySelector(".card-toggle").addEventListener("click", function() {
+      if (!card.classList.contains("collapsed") && nearbyWifiNetworks === null && !scan.disabled) void scanNetworks();
+    });
+    return card;
+  }
   function isBrightnessTransition(key) {
     return key === "brightness_morning_transition" || key === "brightness_evening_transition";
   }
@@ -5262,4 +5474,5 @@
     startNativeSettingsSync();
   } else initSSE();
   loadFrameIdentity();
+  loadWifiSettings();
 })();

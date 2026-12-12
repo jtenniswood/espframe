@@ -155,6 +155,7 @@ struct Settings : PhotoFeedSettings, PhotoConnectionSettings {
   static UsbSaveResult save_usb(const char *json, std::optional<uint32_t> expected_epoch,
                                 StockSettingsRequest request = {}, StockSettings (*read_stock)(StockSettingsRequest) = nullptr);
   static bool save_wifi(const WifiCredentials &wifi, uint32_t expected_epoch);
+  static UpdateResult update_wifi(const WifiCredentials &wifi, bool keep_password);
   static bool save_slide_interval(uint32_t seconds, std::string_view paired_key);
   static bool save_photo_preset(PhotoPreset preset, std::string_view paired_key);
   static bool save_connection_timeout(uint32_t seconds, std::string_view paired_key);

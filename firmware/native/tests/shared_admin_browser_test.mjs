@@ -1,3 +1,4 @@
+import { runInNewContext } from 'node:vm'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
@@ -17,11 +18,51 @@ const configuration = '/espframe/api/v1/configuration'
 const resetPath = '/espframe/api/v1/reset'
 const releasePath = '/api/firmware/releases'
 const wifiPath = '/api/firmware/wifi'
+// Drive the timers directly so stale responses can arrive after an install POST.
+{
+  const window = {}
+  const document = { hidden: true }
+  const timers = new Set()
+  const pending = []
+  runInNewContext(cards, {
+    window, document, AbortSignal,
+    setTimeout(callback) { timers.add(callback); return callback },
+    clearTimeout(callback) { timers.delete(callback) },
+    fetch(path, options) {
+      if (options.method === 'POST') return Promise.resolve({ ok: true })
+      return new Promise(resolve => pending.push({ path, resolve }))
+    },
+  })
+  function tick() {
+    const callbacks = [...timers]
+    timers.clear()
+    return Promise.all(callbacks.map(callback => callback()))
+  }
+  const card = { isConnected: true }
+  const state = { c6_available_firmware: '2.12.9' }
+  const noop = () => {}
+  const install = window.espframeNativeWifiFirmware(card, state, noop, noop)
+  window.espframeNativeFirmware(card, state, noop, () => 0, noop)
+  await tick()
+  assert.equal(pending.length, 0, 'hidden tabs should skip both firmware reads')
+  document.hidden = false
+  const reads = tick()
+  assert.deepEqual(pending.map(item => item.path), [wifiPath, releasePath])
+  await install(true)
+  pending[0].resolve({ ok: true, json: async () => ({ current: '2.12.8', status: 'ready' }) })
+  pending[1].resolve({ ok: false })
+  await reads
+  assert.equal(state.c6_firmware_installing, true, 'a pre-install reply cannot report a rollback')
+  assert.equal(timers.size, 2)
+}
+
 const writes = []
 const deviceActions = []
 const logPositions = []
 const releaseRequests = []
 const wifiRequests = []
+const wifiNetworkWrites = []
+const wifiNetworks = { primary_ssid: 'Home', primary_password_saved: true }
 const unexpected = []
 let restartPending = false
 let restartsObserved = 0
@@ -554,6 +595,23 @@ const browserTest = String.raw`
     button(clock, 'Advanced').click()
     change(setting(clock, 'NTP Server 2'), 'time.example.test')
     await until(() => savedValue('ntp_server_2', 'time.example.test'), 'the saved NTP server')
+    await until(() => document.querySelector('#wifi-network'), 'the Wi-Fi settings card')
+    const wifiSettings = openCard('Wi-Fi')
+    if (wifiSettings.closest('.settings-section')?.querySelector('.settings-section-title')?.textContent !== 'System' ||
+        wifiSettings.nextElementSibling?.querySelector('.card-toggle')?.textContent !== 'Factory Reset')
+      throw new Error('Wi-Fi must appear immediately above Factory Reset in System')
+    if (wifiSettings.querySelector('#wifi-profile')) throw new Error('The Wi-Fi card should edit one network')
+    const ssid = wifiSettings.querySelector('#wifi-ssid')
+    const password = wifiSettings.querySelector('#wifi-password')
+    if (ssid.value !== 'Home' || password.value !== '••••••••') throw new Error('Wi-Fi settings must mask saved passwords')
+    const nearby = wifiSettings.querySelector('#wifi-network')
+    const family = () => [...nearby.options].find(option => option.textContent === 'Family & friends')
+    await until(() => family(), 'the list of nearby networks')
+    change(nearby, family().value)
+    password.value = 'fixture password+'
+    password.dispatchEvent(new Event('input'))
+    button(wifiSettings, 'Save network').click()
+    await until(() => password.value === '••••••••' && ssid.value === 'Family & friends', 'the saved Wi-Fi network')
     const reboot = button(openCard('Device Reboot'), 'Reboot Screen')
     reboot.click()
     await until(() => !reboot.disabled, 'the reboot action')
@@ -742,6 +800,22 @@ const server = createServer(async (req, res) => {
       ++bootChecks
       if (bootChecks > 1) release.status = 'ready'
       return json({ boot_verified: bootChecks > 1 })
+    case '/espframe/api/v1/wifi/networks':
+      assert.equal(req.method, 'POST')
+      return json({ networks: ['Home', 'Family & friends'] })
+    case '/espframe/api/v1/wifi':
+      if (req.method === 'POST') {
+        assert.equal(req.headers['content-type'], 'application/x-www-form-urlencoded')
+        const chunks = []
+        for await (const chunk of req) chunks.push(chunk)
+        const fields = Object.fromEntries(new URLSearchParams(Buffer.concat(chunks).toString()))
+        wifiNetworkWrites.push(fields)
+        wifiNetworks.primary_ssid = fields.ssid
+        wifiNetworks.primary_password_saved = !!fields.password
+      } else {
+        assert.equal(req.method, 'GET')
+      }
+      return json(wifiNetworks)
     case '/espframe/api/v1/identity':
       return json({ name: snapshot.values.frame_name, friendly_name: snapshot.values.frame_name,
         hostname: snapshot.values.frame_name.toLowerCase().replaceAll(' ', '-'), ip_address: '192.168.0.12', restart_required: false })
@@ -808,6 +882,7 @@ try {
   assert.deepEqual(logPositions, [0, 1, 1, 2, 3, 0])
   assert.deepEqual(releaseRequests, ['', '', 'v0.1.0-preview.10', 'v0.1.0-preview.8', ''])
   assert.deepEqual(wifiRequests, ['check', 'install'])
+  assert.deepEqual(wifiNetworkWrites, [{ ssid: 'Family & friends', password: 'fixture password+' }])
   assert.equal(restartsObserved, 1)
   assert.ok(unchangedReads > 0, 'idle polling should receive empty 304 replies')
   assert.ok(bootChecks > 2)
