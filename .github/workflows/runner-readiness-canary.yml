@@ -18,8 +18,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [github-runner-espframe]
-    runs-on: [self-hosted, Linux, X64, espframe, runner, '${{ matrix.runner }}']
+        runner: [github-runner-espframe-1]
+    # The repository has one runner; check its identity in the readiness step.
+    runs-on: [self-hosted, Linux, X64, espframe, runner]
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
