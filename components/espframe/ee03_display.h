@@ -33,13 +33,13 @@ class EE03Display : public it8951::IT8951Display {
     return this->interrupted_ || this->is_in_loop_state() || this->status_has_warning() || this->is_failed();
   }
 
-  bool begin_photo(const uint8_t *rgb, int width, int height, bool big_endian) {
+  bool begin_photo(const uint8_t *left, const uint8_t *right, int width, int height) {
     if (this->is_in_loop_state() || !this->initialised_ || this->is_failed() || this->renderer_ ||
         !this->buffer_ || !this->grayscale_ || this->row_width_ != Renderer::ROW_BYTES ||
         this->width_ != WIDTH || this->height_ != HEIGHT || this->effective_transform_ || this->invert_colors_ ||
-        !rgb || width < 1 || width > WIDTH || height < 1 || height > HEIGHT)
+        !left || height != HEIGHT || width != (right ? WIDTH / 2 : WIDTH))
       return false;
-    this->renderer_.reset(new (std::nothrow) Renderer(rgb, width, height, big_endian, this->buffer_, HEIGHT));
+    this->renderer_.reset(new (std::nothrow) Renderer(left, right, this->buffer_, HEIGHT));
     if (!this->renderer_) return false;
     this->render_started_ = millis();
     this->render_loop_.start();

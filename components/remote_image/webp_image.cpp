@@ -8,6 +8,7 @@
 
 #include "remote_image.h"
 #include "webp_rgb565.h"
+#include "webp_grayscale.h"
 
 #ifdef ESP_PLATFORM
 #include "esp_heap_caps.h"
@@ -112,6 +113,25 @@ int HOT WebpDecoder::decode(uint8_t *buffer, size_t size) {
 
   this->out_w_ = decode_w;
   this->out_h_ = decode_h;
+
+  auto *gray = this->image_->get_opaque_grayscale_buffer();
+  if (gray && target_w >= decode_w && target_h >= decode_h && !this->image_->is_fill_mode()) {
+    const size_t chroma = static_cast<size_t>((decode_w + 1) / 2) * ((decode_h + 1) / 2) * 2;
+#ifdef ESP_PLATFORM
+    this->rgb_buffer_ = static_cast<uint8_t *>(heap_caps_malloc(chroma, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+#else
+    this->rgb_buffer_ = static_cast<uint8_t *>(malloc(chroma));
+#endif
+    if (!this->rgb_buffer_) return DECODE_ERROR_OUT_OF_MEMORY;
+    const size_t offset = static_cast<size_t>((target_h - decode_h) / 2) * target_w + (target_w - decode_w) / 2;
+    const auto result = decode_webp_grayscale(buffer, size, config, gray + offset,
+        this->image_->get_buffer_capacity() - offset, target_w, decode_w, decode_h, this->rgb_buffer_, chroma);
+    this->cleanup_();
+    if (result != VP8_STATUS_OK) return DECODE_ERROR_UNSUPPORTED_FORMAT;
+    this->finished_ = true;
+    this->decoded_bytes_ = size;
+    return size;
+  }
 
   uint8_t *direct_buffer = this->image_->get_opaque_rgb565_buffer(decode_w, decode_h);
   const bool direct_rgb565 = direct_buffer != nullptr && this->x_scale_ == 1.0 && this->y_scale_ == 1.0 &&

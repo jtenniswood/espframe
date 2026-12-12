@@ -136,8 +136,13 @@ class OnlineImage : public PollingComponent,
   int get_fixed_height() const { return this->target_height_ > 0 ? this->target_height_ : this->fixed_height_; }
   image::ImageType image_type() const { return this->type_; }
 
-  // A decoder may write directly only when every destination pixel is replaced
-  // and the storage has no alpha/chroma-key semantics to preserve.
+  // Grayscale decoders can write directly into the fitted rectangle once
+  // the margins are cleared. Alpha and chroma key need pixel conversion.
+  uint8_t *get_opaque_grayscale_buffer() {
+    return this->type_ == image::IMAGE_TYPE_GRAYSCALE && !this->has_transparency() ? this->buffer_ : nullptr;
+  }
+
+  // Direct RGB565 output requires an exact match for the entire buffer.
   uint8_t *get_opaque_rgb565_buffer(int width, int height) {
     return this->type_ == image::IMAGE_TYPE_RGB565 && !this->has_transparency() &&
                    this->get_bpp() == 16 && width == this->buffer_width_ && height == this->buffer_height_

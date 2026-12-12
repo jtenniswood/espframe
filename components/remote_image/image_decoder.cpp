@@ -83,7 +83,8 @@ bool ImageDecoder::set_size(int width, int height) {
                    && this->image_->image_type() == image::ImageType::IMAGE_TYPE_RGB565)) {
     // White is 0xFFFF in either RGB565 byte order.
     const bool white = this->image_->white_fit_margins_ && !this->image_->fill_mode_ &&
-                       this->image_->image_type() == image::IMAGE_TYPE_RGB565 &&
+                       (this->image_->image_type() == image::IMAGE_TYPE_RGB565 ||
+                        this->image_->image_type() == image::IMAGE_TYPE_GRAYSCALE) &&
                        !this->image_->has_transparency();
     memset(this->image_->buffer_, white ? 0xFF : 0, this->image_->get_buffer_size_());
   }

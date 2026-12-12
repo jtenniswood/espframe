@@ -775,7 +775,8 @@
       "display_chip_select": "GPIO44",
       "display_reset": "GPIO38",
       "display_busy": "GPIO4",
-      "display_enable": "GPIO43"
+      "display_enable": "GPIO43",
+      "next_photo_button": "GPIO2"
     },
     "build_yaml": "builds/seeed-ee03.factory.yaml",
     "package_yaml": "devices/seeed-ee03/packages.yaml",

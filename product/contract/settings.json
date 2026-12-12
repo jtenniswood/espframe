@@ -802,7 +802,8 @@
     "docs_default": "On",
     "docs_description": "Pairs compatible portrait photos side-by-side on landscape screens.",
     "firmware_files": [
-      "common/addon/immich_slideshow.yaml"
+      "common/addon/immich_slideshow.yaml",
+      "devices/seeed-ee03/device/player.yaml"
     ],
     "docs_files": [
       "docs/photo-sources.md"
@@ -830,7 +831,8 @@
       "Any Time"
     ],
     "firmware_files": [
-      "common/addon/immich_slideshow.yaml"
+      "common/addon/immich_slideshow.yaml",
+      "devices/seeed-ee03/device/player.yaml"
     ],
     "docs_files": [
       "docs/photo-sources.md"
@@ -847,7 +849,8 @@
     "docs_default": "Off",
     "docs_description": "Skip portrait photos unless both images in a compatible pair are ready; landscape photos are unaffected.",
     "firmware_files": [
-      "common/addon/immich_slideshow.yaml"
+      "common/addon/immich_slideshow.yaml",
+      "devices/seeed-ee03/device/player.yaml"
     ],
     "docs_files": [
       "docs/photo-sources.md"

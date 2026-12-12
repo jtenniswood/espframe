@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from string import Template
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -24,6 +25,17 @@ def check_ee03_boot():
     # validation. The result compiles, but the player waits forever.
     CORE.config_path = ROOT / 'builds/seeed-ee03.factory.yaml'
     config = resolve_packages(load_yaml(CORE.config_path))
+    key = next(sensor for sensor in config['binary_sensor'] if sensor.get('id') == 'ee03_button_1')
+    next_photo = next(button for button in config['button'] if button.get('name') == 'Next Photo')
+    if (key['pin'] != {'number': 'GPIO2', 'mode': 'INPUT_PULLUP', 'inverted': True}
+            or key['trigger_on_initial_state'] or key['on_press'] != [{'button.press': next_photo['id']}]):
+        raise AssertionError('EE03 BUTTON1 must trigger Next Photo only on a press')
+    previews = {image['id']: image for image in config['remote_image']}
+    for name, size in [('incoming_image', '1872x1404'), ('ee03_companion', '936x1404')]:
+        image = previews[name]
+        resize = Template(image['resize']).substitute(config['substitutions'])
+        if image['type'] != 'GRAYSCALE' or not image['white_fit_margins'] or resize != size:
+            raise AssertionError(f'Unexpected EE03 preview buffer for {name}')
     hooks = config['esphome']['on_boot']
     if not isinstance(hooks, list):
         raise AssertionError('EE03 boot hooks must merge as a list')

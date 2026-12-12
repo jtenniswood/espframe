@@ -47,9 +47,12 @@ int main() {
   schedule.set_interval(1'000);
   schedule.request_next();
   schedule.request_next();
-  assert(schedule.next_action(185'099, true) == Action::NONE);
+  assert(schedule.next_action(5'101, false) == Action::NONE);
+  assert(schedule.next_action(5'101, true) == Action::FETCH_PHOTO);
+  assert(schedule.next_action(185'099, true) == Action::FETCH_PHOTO);
   assert(schedule.next_action(185'100, true) == Action::FETCH_PHOTO);
   schedule.begin_fetch();
+  assert(schedule.manual_fetch());
   assert(schedule.next_action(185'100, true) == Action::NONE);
   schedule.fetch_failed(185'100);
   assert(schedule.next_action(215'099, true) == Action::NONE);
@@ -71,14 +74,43 @@ int main() {
   changed.begin_fetch();
   changed.fetch_failed(100);
   changed.request_next();
-  assert(changed.next_action(200, true) == Action::NONE);
+  assert(changed.next_action(200, true) == Action::FETCH_PHOTO);
   changed.source_changed();
   assert(changed.next_action(200, true) == Action::FETCH_PHOTO);
+  changed.begin_fetch();
   changed.start_refresh(200);
   changed.finish_refresh(300, true);
   changed.source_changed();
   assert(changed.next_action(301, true) == Action::NONE);
   assert(changed.next_action(180300, true) == Action::FETCH_PHOTO);
+
+  // A manual press during a transfer queues one more update. Pausing and
+  // the normal five-minute interval are preserved across both updates.
+  EPaperSchedule demand;
+  demand.set_interval(300'000);
+  demand.set_paused(true);
+  demand.start_refresh(100);
+  demand.request_next();
+  demand.request_next();
+  demand.finish_refresh(200, true);
+  assert(demand.next_action(201, true) == Action::FETCH_PHOTO);
+  demand.begin_fetch();
+  assert(demand.manual_fetch() && !demand.photo_queued());
+  demand.start_refresh(202);
+  demand.finish_refresh(300, true);
+  assert(demand.next_action(300'300, true) == Action::NONE);
+  demand.set_paused(false);
+  assert(demand.next_action(300'299, true) == Action::NONE);
+  assert(demand.next_action(300'300, true) == Action::FETCH_PHOTO);
+  demand.begin_fetch();
+  assert(!demand.manual_fetch());
+  demand.refresh_failed(300'400, true);
+  demand.request_next();
+  assert(demand.next_action(300'401, true) == Action::FETCH_PHOTO);
+  demand.begin_fetch();
+  demand.fetch_failed(300'450);
+  assert(demand.next_action(480'401, false) == Action::NONE);
+  assert(demand.next_action(480'401, true) == Action::FETCH_PHOTO);
 
   EPaperSchedule daily;
   daily.set_interval(EPaperSchedule::MAINTENANCE_MS);

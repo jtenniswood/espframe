@@ -18,7 +18,13 @@ class EPaperSchedule {
     this->interval_ = std::clamp(milliseconds, MIN_REFRESH_MS, MAINTENANCE_MS);
   }
   void set_paused(bool paused) { this->paused_ = paused; }
-  void request_next() { this->next_pending_ = true; }
+  // A physical or remote Next press can bypass both the automatic interval
+  // and a failed download's backoff. Coalesce presses while a transfer runs.
+  void request_next() {
+    this->next_pending_ = this->on_demand_ = true;
+    this->retry_delay_ = 0;
+  }
+  bool manual_fetch() const { return this->manual_fetch_; }
   void source_changed(bool interrupted_render = false) {
     // The driver buffer doubles as the retained frame. Never replay an
     // incomplete image or a pending retry from a previous photo source.
@@ -27,7 +33,7 @@ class EPaperSchedule {
       this->has_frame_ = this->has_photo_ = false;
     }
     this->retry_delay_ = 0;
-    this->request_next();
+    this->next_pending_ = true;
   }
 
   bool has_photo() const { return this->has_photo_; }
@@ -41,6 +47,7 @@ class EPaperSchedule {
   }
 
   Action next_action(uint32_t now, bool can_fetch, Setup setup = Setup::NONE) const {
+    if (can_fetch && this->on_demand_) return Action::FETCH_PHOTO;
     if (!this->can_refresh(now)) return Action::NONE;
     if (this->retry_ == Action::RETRY_PHOTO) return Action::RETRY_PHOTO;
     const bool scheduled = !this->paused_ &&
@@ -58,13 +65,19 @@ class EPaperSchedule {
   }
 
   void begin_fetch() {
-    this->manual_fetch_ = this->next_pending_;
-    this->next_pending_ = false;
+    if (this->on_demand_ && this->retry_ == Action::RETRY_PHOTO) {
+      // A manual replacement supersedes the failed photo and its asset ID.
+      this->retry_ = Action::NONE;
+      this->has_frame_ = this->has_photo_ = false;
+    }
+    this->manual_fetch_ = this->on_demand_;
+    this->requested_fetch_ = this->next_pending_;
+    this->next_pending_ = this->on_demand_ = false;
   }
   void fetch_failed(uint32_t now) {
     this->last_fetch_failure_ = now;
     this->retry_delay_ = this->retry_delay_ == 0 ? 30'000 : std::min<uint32_t>(900'000, this->retry_delay_ * 2);
-    this->next_pending_ |= this->manual_fetch_;
+    this->next_pending_ |= this->requested_fetch_;
   }
   // A library can return the current photo again. Keep the slideshow on its
   // normal cadence without spending an e-paper refresh or resetting maintenance.
@@ -114,6 +127,8 @@ class EPaperSchedule {
   bool has_photo_{false};
   bool paused_{false};
   bool next_pending_{false};
+  bool on_demand_{false};
+  bool requested_fetch_{false};
   bool manual_fetch_{false};
 };
 

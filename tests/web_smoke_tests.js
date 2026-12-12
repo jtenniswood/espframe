@@ -510,7 +510,8 @@ function browserScriptForScenario(scenario) {
         if (Object.prototype.hasOwnProperty.call(endpointValues, name)) values[key] = endpointValues[name];
       });
       if (${JSON.stringify(!!scenario.epaper)}) {
-        const keys = ["immich_url", "interval", "photo_source", "photo_orientation", "memories_window", "memories_fallback"];
+        const keys = ["immich_url", "interval", "photo_source", "photo_orientation", "memories_window", "memories_fallback",
+          "portrait_pairing", "portrait_pairs_only", "portrait_pairing_range"];
         return Object.fromEntries([["display_kind", "it8951"], ...keys.filter(key => key in values).map(key => [key, values[key]])]);
       }
       return values;
@@ -2002,6 +2003,7 @@ function smokeAssertionsForScenario(scenario) {
           clickButton("Next Photo");
           await waitFor(() => window.__smoke.posts.some(url => url.includes("Next Photo/press")),
             4000, "next photo request");
+          await waitFor(() => pageText().includes("Next photo requested."), 4000, "on-demand photo acknowledgement");
           clickButton("Pause");
           await waitFor(() => buttonByText("Resume"), 4000, "pause playback");
           window.__smoke.eventSource.dispatch("state", { name_id: "switch/Pause Slideshow", state: "OFF" });
@@ -2017,10 +2019,16 @@ function smokeAssertionsForScenario(scenario) {
           toggleByText("Show Memories Only").click();
           await waitFor(() => hasConfigurationPost("Photos: Orientation") &&
             hasConfigurationPost("Photos: Source"), 4000, "EE03 photo source controls");
+          expandCard("Portrait Pairing");
+          setSelect("Pairing Range", "Any Time");
+          toggleByText("Show Paired Portraits Only").click();
+          await waitFor(() => hasConfigurationPost("Photos: Portrait Pairing Range") &&
+            hasConfigurationPost("Photos: Paired Portraits Only"), 4000, "EE03 portrait controls");
+          requireLatestPostValue("EE03 pairing range", "Photos: Portrait Pairing Range", "Any Time");
           requireLatestPostValue("EE03 orientation", "Photos: Orientation", "Portrait Only");
           requireLatestPostValue("EE03 On This Day", "Photos: Source", "Memories");
           clickTab("Device");
-          if (["Screen Brightness", "Screen Tone", "Night Schedule", "Portrait Pairing", "Connection Timeout",
+          if (["Screen Brightness", "Screen Tone", "Night Schedule", "Connection Timeout",
             "WiFi firmware", "Previous firmware", "Slideshow Progress Ring"].some(name => pageText().includes(name)))
             throw new Error("Unsupported LCD or WiFi coprocessor settings are visible on the EE03");
           expandCard("Firmware");

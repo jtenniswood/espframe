@@ -36,6 +36,10 @@ static void test_independent_photo_selection() {
     }
     assert(!parse_immich_asset(photos, base, &meta, "Landscape Only").empty());
     assert(meta.asset_id == "landscape");
+    assert(!parse_immich_asset(photos, base, &meta, "Portrait Only", "portrait-b").empty());
+    assert(meta.asset_id == (draw % 2 == 0 ? "portrait-a" : "portrait-c"));
+    assert(!parse_immich_asset(photos, base, &meta, "Landscape Only", "landscape").empty());
+    assert(meta.asset_id == "landscape");
   }
 
   // Different frame draws must also change playback order when Immich returns

@@ -4,6 +4,7 @@
 #include "esphome/core/defines.h"
 #ifdef USE_REMOTE_IMAGE_JPEG_SUPPORT
 #include <jpeglib.h>
+#include "grayscale_rows.h"
 #include <csetjmp>
 
 namespace esphome {
@@ -40,6 +41,7 @@ class JpegDecoder : public ImageDecoder {
   int current_scanline_ = 0;
   int prev_dst_y_ = -1;
   int prev_gap_end_ = 0;
+  GrayscaleRows grayscale_rows_;
   bool use_rgb565_ = false;
   bool big_endian_ = false;
   bool scaling_ = false;

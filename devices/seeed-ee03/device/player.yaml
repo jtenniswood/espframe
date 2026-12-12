@@ -1,7 +1,5 @@
 substitutions:
   firmware_version: "dev"
-  preview_width: "768"
-  preview_height: "576"
   immich_base_url: ""
   immich_api_key: ""
   immich_album_id: ""
@@ -121,7 +119,9 @@ globals:
     initial_value: '"${immich_api_key}"'
   - id: ee03_base_url
     type: std::string
-  - id: incoming_url
+  - id: ee03_primary
+    type: ImmichAssetMeta
+  - id: ee03_companion_url
     type: std::string
   - id: immich_generation
     type: uint8_t
@@ -214,8 +214,24 @@ button:
 
   - platform: template
     name: Next Photo
+    id: ee03_next_photo
     on_press:
       - lambda: esphome::espframe::epaper_schedule().request_next();
+
+binary_sensor:
+  # BUTTON1 (SW3) shares the web and Home Assistant Next Photo action.
+  - platform: gpio
+    id: ee03_button_1
+    internal: true
+    pin:
+      number: GPIO2
+      mode: INPUT_PULLUP
+      inverted: true
+    trigger_on_initial_state: false
+    filters:
+      - delayed_on_off: 25ms
+    on_press:
+      - button.press: ee03_next_photo
 
 switch:
   - platform: template
@@ -228,7 +244,50 @@ switch:
     on_turn_off:
       - lambda: esphome::espframe::epaper_schedule().set_paused(false);
 
+  - platform: template
+    name: "Photos: Portrait Pairing"
+    id: portrait_pairing_enabled
+    internal: true
+    optimistic: true
+    # ESPFRAME:SETTING_FIELDS portrait_pairing START
+    restore_mode: RESTORE_DEFAULT_ON
+    # ESPFRAME:SETTING_FIELDS portrait_pairing END
+    on_state:
+      - script.execute: auto_apply_photo_source
+
+  - platform: template
+    name: "Photos: Paired Portraits Only"
+    id: portrait_pairs_only
+    internal: true
+    optimistic: true
+    # ESPFRAME:SETTING_FIELDS portrait_pairs_only START
+    restore_mode: RESTORE_DEFAULT_OFF
+    # ESPFRAME:SETTING_FIELDS portrait_pairs_only END
+    on_state:
+      - script.execute: auto_apply_photo_source
+
 select:
+  - platform: template
+    name: "Photos: Portrait Pairing Range"
+    id: portrait_pairing_range
+    internal: true
+    # ESPFRAME:SETTING_FIELDS portrait_pairing_range START
+    options:
+      - "Same Day"
+      - "Within 1 Day"
+      - "Within 2 Days"
+      - "Within 3 Days"
+      - "Within 5 Days"
+      - "Within 7 Days"
+      - "Within 14 Days"
+      - "Within 30 Days"
+      - "Any Time"
+    initial_option: "Same Day"
+    optimistic: true
+    restore_value: true
+    # ESPFRAME:SETTING_FIELDS portrait_pairing_range END
+    on_value:
+      - script.execute: auto_apply_photo_source
   - platform: template
     name: "Photos: Slideshow Interval"
     id: ee03_interval
@@ -265,13 +324,13 @@ select:
           esphome::espframe::epaper_schedule().set_interval(seconds * 1000);
 
 remote_image:
-  - id: incoming_image
+  - &preview
+    id: incoming_image
     url: http://127.0.0.1/espframe/image-not-loaded
-    resize: ${preview_width}x${preview_height}
+    resize: ${display_width}x${display_height}
     fill: false
     white_fit_margins: true
-    type: RGB565
-    byte_order: big_endian
+    type: GRAYSCALE
     max_download_size: 1048576
     formats: [JPEG, WEBP]
     request_headers:
@@ -281,6 +340,15 @@ remote_image:
     on_download_finished:
       - script.execute: compose_photo
 
+  # Decode sequentially. Two half-width buffers cost the same as one full frame.
+  - <<: *preview
+    id: ee03_companion
+    resize: 936x1404
+    on_error:
+      - script.execute: ee03_companion_failed
+    on_download_finished:
+      - script.execute: ee03_load_primary
+
 interval:
   - interval: 1s
     then:
@@ -289,7 +357,9 @@ interval:
           auto &schedule = esphome::espframe::epaper_schedule();
           const bool fetching = id(fetch_photo).is_running() || id(ee03_fetch_filtered).is_running() ||
                                 id(ee03_fetch_memories).is_running() || id(start_preview).is_running() ||
-                                id(compose_photo).is_running() || id(incoming_image).is_downloading();
+                                id(ee03_load_primary).is_running() || id(ee03_companion_failed).is_running() ||
+                                id(ee03_companion).is_downloading() || id(compose_photo).is_running() ||
+                                id(incoming_image).is_downloading();
           const bool updating_panel = id(refresh_panel).is_running();
           const bool wifi_connected = wifi::global_wifi_component->is_connected();
           const bool configured = !id(ee03_base_url).empty() && !id(immich_api_key_value).empty();
@@ -306,8 +376,8 @@ interval:
             status = "Fetching an Immich photo";
           else if (id(ee03_photo_unavailable))
             status = "Photo unavailable. Check the Immich connection and photo filters.";
-          else if (schedule.photo_queued() && !schedule.can_refresh(millis()))
-            status = "Photo queued. Waiting for the three-minute refresh interval.";
+          else if (schedule.photo_queued())
+            status = "Next photo requested";
           else if (id(ee03_pause_slideshow).state)
             status = "Slideshow paused";
           if (id(ee03_playback_status).state != status) id(ee03_playback_status).publish_state(status);
@@ -349,9 +419,14 @@ script:
       - script.stop: ee03_fetch_filtered
       - script.stop: ee03_fetch_memories
       - script.stop: start_preview
+      - script.stop: ee03_load_primary
+      - script.stop: ee03_companion_failed
       - script.stop: compose_photo
       - lambda: |-
           const bool interrupted = id(frame_panel).cancel_photo();
+          id(ee03_companion).abort_download();
+          id(ee03_companion).release();
+          id(ee03_companion_url).clear();
           id(incoming_image).abort_download();
           id(incoming_image).release();
           id(ee03_photo_unavailable) = false;
@@ -373,21 +448,97 @@ script:
       - script.execute: flush_slots_and_refetch
   - id: start_preview
     then:
-      # Release the search response buffer before opening another connection.
+      # Let the primary search response go before starting another HTTP request.
       - delay: 1ms
+      - lambda: id(ee03_companion_url).clear();
+      - if:
+          condition:
+            # The streaming Memories reader returns an ID without metadata.
+            lambda: return id(portrait_pairing_enabled).state && !id(ee03_primary).orientation_known;
+          then:
+            - http_request.get:
+                url: !lambda return id(ee03_base_url) + "/api/assets/" + id(ee03_primary).asset_id;
+                capture_response: true
+                max_response_buffer_size: 16kB
+                request_headers:
+                  x-api-key: !lambda 'return id(immich_api_key_value).c_str();'
+                on_response:
+                  - lambda: |-
+                      if (response->status_code != 200) return;
+                      auto doc = esphome::json::parse_json(body);
+                      ImmichAssetMeta asset;
+                      if (!parse_immich_asset_object(doc.as<JsonObject>(), id(ee03_base_url), &asset).empty() &&
+                          asset.asset_id == id(ee03_primary).asset_id)
+                        id(ee03_primary) = std::move(asset);
+      - if:
+          condition:
+            lambda: |-
+              return id(portrait_pairing_enabled).state && id(ee03_primary).is_portrait &&
+                     (id(ee03_primary).datetime.size() >= 10 || id(portrait_pairing_range).current_option() == "Any Time");
+          then:
+            - http_request.post:
+                url: !lambda |-
+                  const auto generation = static_cast<ImmichApiGeneration>(id(immich_generation));
+                  return id(ee03_base_url) + (immich_filter_branch_uses_metadata_search(id(ee03_filter_branch), generation)
+                      ? "/api/search/metadata" : "/api/search/random");
+                capture_response: true
+                max_response_buffer_size: 48kB
+                request_headers:
+                  Content-Type: application/json
+                  Accept: application/json
+                  x-api-key: !lambda 'return id(immich_api_key_value).c_str();'
+                body: !lambda |-
+                  const auto generation = static_cast<ImmichApiGeneration>(id(immich_generation));
+                  return build_epaper_companion_search(id(immich_filter_config), id(ee03_filter_branch), generation,
+                      id(ee03_primary).datetime, id(portrait_pairing_range).current_option());
+                on_response:
+                  - lambda: |-
+                      if (response->status_code == 200)
+                        id(ee03_companion_url) = find_immich_portrait_companion_url(body, id(ee03_base_url),
+                            id(ee03_primary).asset_id, id(ee03_primary).datetime);
       - lambda: |-
           auto &schedule = esphome::espframe::epaper_schedule();
-          if (schedule.can_reuse_photo() && id(incoming_photo) == id(shown_photo)) {
-            id(ee03_photo_unavailable) = false;
-            schedule.keep_current_photo(millis());
+          const auto &primary = id(ee03_primary);
+          if (id(ee03_companion_url).empty() && id(portrait_pairing_enabled).state &&
+              id(portrait_pairs_only).state && (primary.is_portrait || !primary.orientation_known)) {
+            id(photo_fetch_failed).execute();
             return;
           }
-          id(incoming_image).set_url(id(incoming_url));
+          id(incoming_photo) = primary.asset_id + "|" + id(ee03_companion_url);
+          if (!schedule.manual_fetch() && schedule.can_reuse_photo() && id(incoming_photo) == id(shown_photo)) {
+            id(ee03_photo_unavailable) = false;
+            schedule.keep_current_photo(millis());
+          } else if (id(ee03_companion_url).empty()) {
+            id(ee03_load_primary).execute();
+          } else {
+            id(ee03_companion).set_url(id(ee03_companion_url));
+            id(ee03_companion).update();
+          }
+  - id: ee03_companion_failed
+    then:
+      - delay: 1ms
+      - lambda: |-
+          id(ee03_companion).release();
+          id(ee03_companion_url).clear();
+          if (id(portrait_pairs_only).state) {
+            id(photo_fetch_failed).execute();
+          } else {
+            id(incoming_photo) = id(ee03_primary).asset_id + "|";
+            id(ee03_load_primary).execute();
+          }
+  - id: ee03_load_primary
+    then:
+      - delay: 1ms
+      - lambda: |-
+          const int width = id(ee03_companion_url).empty() ? 1872 : 936;
+          id(incoming_image).set_target_size(width, 1404);
+          id(incoming_image).set_url(id(ee03_primary).image_url);
           id(incoming_image).update();
   - id: photo_fetch_failed
     then:
       - lambda: |-
           id(incoming_image).release();
+          id(ee03_companion).release();
           id(ee03_photo_unavailable) = true;
           ESP_LOGW("epaper", "Photo unavailable; keeping the last frame");
           esphome::espframe::epaper_schedule().fetch_failed(millis());
@@ -447,8 +598,12 @@ script:
             else id(photo_fetch_failed).execute();
             return;
           }
-          id(incoming_photo) = state.memory_asset_id;
-          id(incoming_url) = id(ee03_base_url) + "/api/assets/" +
+          // Memories are an exclusive source. Never reuse the last album scope.
+          id(immich_filter_config) = {};
+          id(ee03_filter_branch) = {};
+          id(ee03_primary) = {};
+          id(ee03_primary).asset_id = state.memory_asset_id;
+          id(ee03_primary).image_url = id(ee03_base_url) + "/api/assets/" +
               state.memory_asset_id + "/thumbnail?size=preview";
           id(start_preview).execute();
   - id: ee03_fetch_filtered
@@ -525,8 +680,9 @@ script:
             const auto &config = id(immich_filter_config);
             const bool metadata = immich_filter_branch_uses_metadata_search(branch, generation);
             const bool orientation_filter = id(photo_orientation_filter).current_option() != "Any";
-            return build_immich_filter_search_body(config, branch, generation, metadata || orientation_filter ? IMMICH_METADATA_PAGE_SIZE : 1,
-                false, metadata, id(ee03_metadata_page));
+            const bool manual = esphome::espframe::epaper_schedule().manual_fetch();
+            const uint16_t count = metadata || orientation_filter ? IMMICH_METADATA_PAGE_SIZE : (manual ? 2 : 1);
+            return build_immich_filter_search_body(config, branch, generation, count, false, metadata, id(ee03_metadata_page));
           on_response:
             - lambda: |-
                 ImmichAssetMeta asset;
@@ -534,26 +690,27 @@ script:
                 const bool metadata = immich_filter_branch_uses_metadata_search(id(ee03_filter_branch), generation);
                 const auto &base = id(ee03_base_url);
                 const std::string orientation = id(photo_orientation_filter).current_option();
+                const auto avoid = esphome::espframe::epaper_schedule().manual_fetch()
+                    ? id(shown_photo).substr(0, id(shown_photo).find('|')) : std::string{};
                 std::string url;
                 if (response->status_code == 200) {
                   if (metadata) {
                     auto document = esphome::json::parse_json(body);
                     const auto items = immich_asset_array_from_document(document);
                     if (!items.isNull()) {
-                      url = pick_immich_asset_from_array(items, base, &asset, orientation);
+                      url = pick_immich_asset_from_array(items, base, &asset, orientation, avoid);
                       id(ee03_album_pages).advance(id(ee03_metadata_scope), id(ee03_metadata_page),
                                                   items.size() >= IMMICH_METADATA_PAGE_SIZE);
                     }
                   } else {
-                    url = parse_immich_asset(body, base, &asset, orientation);
+                    url = parse_immich_asset(body, base, &asset, orientation, avoid);
                   }
                 }
                 if (url.empty()) {
                   id(photo_fetch_failed).execute();
                   return;
                 }
-                id(incoming_photo) = asset.asset_id;
-                id(incoming_url) = url;
+                id(ee03_primary) = std::move(asset);
                 id(start_preview).execute();
           on_error:
             - script.execute: photo_fetch_failed
@@ -567,7 +724,14 @@ script:
             lambda: |-
               auto &photo = *id(incoming_image);
               const int w = photo.get_width(), h = photo.get_height();
-              return !id(frame_panel).begin_photo(photo.get_opaque_rgb565_buffer(w, h), w, h, photo.is_big_endian());
+              const bool paired = !id(ee03_companion_url).empty();
+              auto &right = *id(ee03_companion);
+              if (paired && (right.get_width() != w || right.get_height() != h ||
+                             !right.get_opaque_grayscale_buffer())) return true;
+              id(espframe_core).record_memory("ee03-compose");
+              ESP_LOGI("epaper", "Composing %s at %dx%d", paired ? "portraits" : "photo", paired ? w * 2 : w, h);
+              return !id(frame_panel).begin_photo(photo.get_opaque_grayscale_buffer(),
+                  paired ? right.get_opaque_grayscale_buffer() : nullptr, w, h);
           then:
             - script.execute: photo_fetch_failed
             - script.stop: compose_photo
@@ -581,7 +745,8 @@ script:
           const bool changed = id(frame_panel).finish_photo();
           id(incoming_image).release();
           auto &schedule = esphome::espframe::epaper_schedule();
-          if (schedule.can_reuse_photo() && !changed) {
+          id(ee03_companion).release();
+          if (!schedule.manual_fetch() && schedule.can_reuse_photo() && !changed) {
             id(shown_photo) = id(incoming_photo);
             id(ee03_photo_unavailable) = false;
             schedule.keep_current_photo(millis());
@@ -596,7 +761,7 @@ script:
           esphome::espframe::epaper_schedule().start_refresh(millis());
       - component.update: frame_panel
       # The driver drains its command queue before the physical waveform ends.
-      # Keep the scheduled minimum gap between full panel updates.
+      # The driver checks for an idle LUT before the next transfer.
       - wait_until:
           condition:
             lambda: return !id(frame_panel).is_in_loop_state();

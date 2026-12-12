@@ -330,6 +330,15 @@ static void test_immich_body_helpers() {
              dated_config, dated_branch, ImmichApiGeneration::V31_FLAT, 6, true)
              .find("\"takenBefore\":\"2026-03-31T23:59:59.999Z\"") != std::string::npos);
 
+  const auto same_day = build_epaper_companion_search(
+      dated_config, dated_branch, ImmichApiGeneration::V31_FLAT, "2026-03-12T13:00:00", "Same Day");
+  assert(same_day.find("\"takenAfter\":\"2026-03-12T00:00:00.000Z\"") != std::string::npos);
+  assert(same_day.find("\"takenBefore\":\"2026-03-12T23:59:59.999Z\"") != std::string::npos);
+  const auto any_time = build_epaper_companion_search(
+      dated_config, dated_branch, ImmichApiGeneration::V31_FLAT, "", "Any Time");
+  assert(any_time.find("\"takenAfter\":\"2026-02-28T00:00:00.000Z\"") != std::string::npos);
+  assert(any_time.find("\"takenBefore\":\"2026-03-31T23:59:59.999Z\"") != std::string::npos);
+
   ImmichDateRange skipped = resolve_immich_date_filter(
       true, "Relative Range", 2, "Years", false, 0, 0, 0, "", "");
   assert(skipped.relative_skipped_for_invalid_time);

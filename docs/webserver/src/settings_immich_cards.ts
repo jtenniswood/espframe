@@ -529,7 +529,7 @@
       });
       playback.append(pause, button("Next Photo", "btn btn-secondary btn-sm", function () {
         post(eid("button", "Next Photo") + "/press").then(function () {
-          showBanner("Next photo queued for the next available refresh.");
+          showBanner("Next photo requested.");
         }, function () {});
       }));
       var status = els.ee03Status = el("div", "status");

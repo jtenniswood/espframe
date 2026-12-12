@@ -58,11 +58,12 @@
   function renderSettingsCardEntriesForTab(tabId) {
     var renderers = settingsCardRenderers();
     var epaperCards = ["makeConnectionCard", "makeFrequencyCard", "makeFrameNameCard",
-      "makeBackupCard", "makeFirmwareCard", "makeWifiSettingsCard", "makeResetCard", "makeFiltersCard", "makeMemoriesCard"];
+      "makeBackupCard", "makeFirmwareCard", "makeWifiSettingsCard", "makeResetCard", "makeFiltersCard", "makeMemoriesCard", "makePortraitPairingCard"];
     if (!Array.isArray(WEB_UI_CARDS) || !WEB_UI_CARDS.length) return [];
     return WEB_UI_CARDS.filter(function (card) {
       return card && card.tab === tabId &&
-        (!isEpaperDisplay() || epaperCards.includes(card.function)) &&
+        (!isEpaperDisplay() || (epaperCards.includes(card.function) &&
+          (card.function !== "makePortraitPairingCard" || nativeSettings.has("portrait_pairing")))) &&
         (!nativeAdmin || window["espframeNativeCards"]?.[card.function]?.every(function (key) { return nativeSettings.has(key); }));
     }).map(function (card) {
       var renderer = renderers[card.function];

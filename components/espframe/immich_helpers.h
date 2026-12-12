@@ -1367,6 +1367,20 @@ inline std::string build_immich_metadata_search_body(uint32_t page,
   return body;
 }
 
+// Keep the primary's exact album/person/tag branch. Intersect the pairing
+// window with the active date filter without modifying future primary searches.
+inline std::string build_epaper_companion_search(ImmichFilterConfig config, const ImmichFilterBranch &branch,
+                                                 ImmichApiGeneration generation, const std::string &datetime,
+                                                 const std::string &pairing_range) {
+  const ImmichDateRange range{config.taken_after.substr(0, 10), config.taken_before.substr(0, 10)};
+  const auto dates = resolve_immich_companion_filter_dates(datetime.substr(0, 10), range,
+                                                           portrait_pairing_range_days(pairing_range));
+  config.taken_after = dates.first;
+  config.taken_before = dates.second;
+  return build_immich_filter_search_body(config, branch, generation, IMMICH_COMPANION_SEARCH_SIZE, false,
+                                          immich_filter_branch_uses_metadata_search(branch, generation));
+}
+
 inline std::string build_immich_companion_search_body(
     uint16_t size, const std::string &photo_source,
     const std::string &source_filter_id, const std::string &extra = "") {
@@ -1588,24 +1602,30 @@ inline std::string parse_immich_asset_object(JsonObject asset,
 inline std::string pick_immich_asset_from_array(JsonArray items,
                                               const std::string &base_url,
                                               ImmichAssetMeta *out_meta,
-                                              const std::string &orientation_filter) {
+                                              const std::string &orientation_filter,
+                                              const std::string &avoid_asset_id = "") {
   if (out_meta == nullptr || items.isNull()) return "";
   // Select among eligible photos using this frame's hardware randomness. The
   // server's response order must not determine which matching photo wins.
-  size_t matching = 0;
+  // On manual advances prefer a different photo. A single eligible photo
+  // can still be explicitly reloaded and redrawn.
+  size_t matching = 0, alternatives = 0;
   for (size_t i = 0; i < items.size(); i++) {
     ImmichAssetMeta candidate;
     if (parse_immich_asset_object(items[i].as<JsonObject>(), base_url, &candidate).empty()) continue;
-    if (photo_orientation_matches(candidate, orientation_filter)) matching++;
+    if (!photo_orientation_matches(candidate, orientation_filter)) continue;
+    matching++;
+    if (candidate.asset_id != avoid_asset_id) alternatives++;
   }
   if (matching == 0) return "";
 
-  size_t pick = esp_random() % matching;
+  size_t pick = esp_random() % (alternatives ? alternatives : matching);
   size_t seen = 0;
   for (size_t i = 0; i < items.size(); i++) {
     ImmichAssetMeta candidate;
     std::string img_url = parse_immich_asset_object(items[i].as<JsonObject>(), base_url, &candidate);
     if (img_url.empty() || !photo_orientation_matches(candidate, orientation_filter)) continue;
+    if (alternatives && candidate.asset_id == avoid_asset_id) continue;
     if (seen++ != pick) continue;
     *out_meta = std::move(candidate);
     return img_url;
@@ -1616,13 +1636,14 @@ inline std::string pick_immich_asset_from_array(JsonArray items,
 inline std::string parse_immich_asset(const std::string &body,
                                       const std::string &base_url,
                                       ImmichAssetMeta *out_meta,
-                                      const std::string &orientation_filter = "Any") {
+                                      const std::string &orientation_filter = "Any",
+                                      const std::string &avoid_asset_id = "") {
   if (out_meta == nullptr) return "";
   auto doc = esphome::json::parse_json(body);
   if (doc.isNull()) return "";
 
   if (doc.is<JsonArray>()) {
-    return pick_immich_asset_from_array(doc.as<JsonArray>(), base_url, out_meta, orientation_filter);
+    return pick_immich_asset_from_array(doc.as<JsonArray>(), base_url, out_meta, orientation_filter, avoid_asset_id);
   }
 
   if (doc.is<JsonObject>()) {

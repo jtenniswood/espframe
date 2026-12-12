@@ -2174,7 +2174,7 @@
       });
       playback.append(pause, button("Next Photo", "btn btn-secondary btn-sm", function() {
         post(eid("button", "Next Photo") + "/press").then(function() {
-          showBanner("Next photo queued for the next available refresh.");
+          showBanner("Next photo requested.");
         }, function() {
         });
       }));
@@ -3999,12 +3999,13 @@
       "makeWifiSettingsCard",
       "makeResetCard",
       "makeFiltersCard",
-      "makeMemoriesCard"
+      "makeMemoriesCard",
+      "makePortraitPairingCard"
     ];
     if (!Array.isArray(WEB_UI_CARDS) || !WEB_UI_CARDS.length) return [];
     return WEB_UI_CARDS.filter(function(card) {
       var _a, _b;
-      return card && card.tab === tabId && (!isEpaperDisplay() || epaperCards.includes(card.function)) && (!nativeAdmin || ((_b = (_a = window["espframeNativeCards"]) == null ? void 0 : _a[card.function]) == null ? void 0 : _b.every(function(key) {
+      return card && card.tab === tabId && (!isEpaperDisplay() || epaperCards.includes(card.function) && (card.function !== "makePortraitPairingCard" || nativeSettings.has("portrait_pairing"))) && (!nativeAdmin || ((_b = (_a = window["espframeNativeCards"]) == null ? void 0 : _a[card.function]) == null ? void 0 : _b.every(function(key) {
         return nativeSettings.has(key);
       })));
     }).map(function(card) {

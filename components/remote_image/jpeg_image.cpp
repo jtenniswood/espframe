@@ -320,8 +320,14 @@ int HOT JpegDecoder::decode(uint8_t *buffer, size_t size) {
              src_w, src_h, this->cinfo_->num_components,
              this->cinfo_->progressive_mode ? "yes" : "no");
 
-    this->cinfo_->out_color_space = JCS_RGB;
-    this->cinfo_->dct_method = JDCT_IFAST;
+    // A grayscale fit needs only the JPEG Y channel. Avoid 16-bit RGB
+    // quantization and reserve PSRAM for the native-size output instead.
+    const bool gray = this->image_->get_fixed_width() > 0 && this->image_->get_fixed_height() > 0 &&
+                      this->image_->image_type() == image::ImageType::IMAGE_TYPE_GRAYSCALE &&
+                      !this->image_->has_transparency() && !this->image_->is_fill_mode() &&
+                      (this->cinfo_->jpeg_color_space == JCS_YCbCr || this->cinfo_->jpeg_color_space == JCS_GRAYSCALE);
+    this->cinfo_->out_color_space = gray ? JCS_GRAYSCALE : JCS_RGB;
+    this->cinfo_->dct_method = gray ? JDCT_ISLOW : JDCT_IFAST;
 
     // Use libjpeg's native IDCT downscaling before ESPFrame scaling. This avoids
     // decoding more pixels than the screen can use, which is important on ESP32
@@ -363,7 +369,17 @@ int HOT JpegDecoder::decode(uint8_t *buffer, size_t size) {
 
     jpeg_start_decompress(this->cinfo_);
 
-    size_t row_stride = static_cast<size_t>(this->out_w_) * 3;
+    if (gray) {
+      const int stride = this->image_->get_fixed_width();
+      auto *dst = this->image_->get_opaque_grayscale_buffer();
+      if (!dst || stride <= 0 || this->x_offset_ < 0 || this->y_offset_ < 0 ||
+          !this->grayscale_rows_.begin(dst + this->y_offset_ * stride + this->x_offset_, stride,
+                                       this->scaled_width_, this->scaled_height_, this->out_w_, out_h)) {
+        this->cleanup_();
+        return DECODE_ERROR_OUT_OF_MEMORY;
+      }
+    }
+    size_t row_stride = static_cast<size_t>(this->out_w_) * this->cinfo_->output_components;
     this->row_buffer_ = static_cast<uint8_t *>(malloc(row_stride));
     if (this->row_buffer_ == nullptr) {
       this->cleanup_();
@@ -399,7 +415,10 @@ int HOT JpegDecoder::decode(uint8_t *buffer, size_t size) {
     }
 
     int dst_y = static_cast<int>(this->current_scanline_ * this->y_scale_) + this->y_offset_;
-    if (dst_y != this->prev_dst_y_) {
+    if (this->cinfo_->out_color_space == JCS_GRAYSCALE) {
+      this->grayscale_rows_.push(this->current_scanline_, this->row_buffer_);
+      lines_this_chunk++;
+    } else if (dst_y != this->prev_dst_y_) {
       this->prev_dst_y_ = dst_y;
       lines_this_chunk++;
 
@@ -427,7 +446,7 @@ int HOT JpegDecoder::decode(uint8_t *buffer, size_t size) {
   }
 
   if (this->cinfo_->output_scanline >= this->cinfo_->output_height) {
-    this->fill_trailing_row_gap(this->prev_gap_end_);
+    if (this->cinfo_->out_color_space != JCS_GRAYSCALE) this->fill_trailing_row_gap(this->prev_gap_end_);
     jpeg_finish_decompress(this->cinfo_);
     this->cleanup_();
     this->phase_ = FINISHED;
