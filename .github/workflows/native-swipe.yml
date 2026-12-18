@@ -53,6 +53,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+      - name: Restore files omitted by previous sparse checkouts
+        run: git restore --source=HEAD --worktree --ignore-skip-worktree-bits -- .
       - name: Link for ESP32-P4 and test the ESPHome client on loopback
         run: |
           docker run --rm -v "$PWD:/workspace" -w /workspace espressif/idf:v6.1.1 bash -ec '
@@ -74,6 +76,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+      - name: Restore files omitted by previous sparse checkouts
+        run: git restore --source=HEAD --worktree --ignore-skip-worktree-bits -- .
       - uses: actions/setup-node@v7
         with:
           node-version: 26
@@ -113,6 +117,8 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v7
+      - name: Restore files omitted by previous sparse checkouts
+        run: git restore --source=HEAD --worktree --ignore-skip-worktree-bits -- .
       - name: Verify panel pixels and cache ownership
         run: |
           c++ -std=c++20 -O2 -Wall -Wextra -Werror -Ifirmware/native/main -Ifirmware/native/tests/stubs \
@@ -138,6 +144,8 @@ jobs:
         board: [v1, v2, v3]
     steps:
       - uses: actions/checkout@v7
+      - name: Restore files omitted by previous sparse checkouts
+        run: git restore --source=HEAD --worktree --ignore-skip-worktree-bits -- .
       - name: Test swipe gestures and frame composition
         run: |
           c++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/native/main \
@@ -305,6 +313,8 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v7
+      - name: Restore files omitted by previous sparse checkouts
+        run: git restore --source=HEAD --worktree --ignore-skip-worktree-bits -- .
       - name: Build the baseline factory image and two OTA test images
         run: |
           docker run --rm -v "$PWD:/workspace" -w /workspace espressif/idf:v6.1.1 bash -ec '
@@ -347,6 +357,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+      - name: Restore files omitted by previous sparse checkouts
+        run: git restore --source=HEAD --worktree --ignore-skip-worktree-bits -- .
       - name: Test the ESPHome rollback guard
         run: |
           c++ -std=c++20 -Wall -Wextra -Werror \
@@ -379,6 +391,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+      - name: Restore files omitted by previous sparse checkouts
+        run: git restore --source=HEAD --worktree --ignore-skip-worktree-bits -- .
       - uses: actions/setup-node@v7
         with:
           node-version: 26
@@ -461,6 +475,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+      - name: Restore files omitted by previous sparse checkouts
+        run: git restore --source=HEAD --worktree --ignore-skip-worktree-bits -- .
       - name: Test decoding of stock ESPHome connection preferences
         run: |
           c++ -std=c++20 -Wall -Wextra -Werror -Ifirmware/native/main -Icomponents/espframe \
