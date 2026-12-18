@@ -2783,6 +2783,15 @@ def test_native_ci_transfers_sources_without_runner_bind_mounts() -> None:
     assert 'docker rm -fv "$container"' in script
 
 
+def test_native_browser_installer_uses_the_hosted_chrome_runner() -> None:
+    workflow_name = "native-swipe.yml"
+    workflow = (ROOT / ".github" / "workflows" / workflow_name).read_text()
+    errors: list[str] = []
+    job = workflow_job_block(workflow, "browser-installer", workflow_name, errors)
+    assert workflow_job_runs_on(job) == "ubuntu-latest"
+    assert errors == []
+
+
 def test_full_self_hosted_checkouts_restore_files_omitted_by_sparse_jobs() -> None:
     full_checkout_jobs = {
         "release.yml": ("release-notes", "build-firmware", "assemble-candidate"),
@@ -2793,7 +2802,6 @@ def test_full_self_hosted_checkouts_restore_files_omitted_by_sparse_jobs() -> No
             "build",
             "native-ota-test",
             "esphome-v1-trial",
-            "browser-installer",
             "esphome-v1-live-trial",
         ),
     }

@@ -404,13 +404,12 @@ jobs:
 
   browser-installer:
     name: Package the native browser installer
-    runs-on: [self-hosted, Linux, X64, espframe, runner]
+    # The installer tests launch Chrome from the hosted Ubuntu image.
+    runs-on: ubuntu-latest
     needs: build
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - name: Restore files omitted by previous sparse checkouts
-        run: git restore --source=HEAD --worktree --ignore-skip-worktree-bits -- .
       - uses: actions/setup-node@v7
         with:
           node-version: 26
