@@ -756,7 +756,7 @@ struct ImmichAssetMeta {
   // Normalized subset of the Immich asset response used by the slideshow UI.
   // Keeping a compact struct avoids spreading JSON field names through YAML
   // lambdas.
-  std::string asset_id, image_url, date, location, person, album;
+  std::string asset_id, image_url, date, location, person;
   std::string datetime;  // localDateTime from asset, for slot display
   std::string filter_album_ids, filter_person_ids, filter_tag_ids;
   int year = 0, month = 0, day = 0;
@@ -1706,7 +1706,7 @@ inline std::string immich_asset_filter_scope(const std::string &body,
 // if configured_album_ids is empty (no album filter active) or none of the
 // returned albums match it.
 inline std::string parse_immich_albums_response(const std::string &body,
-                                                 const std::string &configured_album_ids) {
+                                                const std::string &configured_album_ids) {
   if (configured_album_ids.empty()) return "";
   auto doc = esphome::json::parse_json(body);
   if (doc.isNull()) return "";
@@ -1722,8 +1722,10 @@ inline std::string parse_immich_albums_response(const std::string &body,
     const std::string album_id = album["id"].as<std::string>();
     if (std::find(configured_ids.begin(), configured_ids.end(), album_id) == configured_ids.end())
       continue;
+    const auto name = album["albumName"].as<std::string>();
+    if (name.empty()) continue;
     if (!result.empty()) result += ", ";
-    result += album["albumName"].as<std::string>();
+    result += name;
   }
   return result;
 }

@@ -249,8 +249,10 @@ switch:
     on_turn_on:
       then:
         - script.execute: update_photo_metadata_display
+        - script.execute: refresh_display_album
     on_turn_off:
       then:
+        - script.stop: immich_fetch_display_album
         - script.execute: update_photo_metadata_display
 
 # -----------------------------------------------------------------------------
@@ -659,6 +661,7 @@ script:
           id(update_clock_display).execute();
           id(update_photo_metadata_display).execute();
           id(delayed_prefetch_chain).execute();
+          id(refresh_display_album).execute();
 
   - id: show_photo_source_menu
     mode: single
@@ -953,6 +956,7 @@ script:
           id(espframe_slideshow_dispatch).execute();
       - script.execute: update_clock_display
       - script.execute: update_photo_metadata_display
+      - script.execute: refresh_display_album
 
   - id: immich_reapply_current_image_layout
     mode: restart
@@ -1067,6 +1071,15 @@ script:
       - script.execute: update_clock_display
       - script.execute: update_photo_metadata_display
       - script.execute: delayed_prefetch_chain
+      - script.execute: refresh_display_album
+
+  - id: refresh_display_album
+    mode: single
+    then:
+      - lambda: |-
+          const auto &display = id(espframe_core).slideshow().state().current_display;
+          id(immich_fetch_display_album).execute(display.asset_id, display.filter_display_album_ids,
+            id(immich_request_state).photo_source_generation);
 
   # Refresh the photo date/location/album metadata overlay beneath the clock.
   - id: update_photo_metadata_display
@@ -1080,7 +1093,9 @@ script:
             if (id(photo_metadata_location_enabled).state && !id(espframe_core).slideshow().state().current_display.location.empty()) {
               location_text = id(espframe_core).slideshow().state().current_display.location;
             }
-            if (id(photo_metadata_album_enabled).state && !id(espframe_core).slideshow().state().current_display.album.empty()) {
+            if (id(photo_metadata_album_enabled).state && id(immich_albums_enabled).state &&
+                id(espframe_core).slideshow().state().current_display.filter_display_album_ids ==
+                  id(immich_album_ids).state) {
               album_text = id(espframe_core).slideshow().state().current_display.album;
             }
             if (id(photo_metadata_date_enabled).state) {

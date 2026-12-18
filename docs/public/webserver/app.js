@@ -2643,7 +2643,7 @@
   }
   function makeMetadataCard() {
     function displayIsActive() {
-      return S2.show_clock || S2.photo_metadata_date_enabled || S2.photo_metadata_location_enabled || S2.photo_metadata_album_enabled;
+      return S2.show_clock || S2.photo_metadata_date_enabled || S2.photo_metadata_location_enabled || hasWritableSetting("photo_metadata_album_enabled") && S2.photo_metadata_album_enabled;
     }
     var displayBadge = makeBadge(displayIsActive());
     var displayBody = el("div");
@@ -2699,20 +2699,6 @@
         saveSetting("photo_metadata_location_enabled", S2.photo_metadata_location_enabled);
       }
     }).field;
-    var fMetadataAlbum = toggleSettingRow({
-      label: "Album",
-      value: S2.photo_metadata_album_enabled,
-      getValue: function() {
-        return S2.photo_metadata_album_enabled;
-      },
-      setValue: function(value) {
-        S2.photo_metadata_album_enabled = value;
-      },
-      onChange: function() {
-        refreshMetadataDetails();
-        saveSetting("photo_metadata_album_enabled", S2.photo_metadata_album_enabled);
-      }
-    }).field;
     displayBody.appendChild(toggleSettingRow({
       label: "Show Clock",
       value: S2.show_clock,
@@ -2731,7 +2717,22 @@
     displayBody.appendChild(fMetadataLocation);
     displayBody.appendChild(fMetadataDate);
     displayBody.appendChild(metadataDateDetails);
-    displayBody.appendChild(fMetadataAlbum);
+    if (hasWritableSetting("photo_metadata_album_enabled")) {
+      displayBody.appendChild(toggleSettingRow({
+        label: "Album",
+        value: S2.photo_metadata_album_enabled,
+        getValue: function() {
+          return S2.photo_metadata_album_enabled;
+        },
+        setValue: function(value) {
+          S2.photo_metadata_album_enabled = value;
+        },
+        onChange: function() {
+          refreshMetadataDetails();
+          saveSetting("photo_metadata_album_enabled", S2.photo_metadata_album_enabled);
+        }
+      }).field);
+    }
     refreshMetadataDetails();
     return makeCollapsibleCard("Display", displayBody, true, displayBadge);
   }

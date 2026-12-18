@@ -194,5 +194,9 @@ int main() {
   assert(parse_immich_albums_response("not json", album_a).empty());
   assert(parse_immich_albums_response("{}", album_a).empty());
   assert(parse_immich_albums_response("[{\"id\":\"" + album_a + "\"}]", album_a).empty());
+  const std::string family_then_empty =
+      "[{\"id\":\"" + album_b + "\",\"albumName\":\"Family\"},"
+      "{\"id\":\"" + album_a + "\",\"albumName\":\"\"}]";
+  assert(parse_immich_albums_response(family_then_empty, album_a + "," + album_b) == "Family");
   std::cout << "Immich production parser tests passed\n";
 }

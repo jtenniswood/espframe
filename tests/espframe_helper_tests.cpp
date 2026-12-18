@@ -1565,6 +1565,9 @@ static void test_slideshow_component_previous_flow() {
   previous.datetime = "2026-04-20T10:00:00";
   previous.companion_url = "https://example.test/previous-companion";
   previous.filter_album_ids = "album-123";
+  previous.filter_display_album_ids = "album-123,album-789";
+  previous.album = "Holiday, Family";
+  previous.album_lookup_complete = true;
   previous.filter_tag_ids = "tag-456";
   previous.is_portrait = true;
   previous.valid = true;
@@ -1594,6 +1597,9 @@ static void test_slideshow_component_previous_flow() {
   assert(slot2.datetime == "2026-04-20T10:00:00");
   assert(slot2.companion_url == "https://example.test/previous-companion");
   assert(slot2.filter_album_ids == "album-123");
+  assert(slot2.filter_display_album_ids == "album-123,album-789");
+  assert(slot2.album == "Holiday, Family");
+  assert(slot2.album_lookup_complete);
   assert(slot2.filter_person_ids.empty());
   assert(slot2.filter_tag_ids == "tag-456");
   assert(flags.fetch_in_flight[2]);

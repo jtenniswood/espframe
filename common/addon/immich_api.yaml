@@ -1130,7 +1130,6 @@ script:
                     id(espframe_core).slideshow().state().portrait_preload_right_ready, id(espframe_core).slideshow().state().preload_noncritical_in_flight,
                     id(espframe_core).slideshow().state().noncritical_remote_updates_in_flight);
                   set_slot_image_url(slot, img_url, id(immich_img_0), id(immich_img_1), id(immich_img_2));
-                  id(immich_maybe_fetch_album_name).execute();
               - lambda: |-
                   execute_deferred_slot_image_update(
                     id(espframe_core).slideshow().state().target_slot, id(deferred_slot0_image_update),
@@ -1153,52 +1152,56 @@ script:
                         id(immich_request_state).reset_retries_and_pause(millis());
                         ESP_LOGW("immich", "Metadata retries exhausted; pausing Immich fetches for 30s");
 
-  # ---------------------------------------------------------------------------
-  # Resolve the display album name for the slot's asset, when the Album
-  # metadata overlay is enabled and an album filter is active. Fired after a
-  # slot's metadata is filled, before its image starts downloading. Immich's
-  # asset response does not carry album membership, so this is a second
-  # request; it does not gate or delay the image download, only the album text
-  # shown once the slot is displayed. target_slot is not expected to change
-  # while this is in flight, matching the same assumption the rest of this
-  # metadata pipeline makes for its own chained requests.
-  # ---------------------------------------------------------------------------
-  - id: immich_maybe_fetch_album_name
-    mode: single
+  # Look up the visible photo so album metadata stays off the image download path.
+  - id: immich_fetch_display_album
+    mode: restart
+    parameters:
+      asset_id: string
+      album_ids: string
+      source_generation: uint32_t
     then:
       - if:
           condition:
             lambda: |-
-              int slot = id(espframe_core).slideshow().state().target_slot;
-              auto &meta = get_slot(slot, id(espframe_core).slideshow().state().slot0,
-                id(espframe_core).slideshow().state().slot1, id(espframe_core).slideshow().state().slot2);
-              return id(photo_metadata_album_enabled).state && !meta.filter_display_album_ids.empty() &&
-                !meta.asset_id.empty();
+              const auto &state = id(espframe_core).slideshow().state();
+              return id(photo_metadata_album_enabled).state && id(immich_albums_enabled).state &&
+                state.active_slot_displayed && !state.current_display.album_lookup_complete &&
+                !album_ids.empty() && !asset_id.empty() && !id(immich_api_key_value).empty() &&
+                !id(immich_url).state.empty() && wifi::global_wifi_component->is_connected();
           then:
             - http_request.get:
                 id: http_req
-                url: !lambda |-
-                  int slot = id(espframe_core).slideshow().state().target_slot;
-                  auto &meta = get_slot(slot, id(espframe_core).slideshow().state().slot0,
-                    id(espframe_core).slideshow().state().slot1, id(espframe_core).slideshow().state().slot2);
-                  return id(immich_url).state + "/api/albums?assetId=" + meta.asset_id;
+                url: !lambda 'return id(immich_url).state + "/api/albums?assetId=" + asset_id;'
+                timeout: 3s
                 capture_response: true
-                max_response_buffer_size: 4kB
+                max_response_buffer_size: 32kB
                 request_headers:
                   Accept: application/json
                   x-api-key: !lambda 'return id(immich_api_key_value).c_str();'
                 on_response:
                   then:
                     - lambda: |-
+                        auto &state = id(espframe_core).slideshow().state();
+                        auto &display = state.current_display;
+                        if (!state.active_slot_displayed || display.asset_id != asset_id ||
+                            display.filter_display_album_ids != album_ids ||
+                            source_generation != id(immich_request_state).photo_source_generation) {
+                          return;
+                        }
                         if (response->status_code != 200) {
                           ESP_LOGW("immich", "Album lookup HTTP %d", response->status_code);
                           return;
                         }
-                        int slot = id(espframe_core).slideshow().state().target_slot;
-                        auto &meta = get_slot(slot, id(espframe_core).slideshow().state().slot0,
-                          id(espframe_core).slideshow().state().slot1, id(espframe_core).slideshow().state().slot2);
-                        meta.album = parse_immich_albums_response(body, meta.filter_display_album_ids);
-                        ESP_LOGD("immich", "Album lookup slot %d: %s", slot, meta.album.c_str());
+                        display.album = parse_immich_albums_response(body, album_ids);
+                        display.album_lookup_complete = true;
+                        auto &slot = state.slot(state.active_slot);
+                        if (slot.asset_id == asset_id && slot.filter_display_album_ids == album_ids) {
+                          slot.album = display.album;
+                          slot.album_lookup_complete = true;
+                        }
+                        ESP_LOGD("immich", "Album lookup for visible asset %s: %s",
+                                 asset_id.c_str(), display.album.c_str());
+                        id(update_photo_metadata_display).execute();
                 on_error:
                   then:
                     - lambda: 'ESP_LOGW("immich", "Album lookup request error");'
@@ -1465,7 +1468,6 @@ script:
                     id(espframe_core).slideshow().state().portrait_preload_right_ready, id(espframe_core).slideshow().state().preload_noncritical_in_flight,
                     id(espframe_core).slideshow().state().noncritical_remote_updates_in_flight);
                   set_slot_image_url(slot, img_url, id(immich_img_0), id(immich_img_1), id(immich_img_2));
-                  id(immich_maybe_fetch_album_name).execute();
               - if:
                   condition:
                     lambda: 'return id(immich_request_state).filter_scope_request_pending();'
