@@ -154,6 +154,17 @@ inline bool immich_filter_has_missing_enabled_ids(const ImmichFilterConfig &conf
   return !immich_filter_has_required_ids(config);
 }
 
+// An empty resolved album_ids here means the shared-album fetch has not
+// completed or found nothing yet. Never fall through to Excluded Album IDs'
+// "none"-only predicate in that state: it matches every album and every
+// asset that belongs to no album at all. That exclusion-only fallback is right
+// when the user genuinely configured no inclusion list, but Shared Albums Only
+// always expects one. Every apply- and fetch-time readiness check uses this
+// helper so the copies cannot drift apart.
+inline bool immich_shared_albums_pending(bool shared_albums_only, const ImmichFilterConfig &config) {
+  return shared_albums_only && split_valid_uuid_csv(config.album_ids).empty();
+}
+
 inline bool immich_filter_can_use_album_asset_count(
     const ImmichFilterConfig &config, const ImmichFilterBranch &branch) {
   // The album endpoint reports the whole album and cannot account for search
@@ -1691,6 +1702,33 @@ inline std::string immich_asset_filter_scope(const std::string &body,
     return matching_scope(asset);
   }
   return "";
+}
+
+// Extracts the comma-joined IDs of every album in a GET /api/albums response
+// for the "Shared Albums Only" filter mode. It is used against an
+// `?isShared=true` request, so every returned album already qualifies and there
+// is no per-album flag to check. (The `shared` field of the plain list
+// endpoint is computed from album_user/shared_link rows that endpoint does not
+// always load, so it can read false for a genuinely shared album.)
+// `ok` distinguishes "parsed fine, here are zero or more IDs" from "could not
+// parse this response" (for example a truncated body). The caller must only
+// replace its cached list when ok is true, otherwise one bad response wipes a
+// previously good list.
+inline std::string build_album_id_csv(const std::string &body, bool *ok = nullptr) {
+  if (ok != nullptr) *ok = false;
+  auto doc = esphome::json::parse_json(body);
+  if (doc.isNull()) return "";
+  JsonArray albums = doc.as<JsonArray>();
+  if (albums.isNull()) return "";
+  if (ok != nullptr) *ok = true;
+
+  std::string result;
+  for (size_t i = 0; i < albums.size(); i++) {
+    JsonObject album = albums[i].as<JsonObject>();
+    if (album.isNull() || !album["id"].is<const char *>()) continue;
+    append_csv_value(result, album["id"].as<std::string>());
+  }
+  return result;
 }
 
 inline size_t append_immich_asset_candidates(

@@ -314,16 +314,24 @@ script:
                   lambda: |-
                     return immich_filter_has_missing_enabled_ids(id(immich_filter_config)) ||
                            !immich_filter_location_is_valid(id(immich_filter_config)) ||
+                           immich_shared_albums_pending(id(immich_shared_albums_only).state,
+                                                        id(immich_filter_config)) ||
                            (id(immich_request_state).api_generation == ImmichApiGeneration::V31_FLAT &&
                             immich_filter_requires_v32(id(immich_filter_config)));
                 then:
                   - lambda: |-
                       const bool invalid_filter =
                         immich_filter_has_missing_enabled_ids(id(immich_filter_config)) ||
-                        !immich_filter_location_is_valid(id(immich_filter_config));
+                        !immich_filter_location_is_valid(id(immich_filter_config)) ||
+                        immich_shared_albums_pending(id(immich_shared_albums_only).state,
+                                                     id(immich_filter_config));
                       if (invalid_filter) {
                         ESP_LOGD("immich", "Photo filter is waiting for valid inclusion IDs or location fields");
                         id(show_photo_source_empty_state).execute(false);
+                        if (immich_shared_albums_pending(id(immich_shared_albums_only).state,
+                                                         id(immich_filter_config))) {
+                          id(immich_fetch_shared_album_list).execute();
+                        }
                         id(immich_retry_config_ready).execute();
                       } else {
                         lv_label_set_text(id(connection_failed_title), espframe_i18n_key("filter_needs_v32"));

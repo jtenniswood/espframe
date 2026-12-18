@@ -14,6 +14,13 @@ globals:
     type: uint8_t
     restore_value: true
     initial_value: '0'
+  - id: immich_shared_album_ids_csv
+    # Refetched from the server on every boot and whenever the shared-album
+    # switch is turned on, rather than persisted: an arbitrary-length list
+    # would blow past the 255-byte NVS restore-value cap that `text` entities
+    # like immich_album_ids are bound to.
+    type: std::string
+    restore_value: false
 
 esphome:
   on_boot:
@@ -55,6 +62,11 @@ esphome:
             id(immich_memories_active) = immich_memories_source_active(
               id(photo_source_select).current_option());
             id(immich_filter_boot_restore_complete) = true;
+        - if:
+            condition:
+              lambda: 'return id(immich_shared_albums_only).state;'
+            then:
+              - script.execute: immich_fetch_shared_album_list
 
 # IMMICH FILTER - Photo source selection and filtering
 # =============================================================================
@@ -344,6 +356,27 @@ switch:
     on_turn_on:
       then:
         - script.execute: mark_photo_filter_custom
+        - script.execute: auto_apply_photo_source
+    on_turn_off:
+      then:
+        - script.execute: mark_photo_filter_custom
+        - script.execute: auto_apply_photo_source
+
+  - platform: template
+    name: "Photos: Shared Albums Only"
+    id: immich_shared_albums_only
+    internal: true
+    optimistic: true
+    # ESPFRAME:SETTING_FIELDS shared_albums_only START
+    restore_mode: RESTORE_DEFAULT_OFF
+    # ESPFRAME:SETTING_FIELDS shared_albums_only END
+    icon: "mdi:folder-account"
+    web_server:
+      sorting_group_id: sg_photos
+    on_turn_on:
+      then:
+        - script.execute: mark_photo_filter_custom
+        - script.execute: immich_fetch_shared_album_list
         - script.execute: auto_apply_photo_source
     on_turn_off:
       then:
@@ -792,16 +825,18 @@ script:
             id(immich_filter_config) = config;
             return;
           }
-          config.albums_enabled = id(immich_albums_enabled).state;
+          config.albums_enabled = id(immich_albums_enabled).state || id(immich_shared_albums_only).state;
           config.people_enabled = id(immich_people_enabled).state;
           config.tags_enabled = id(immich_tags_enabled).state;
           config.favorites_enabled = id(immich_favorites_enabled).state;
           config.rating_enabled = id(immich_rating_enabled).state;
           config.location_enabled = id(immich_location_enabled).state;
-          config.album_ids = id(immich_album_ids).state;
+          config.album_ids = id(immich_shared_albums_only).state
+            ? id(immich_shared_album_ids_csv) : id(immich_album_ids).state;
           config.person_ids = id(immich_person_ids).state;
           config.tag_ids = id(immich_tag_ids).state;
-          config.album_matching = id(immich_album_matching).current_option();
+          config.album_matching = id(immich_shared_albums_only).state
+            ? std::string("Any selected album") : std::string(id(immich_album_matching).current_option());
           config.person_matching = id(immich_person_matching).current_option();
           config.tag_matching = id(immich_tag_matching).current_option();
           config.inclusion_matching = id(immich_inclusion_matching).current_option();
@@ -908,6 +943,7 @@ script:
               const auto &config = id(immich_filter_config);
               return immich_filter_has_missing_enabled_ids(config) ||
                 !immich_filter_location_is_valid(config) ||
+                immich_shared_albums_pending(id(immich_shared_albums_only).state, config) ||
                 (id(immich_request_state).api_generation == ImmichApiGeneration::V31_FLAT &&
                  immich_filter_requires_v32(config));
           then:
@@ -918,6 +954,13 @@ script:
             - script.execute:
                 id: show_photo_source_empty_state
                 memories_source: false
+            - if:
+                condition:
+                  lambda: |-
+                    return immich_shared_albums_pending(id(immich_shared_albums_only).state,
+                                                         id(immich_filter_config));
+                then:
+                  - script.execute: immich_fetch_shared_album_list
             - script.execute: immich_retry_config_ready
             - script.stop: flush_slots_and_refetch
       - script.execute: hide_photo_source_empty_state
@@ -949,3 +992,60 @@ script:
       - delay: 1s
       - lambda: 'ESP_LOGI("immich", "Photo source auto-applied — flushing all slots");'
       - script.execute: flush_slots_and_refetch
+
+  # Fetches the ids of the albums shared with this account (`?isShared=true`).
+  # The server does the isShared filtering: the plain album list's own
+  # `shared` field depends on album_user/shared_link rows that endpoint does
+  # not always load, so it can read false for a genuinely shared album.
+  - id: immich_fetch_shared_album_list
+    mode: single
+    then:
+      - if:
+          condition:
+            lambda: 'return id(immich_url).state.empty() || id(immich_api_key_value).empty();'
+          then:
+            - script.stop: immich_fetch_shared_album_list
+      # The photo-fetch pipeline treats the shared `http_req` component as
+      # single-flight, serialized through fetch_in_flight. A second GET while
+      # one of those is in flight corrupts both responses (ArduinoJson then
+      # reports "Parse error: IncompleteInput" on a body cut off mid-stream).
+      # This script is not part of that slot machinery, so it checks in here.
+      # It is also re-invoked from the ~2s deferred-apply retry loop, so
+      # skipping this cycle just means the next retry tries again shortly.
+      - if:
+          condition:
+            lambda: 'return any_slot_fetch_in_flight(id(espframe_core).slideshow().state().slot_flags);'
+          then:
+            - script.stop: immich_fetch_shared_album_list
+      - http_request.get:
+          id: http_req
+          url: !lambda 'return id(immich_url).state + "/api/albums?isShared=true";'
+          capture_response: true
+          # Immich's isShared query loads each album's albumUsers/owner
+          # relations, so these responses are heavier per album than a plain
+          # list. Several shared albums with multiple members can exceed a
+          # smaller buffer and be silently truncated by the HTTP client.
+          max_response_buffer_size: 64kB
+          request_headers:
+            Accept: application/json
+            x-api-key: !lambda 'return id(immich_api_key_value).c_str();'
+          on_response:
+            then:
+              - lambda: |-
+                  if (response->status_code != 200) {
+                    ESP_LOGW("immich", "Shared album list HTTP %d", response->status_code);
+                    return;
+                  }
+                  bool parsed_ok = false;
+                  std::string csv = build_album_id_csv(body, &parsed_ok);
+                  if (!parsed_ok) {
+                    ESP_LOGW("immich", "Shared album list response did not parse (%d bytes); keeping previous list",
+                             (int) body.size());
+                    return;
+                  }
+                  id(immich_shared_album_ids_csv) = csv;
+                  ESP_LOGI("immich", "Shared albums refreshed (%d chars)",
+                           id(immich_shared_album_ids_csv).length());
+          on_error:
+            then:
+              - lambda: 'ESP_LOGW("immich", "Shared album list request error");'

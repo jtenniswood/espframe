@@ -177,5 +177,18 @@ int main() {
   const std::string second = "55555555-5555-4555-8555-555555555555";
   assert(immich_asset_filter_scope(scoped_asset, "asset-1", second + ", bad, " + first + "," + second,
                                    "people") == second + "," + first + "," + second);
+  // Shared-albums list (GET /api/albums?isShared=true): collects every ID and
+  // reports whether the body parsed, so a truncated response is not mistaken
+  // for "no shared albums".
+  const std::string shared_a = "11111111-1111-4111-8111-111111111111";
+  const std::string shared_b = "22222222-2222-4222-8222-222222222222";
+  bool shared_ok = false;
+  assert(build_album_id_csv("[{\"id\":\"" + shared_a + "\",\"albumName\":\"A\"},"
+                            "{\"albumName\":\"no id\"},"
+                            "{\"id\":\"" + shared_b + "\"}]", &shared_ok) == shared_a + "," + shared_b);
+  assert(shared_ok);
+  assert(build_album_id_csv("[]", &shared_ok).empty() && shared_ok);
+  assert(build_album_id_csv("[{\"id\":\"" + shared_a, &shared_ok).empty() && !shared_ok);
+  assert(build_album_id_csv("{}", &shared_ok).empty() && !shared_ok);
   std::cout << "Immich production parser tests passed\n";
 }

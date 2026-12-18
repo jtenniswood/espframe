@@ -168,6 +168,7 @@
         "memories_window",
         "memories_fallback",
         "albums_enabled",
+        "shared_albums_only",
         "people_enabled",
         "tags_enabled",
         "favorites_enabled",
@@ -252,6 +253,7 @@
         "memories_window": "memories_window",
         "memories_fallback": "memories_fallback",
         "albums_enabled": "albums_enabled",
+        "shared_albums_only": "shared_albums_only",
         "people_enabled": "people_enabled",
         "tags_enabled": "tags_enabled",
         "favorites_enabled": "favorites_enabled",
@@ -692,6 +694,7 @@
         "settings": [
           "photo_source",
           "albums_enabled",
+          "shared_albums_only",
           "people_enabled",
           "tags_enabled",
           "date_filter_enabled",
@@ -1323,6 +1326,7 @@
             "memories_window",
             "memories_fallback",
             "albums_enabled",
+            "shared_albums_only",
             "people_enabled",
             "tags_enabled",
             "favorites_enabled",
@@ -1778,6 +1782,7 @@
       "album_order": {},
       "tag_matching": {},
       "albums_enabled": {},
+      "shared_albums_only": {},
       "people_enabled": {},
       "tags_enabled": {},
       "favorites_enabled": {},
@@ -3658,6 +3663,22 @@
       "default": false,
       "docs_label": "Filter by Albums",
       "docs_description": "Enable filtering by any selected album while preserving the list when disabled.",
+      "firmware_files": [
+        "common/addon/immich_filter.yaml"
+      ],
+      "docs_files": [
+        "docs/photo-sources.md"
+      ]
+    },
+    {
+      "key": "shared_albums_only",
+      "entity": {
+        "domain": "switch",
+        "name": "Photos: Shared Albums Only"
+      },
+      "default": false,
+      "docs_label": "Shared Albums Only",
+      "docs_description": "Ignore the Album IDs list and show photos from every album shared with you on the Immich server, still honoring Excluded Album IDs. Avoids the 255-character Album IDs limit for servers with many shared albums.",
       "firmware_files": [
         "common/addon/immich_filter.yaml"
       ],

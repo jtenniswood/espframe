@@ -10,6 +10,7 @@
     "memories_window": "Within 2 Days",
     "memories_fallback": true,
     "albums_enabled": true,
+    "shared_albums_only": false,
     "people_enabled": true,
     "tags_enabled": false,
     "favorites_enabled": true,

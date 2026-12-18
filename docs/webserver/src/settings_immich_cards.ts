@@ -1,7 +1,7 @@
   var syncMemoryFilterUi = function () {};
 
   function hasConfiguredPhotoFilters() {
-    return ["date_filter_enabled", "albums_enabled", "people_enabled", "tags_enabled",
+    return ["date_filter_enabled", "albums_enabled", "shared_albums_only", "people_enabled", "tags_enabled",
       "favorites_enabled", "rating_enabled", "location_enabled"].some(function (key) {
         return !!S[key];
       });
@@ -744,10 +744,31 @@
         row.toggle.setAttribute("tabindex", blocked ? "-1" : "0");
         row.toggle.style.opacity = blocked ? ".35" : "";
         compatibilityHint.style.display = blocked ? "" : "none";
-        details.style.display = S[enabledKey] || hasUnsupportedExclusions ? "" : "none";
+        details.style.display = S[enabledKey] || hasUnsupportedExclusions ||
+          (options && options.sharedAlbumsOnly && S.shared_albums_only) ? "" : "none";
       }
       compatibilityUpdates.push(updateGroupCompatibility);
       body.appendChild(row.field);
+      var sharedAlbumsHint: HTMLElement = null;
+      if (options && options.sharedAlbumsOnly) {
+        var sharedRow = toggleSettingRow({
+          label: "Shared Albums Only", value: !!S.shared_albums_only,
+          getValue: function () { return !!S.shared_albums_only; },
+          setValue: function (value) { S.shared_albums_only = value; },
+          onChange: function (value) {
+            applySetting("shared_albums_only", value);
+            updateGroupCompatibility();
+            updateSharedAlbumsUi();
+          }
+        });
+        var sharedHintRow = el("div", "setting-hint");
+        sharedHintRow.textContent = "Shows every album shared with you on the Immich server instead of the list below, still honoring Excluded Album IDs. Avoids the 255-character Album IDs limit.";
+        body.appendChild(sharedRow.field);
+        body.appendChild(sharedHintRow);
+        sharedAlbumsHint = el("div", "setting-hint compatibility-disabled");
+        sharedAlbumsHint.textContent = "Shared Albums Only is on — the list below is ignored.";
+        details.insertBefore(sharedAlbumsHint, details.firstChild);
+      }
       var inclusionParent: HTMLElement = details;
       if (options && options.includedPanel) {
         var included = document.createElement("details");
@@ -777,6 +798,14 @@
         }
       });
       inclusionParent.appendChild(editor.field);
+      function updateSharedAlbumsUi() {
+        if (!sharedAlbumsHint) return;
+        var active = !!S.shared_albums_only;
+        sharedAlbumsHint.style.display = active ? "" : "none";
+        inclusionParent.style.opacity = active ? ".4" : "";
+        inclusionParent.style.pointerEvents = active ? "none" : "";
+      }
+      updateSharedAlbumsUi();
       var matchingKey = noun + "_matching";
       if (String(S[matchingKey] || "").indexOf("All selected") === 0) {
         inclusionParent.appendChild(addSelect("Matching " + label, matchingKey, !supportsStructured,
@@ -796,7 +825,8 @@
     }
 
     addGroup("Albums", "albums_enabled", "album_ids", "album_labels", "album", {
-      order: true, excludedIdKey: "excluded_album_ids", excludedLabelKey: "excluded_album_labels", includedPanel: true, showInclusionHint: false
+      order: true, excludedIdKey: "excluded_album_ids", excludedLabelKey: "excluded_album_labels", includedPanel: true, showInclusionHint: false,
+      sharedAlbumsOnly: true
     });
     addGroup("People", "people_enabled", "person_ids", "person_labels", "person", {
       excludedIdKey: "excluded_person_ids", excludedLabelKey: "excluded_person_labels", includedPanel: true, showInclusionHint: false
