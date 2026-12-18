@@ -7,7 +7,7 @@
 struct PhotoMeta {
   // Stable metadata shown with a photo, independent of which slideshow slot is
   // currently carrying it.
-  std::string asset_id, image_url, date, location, person;
+  std::string asset_id, image_url, date, location, person, album;
   int year = 0, month = 0, day = 0;
   uint16_t zoom = ZOOM_IDENTITY;
 };
@@ -16,12 +16,17 @@ struct SlotMeta : PhotoMeta {
   // Runtime state for one slot in the 3-image ring buffer.
   std::string datetime, companion_url, pending_asset_id;
   std::string filter_album_ids, filter_person_ids, filter_tag_ids;
+  // Full album filter set used to resolve the displayed album name. Kept apart
+  // from filter_album_ids, which portrait companion search narrows to the one
+  // album sampled for this photo so a pair stays in the same album.
+  std::string filter_display_album_ids;
   bool ready = false, is_portrait = false, filter_tag_scope_known = true;
 };
 
 struct DisplayMeta : PhotoMeta {
   std::string datetime, companion_url;
   std::string filter_album_ids, filter_person_ids, filter_tag_ids;
+  std::string filter_display_album_ids;
   bool is_portrait = false;
   bool valid = false;
 };
@@ -121,6 +126,7 @@ inline void copy_slot_to_display(const SlotMeta &slot, DisplayMeta &disp) {
   disp.filter_album_ids = slot.filter_album_ids;
   disp.filter_person_ids = slot.filter_person_ids;
   disp.filter_tag_ids = slot.filter_tag_ids;
+  disp.filter_display_album_ids = slot.filter_display_album_ids;
   disp.is_portrait = slot.is_portrait;
 }
 
@@ -131,6 +137,7 @@ inline void copy_display_to_slot(const DisplayMeta &disp, SlotMeta &slot) {
   slot.filter_album_ids = disp.filter_album_ids;
   slot.filter_person_ids = disp.filter_person_ids;
   slot.filter_tag_ids = disp.filter_tag_ids;
+  slot.filter_display_album_ids = disp.filter_display_album_ids;
   slot.is_portrait = disp.is_portrait;
 }
 

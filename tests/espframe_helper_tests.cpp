@@ -1974,8 +1974,8 @@ static void test_configuration_contract_capabilities() {
   using namespace esphome::espframe::contract;
   static_assert(CONTRACT_VERSION == 2);
   static_assert(API_VERSION == 1);
-  static_assert(SETTING_COUNT == 58);
-  static_assert(CONFIGURATION_FIELD_COUNT == 87);
+  static_assert(SETTING_COUNT == 59);
+  static_assert(CONFIGURATION_FIELD_COUNT == 88);
   bool has_language = false;
   bool has_progress_ring = false;
   int wireguard_fields = 0;

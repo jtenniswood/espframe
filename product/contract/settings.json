@@ -888,6 +888,23 @@
     ]
   },
   {
+    "key": "photo_metadata_album_enabled",
+    "entity": {
+      "domain": "switch",
+      "name": "Device: Metadata Album"
+    },
+    "default": false,
+    "docs_label": "Album",
+    "docs_default": "Off",
+    "docs_description": "Shows the name of the album (from your selected Album filter) that the current photo belongs to. Requires an extra Immich API request per photo, so it defaults off.",
+    "firmware_files": [
+      "common/addon/immich_slideshow.yaml"
+    ],
+    "docs_files": [
+      "docs/photo-sources.md"
+    ]
+  },
+  {
     "key": "albums_enabled",
     "entity": { "domain": "switch", "name": "Photos: Albums Enabled" },
     "default": false,

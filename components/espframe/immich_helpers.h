@@ -756,7 +756,7 @@ struct ImmichAssetMeta {
   // Normalized subset of the Immich asset response used by the slideshow UI.
   // Keeping a compact struct avoids spreading JSON field names through YAML
   // lambdas.
-  std::string asset_id, image_url, date, location, person;
+  std::string asset_id, image_url, date, location, person, album;
   std::string datetime;  // localDateTime from asset, for slot display
   std::string filter_album_ids, filter_person_ids, filter_tag_ids;
   int year = 0, month = 0, day = 0;
@@ -1691,6 +1691,41 @@ inline std::string immich_asset_filter_scope(const std::string &body,
     return matching_scope(asset);
   }
   return "";
+}
+
+// ============================================================================
+// Immich album membership — GET /api/albums?assetId={id}
+// ============================================================================
+// Immich's asset response does not carry album membership, so displaying an
+// album name needs this separate request. body is that endpoint's response
+// (a JSON array of album objects, each with "id" and "albumName"). Returns
+// the names of albums whose id is in configured_album_ids (the CSV of album
+// IDs in the active album filter), comma-joined in the order Immich returned
+// them. An asset can be in more than one of the configured albums; showing
+// every match instead of picking one avoids silently hiding that. Returns ""
+// if configured_album_ids is empty (no album filter active) or none of the
+// returned albums match it.
+inline std::string parse_immich_albums_response(const std::string &body,
+                                                 const std::string &configured_album_ids) {
+  if (configured_album_ids.empty()) return "";
+  auto doc = esphome::json::parse_json(body);
+  if (doc.isNull()) return "";
+  JsonArray albums = doc.as<JsonArray>();
+  if (albums.isNull()) return "";
+
+  const auto configured_ids = split_valid_uuid_csv(configured_album_ids);
+  std::string result;
+  for (size_t i = 0; i < albums.size(); i++) {
+    JsonObject album = albums[i].as<JsonObject>();
+    if (album.isNull() || !album["id"].is<const char *>() ||
+        !album["albumName"].is<const char *>()) continue;
+    const std::string album_id = album["id"].as<std::string>();
+    if (std::find(configured_ids.begin(), configured_ids.end(), album_id) == configured_ids.end())
+      continue;
+    if (!result.empty()) result += ", ";
+    result += album["albumName"].as<std::string>();
+  }
+  return result;
 }
 
 inline size_t append_immich_asset_candidates(

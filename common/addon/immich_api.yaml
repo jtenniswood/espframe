@@ -1113,6 +1113,8 @@ script:
                   auto &meta = get_slot(slot, id(espframe_core).slideshow().state().slot0, id(espframe_core).slideshow().state().slot1, id(espframe_core).slideshow().state().slot2);
                   meta.filter_tag_scope_known = true;
                   meta.filter_album_ids = id(immich_request_state).active_filter_branch.album_ids;
+                  meta.filter_display_album_ids = id(immich_filter_config).albums_enabled
+                    ? id(immich_filter_config).album_ids : "";
                   meta.filter_person_ids = immich_asset_filter_scope(
                     body, meta.asset_id, id(immich_request_state).active_filter_branch.person_ids, "people");
                   if (meta.filter_person_ids.empty())
@@ -1128,6 +1130,7 @@ script:
                     id(espframe_core).slideshow().state().portrait_preload_right_ready, id(espframe_core).slideshow().state().preload_noncritical_in_flight,
                     id(espframe_core).slideshow().state().noncritical_remote_updates_in_flight);
                   set_slot_image_url(slot, img_url, id(immich_img_0), id(immich_img_1), id(immich_img_2));
+                  id(immich_maybe_fetch_album_name).execute();
               - lambda: |-
                   execute_deferred_slot_image_update(
                     id(espframe_core).slideshow().state().target_slot, id(deferred_slot0_image_update),
@@ -1149,6 +1152,56 @@ script:
                     - lambda: |-
                         id(immich_request_state).reset_retries_and_pause(millis());
                         ESP_LOGW("immich", "Metadata retries exhausted; pausing Immich fetches for 30s");
+
+  # ---------------------------------------------------------------------------
+  # Resolve the display album name for the slot's asset, when the Album
+  # metadata overlay is enabled and an album filter is active. Fired after a
+  # slot's metadata is filled, before its image starts downloading. Immich's
+  # asset response does not carry album membership, so this is a second
+  # request; it does not gate or delay the image download, only the album text
+  # shown once the slot is displayed. target_slot is not expected to change
+  # while this is in flight, matching the same assumption the rest of this
+  # metadata pipeline makes for its own chained requests.
+  # ---------------------------------------------------------------------------
+  - id: immich_maybe_fetch_album_name
+    mode: single
+    then:
+      - if:
+          condition:
+            lambda: |-
+              int slot = id(espframe_core).slideshow().state().target_slot;
+              auto &meta = get_slot(slot, id(espframe_core).slideshow().state().slot0,
+                id(espframe_core).slideshow().state().slot1, id(espframe_core).slideshow().state().slot2);
+              return id(photo_metadata_album_enabled).state && !meta.filter_display_album_ids.empty() &&
+                !meta.asset_id.empty();
+          then:
+            - http_request.get:
+                id: http_req
+                url: !lambda |-
+                  int slot = id(espframe_core).slideshow().state().target_slot;
+                  auto &meta = get_slot(slot, id(espframe_core).slideshow().state().slot0,
+                    id(espframe_core).slideshow().state().slot1, id(espframe_core).slideshow().state().slot2);
+                  return id(immich_url).state + "/api/albums?assetId=" + meta.asset_id;
+                capture_response: true
+                max_response_buffer_size: 4kB
+                request_headers:
+                  Accept: application/json
+                  x-api-key: !lambda 'return id(immich_api_key_value).c_str();'
+                on_response:
+                  then:
+                    - lambda: |-
+                        if (response->status_code != 200) {
+                          ESP_LOGW("immich", "Album lookup HTTP %d", response->status_code);
+                          return;
+                        }
+                        int slot = id(espframe_core).slideshow().state().target_slot;
+                        auto &meta = get_slot(slot, id(espframe_core).slideshow().state().slot0,
+                          id(espframe_core).slideshow().state().slot1, id(espframe_core).slideshow().state().slot2);
+                        meta.album = parse_immich_albums_response(body, meta.filter_display_album_ids);
+                        ESP_LOGD("immich", "Album lookup slot %d: %s", slot, meta.album.c_str());
+                on_error:
+                  then:
+                    - lambda: 'ESP_LOGW("immich", "Album lookup request error");'
 
   # ---------------------------------------------------------------------------
   # Fetch API metadata and start image download into target_slot
@@ -1386,6 +1439,8 @@ script:
                   auto &meta = get_slot(slot, id(espframe_core).slideshow().state().slot0, id(espframe_core).slideshow().state().slot1, id(espframe_core).slideshow().state().slot2);
                   meta.filter_tag_scope_known = true;
                   meta.filter_album_ids = id(immich_request_state).active_filter_branch.album_ids;
+                  meta.filter_display_album_ids = id(immich_filter_config).albums_enabled
+                    ? id(immich_filter_config).album_ids : "";
                   meta.filter_person_ids = immich_asset_filter_scope(
                     body, meta.asset_id, id(immich_request_state).active_filter_branch.person_ids, "people");
                   if (meta.filter_person_ids.empty())
@@ -1410,6 +1465,7 @@ script:
                     id(espframe_core).slideshow().state().portrait_preload_right_ready, id(espframe_core).slideshow().state().preload_noncritical_in_flight,
                     id(espframe_core).slideshow().state().noncritical_remote_updates_in_flight);
                   set_slot_image_url(slot, img_url, id(immich_img_0), id(immich_img_1), id(immich_img_2));
+                  id(immich_maybe_fetch_album_name).execute();
               - if:
                   condition:
                     lambda: 'return id(immich_request_state).filter_scope_request_pending();'

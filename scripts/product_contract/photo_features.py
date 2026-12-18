@@ -576,11 +576,13 @@ def check_photo_display_metadata(product: dict, errors: list[str]) -> None:
         "Date Taken",
         "photo_metadata_date_enabled",
         "photo_metadata_location_enabled",
+        "photo_metadata_album_enabled",
     ):
         require_contains(web_template, needle, rel(WEB_TEMPLATE), errors)
     for needle in (
         "Device: Metadata Date",
         "Device: Metadata Location",
+        "Device: Metadata Album",
         "Device: Metadata Date Format",
         "Device: Metadata Date Taken Format",
         "update_photo_metadata_display",

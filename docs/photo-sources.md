@@ -197,6 +197,7 @@ Use **Metadata** in the **Immich** section of the web UI to control the photo in
 |---------|---------|-------------|
 | **Location** | On | Shows the photo location when Immich has location data for the image. |
 | **Date** | On | Shows the photo date. |
+| **Album** | Off | Shows the name of the album (from your selected Album filter) that the current photo belongs to. Requires an extra Immich API request per photo, so it defaults off. |
 | **Date Format** | Date Taken | Choose whether the date uses the photo's taken date or a relative age. |
 | **Date Taken Format** | `1 January, 2026` | Choose the display style used when **Date Format** is set to **Date Taken**. |
 <!-- ESPFRAME:SETTINGS_TABLE metadata END -->

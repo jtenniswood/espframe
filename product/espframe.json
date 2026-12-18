@@ -754,6 +754,7 @@
         "settings": [
           "photo_metadata_date_enabled",
           "photo_metadata_location_enabled",
+          "photo_metadata_album_enabled",
           "photo_metadata_date_format",
           "photo_metadata_date_taken_format"
         ],
@@ -1375,6 +1376,7 @@
           "settings": [
             "photo_metadata_location_enabled",
             "photo_metadata_date_enabled",
+            "photo_metadata_album_enabled",
             "photo_metadata_date_format",
             "photo_metadata_date_taken_format"
           ]
@@ -1441,7 +1443,8 @@
     "portrait_pairing_rotation_behavior": "disabled while the screen is in portrait rotation",
     "metadata_overlay_fields": [
       "Date",
-      "Location"
+      "Location",
+      "Album"
     ],
     "favicon": "favicon.svg",
     "npm_package_name": "immich-frame",
@@ -1854,6 +1857,7 @@
       "portrait_pairs_only": {},
       "photo_metadata_date_enabled": {},
       "photo_metadata_location_enabled": {},
+      "photo_metadata_album_enabled": {},
       "device_language": {}
     },
     "generated_firmware_deferred_setting_fields": [],
@@ -3642,6 +3646,23 @@
       "docs_label": "Location",
       "docs_default": "On",
       "docs_description": "Shows the photo location when Immich has location data for the image.",
+      "firmware_files": [
+        "common/addon/immich_slideshow.yaml"
+      ],
+      "docs_files": [
+        "docs/photo-sources.md"
+      ]
+    },
+    {
+      "key": "photo_metadata_album_enabled",
+      "entity": {
+        "domain": "switch",
+        "name": "Device: Metadata Album"
+      },
+      "default": false,
+      "docs_label": "Album",
+      "docs_default": "Off",
+      "docs_description": "Shows the name of the album (from your selected Album filter) that the current photo belongs to. Requires an extra Immich API request per photo, so it defaults off.",
       "firmware_files": [
         "common/addon/immich_slideshow.yaml"
       ],
