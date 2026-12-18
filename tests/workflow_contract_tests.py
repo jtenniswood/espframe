@@ -2771,6 +2771,18 @@ def test_firmware_workflows_copy_sources_into_isolated_docker() -> None:
         assert '-v "${PWD}:${ESPHOME_CONFIG_MOUNT}"' not in workflow_text
 
 
+def test_native_ci_transfers_sources_without_runner_bind_mounts() -> None:
+    workflow = (ROOT / ".github" / "workflows" / "native-swipe.yml").read_text()
+    script = (ROOT / "scripts" / "native_ci_docker.sh").read_text()
+    assert "docker run" not in workflow
+    assert workflow.count("bash scripts/native_ci_docker.sh") == 8
+    assert "'scripts/native_ci_docker.sh'" in workflow
+    assert 'docker create --volume /workspace --workdir /workspace' in script
+    assert 'git archive HEAD | docker cp - "$container:/workspace"' in script
+    assert 'docker cp "$container:/workspace/$output" "$output_dir/"' in script
+    assert 'docker rm -fv "$container"' in script
+
+
 def test_full_self_hosted_checkouts_restore_files_omitted_by_sparse_jobs() -> None:
     full_checkout_jobs = {
         "release.yml": ("release-notes", "build-firmware", "assemble-candidate"),

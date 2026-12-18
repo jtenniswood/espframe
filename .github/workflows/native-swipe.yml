@@ -26,6 +26,7 @@ on:
       - 'components/mipi_dsi/models/guition.py'
       - 'package.json'
       - 'package-lock.json'
+      - 'scripts/native_ci_docker.sh'
       - '.github/workflows/native-swipe.yml'
   workflow_dispatch:
     inputs:
@@ -57,7 +58,7 @@ jobs:
         run: git restore --source=HEAD --worktree --ignore-skip-worktree-bits -- .
       - name: Link for ESP32-P4 and test the ESPHome client on loopback
         run: |
-          docker run --rm -v "$PWD:/workspace" -w /workspace espressif/idf:v6.1.1 bash -ec '
+          bash scripts/native_ci_docker.sh -- bash -ec '
             source=firmware/native/tests/home_assistant
             host=firmware/native/build/ha-host-ci
             idf.py -C "$source" -B /workspace/firmware/native/build/ha-link-ci build
@@ -87,7 +88,7 @@ jobs:
         working-directory: firmware/native/prepared-slides
       - name: Compile V1 prepared and direct replay apps
         run: |
-          docker run --rm -v "$PWD:/workspace" -w /workspace espressif/idf:v6.1.1 bash -ec '
+          bash scripts/native_ci_docker.sh -- bash -ec '
             idf.py -C firmware/native -B firmware/native/build/prepared-replay-ci \
               -D SWIPE_BOARD=v1 -D SWIPE_ESPHOME_TRIAL=ON -D SWIPE_TRIAL_IMMICH=ON \
               -D SWIPE_TRIAL_BENCHMARK=ON -D SWIPE_TRIAL_BENCHMARK_RAPID=ON \
@@ -127,7 +128,7 @@ jobs:
           "$RUNNER_TEMP/scanout-frame-test" firmware/native/assets/clock_glyphs.bin
       - name: Compile V1 linked scanout for the OTA benchmark
         run: |
-          docker run --rm -v "$PWD:/workspace" -w /workspace espressif/idf:v6.1.1 \
+          bash scripts/native_ci_docker.sh -- \
             idf.py -C firmware/native -B firmware/native/build/linked-scanout-ci \
             -D SWIPE_BOARD=v1 -D SWIPE_LINKED_SCANOUT=ON -D SWIPE_ESPHOME_TRIAL=ON \
             -D SWIPE_TRIAL_IMMICH=ON -D SWIPE_TRIAL_BENCHMARK=ON -D SWIPE_TRIAL_BENCHMARK_RAPID=ON \
@@ -215,8 +216,23 @@ jobs:
             fi
           fi
           docker pull espressif/idf:v6.1.1
-          docker run --rm -v "$PWD:/workspace" -w /workspace \
-            espressif/idf:v6.1.1 idf.py -C firmware/native -B "firmware/native/build/$BOARD" \
+          build_dir="firmware/native/build/$BOARD"
+          outputs=(
+            --output "$build_dir/merged-binary.bin"
+            --output "$build_dir/espframe_native_$BOARD.bin"
+            --output "$build_dir/sdkconfig"
+            --output "$build_dir/partition_table/partition-table.bin"
+          )
+          if [[ "$BOARD" == v3 ]]; then
+            cjson=firmware/native/managed_components/espressif__cjson/cJSON
+            outputs+=(
+              --output "$cjson/cJSON.c"
+              --output "$cjson/cJSON.h"
+              --output "$build_dir/esp-idf/main/native_clock_zones.inc"
+            )
+          fi
+          bash scripts/native_ci_docker.sh "${outputs[@]}" -- \
+            idf.py -C firmware/native -B "$build_dir" \
             -D "SWIPE_BOARD=$BOARD" -D "SWIPE_TRACE=$trace" -D "SWIPE_LINKED_SCANOUT=$linked" \
             -D "NATIVE_PREVIEW_VERSION=$NATIVE_PREVIEW_VERSION" build merge-bin
       - name: Check the effective Guition network configuration
@@ -317,7 +333,8 @@ jobs:
         run: git restore --source=HEAD --worktree --ignore-skip-worktree-bits -- .
       - name: Build the baseline factory image and two OTA test images
         run: |
-          docker run --rm -v "$PWD:/workspace" -w /workspace espressif/idf:v6.1.1 bash -ec '
+          bash scripts/native_ci_docker.sh \
+            --output firmware/native/build/ota-test-artifacts -- bash -ec '
             build=firmware/native/build/ota-test-v1
             artifacts=firmware/native/build/ota-test-artifacts
             mkdir -p "$artifacts"
@@ -369,7 +386,8 @@ jobs:
       - name: Build an app-only image
         run: |
           docker pull espressif/idf:v6.1.1
-          docker run --rm -v "$PWD:/workspace" -w /workspace espressif/idf:v6.1.1 bash -ec '
+          bash scripts/native_ci_docker.sh \
+            --output firmware/native/build/esphome-trial-v1/espframe_v1_legacy_swipe_trial.bin -- bash -ec '
             trial=firmware/native/build/esphome-trial-v1
             idf.py -C firmware/native -B "$trial" \
               -D SWIPE_BOARD=v1 -D SWIPE_ESPHOME_TRIAL=ON -D SWIPE_TRACE=ON build
@@ -494,7 +512,9 @@ jobs:
       - name: Build the app-only live trial
         run: |
           docker pull espressif/idf:v6.1.1
-          docker run --rm -v "$PWD:/workspace" -w /workspace espressif/idf:v6.1.1 bash -ec '
+          bash scripts/native_ci_docker.sh \
+            --output firmware/native/build/esphome-live-trial-v1/espframe_v1_live_trial.bin \
+            --output firmware/native/build/esphome-live-trial-v1/partition_table/partition-table.bin -- bash -ec '
             trial=firmware/native/build/esphome-live-trial-v1
             idf.py -C firmware/native -B "$trial" \
               -D SWIPE_BOARD=v1 -D SWIPE_ESPHOME_TRIAL=ON -D SWIPE_TRIAL_IMMICH=ON -D SWIPE_TRACE=ON build
@@ -514,7 +534,12 @@ jobs:
           if-no-files-found: error
       - name: Build the scripted benchmark app
         run: |
-          docker run --rm -v "$PWD:/workspace" -w /workspace espressif/idf:v6.1.1 bash -ec '
+          bash scripts/native_ci_docker.sh \
+            --input firmware/native/build/esphome-live-trial-v1/partition_table/partition-table.bin \
+            --output firmware/native/build/esphome-benchmark-v1/espframe_v1_swipe_benchmark.bin \
+            --output firmware/native/build/esphome-benchmark-rapid-v1/espframe_v1_rapid_benchmark.bin \
+            --output firmware/native/build/esphome-benchmark-wifi-v1/espframe_v1_wifi_benchmark.bin \
+            --output firmware/native/build/esphome-benchmark-fixtures-v1/espframe_v1_fixture_benchmark.bin -- bash -ec '
             live=firmware/native/build/esphome-live-trial-v1
             check_benchmark() {
               cmp "$live/partition_table/partition-table.bin" "$1/partition_table/partition-table.bin"
