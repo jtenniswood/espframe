@@ -1369,6 +1369,18 @@ int main() {
   assert(composed_album.photo_filters.criteria.album_ids == "11111111-1111-4111-8111-111111111111");
   assert(composed_album.photo_filters.criteria.location_enabled && composed_album.photo_filters.criteria.city == "London");
 
+  save_filter_frame("all");
+  const auto shared_albums = apply_shared_filters(R"({"values":{"shared_albums_only":true}})");
+  assert(shared_albums.photo_source.mode == PhotoSourceMode::Custom &&
+         shared_albums.photo_filters.criteria.shared_albums_only &&
+         !shared_albums.photo_filters.criteria.albums_enabled);
+  const auto shared_memories = apply_shared_filters(R"({"values":{"photo_source":"Memories"}})");
+  assert(shared_memories.photo_source.mode == PhotoSourceMode::Memories &&
+         shared_memories.photo_filters.criteria.shared_albums_only);
+  const auto cleared_shared = apply_shared_filters(R"({"values":{"photo_source":"All Photos"}})");
+  assert(cleared_shared.photo_source.mode == PhotoSourceMode::Library &&
+         !cleared_shared.photo_filters.criteria.shared_albums_only);
+
   save_filter_frame("album");
   const auto memories_with_album = apply_shared_filters(R"({"values":{"photo_source":"Memories"}})");
   assert(memories_with_album.photo_source.mode == PhotoSourceMode::Memories);

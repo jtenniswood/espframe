@@ -190,6 +190,21 @@ PhotoSearchRequest make_photo_search(size_t count, const PhotoSource &source, Im
   return request;
 }
 
+std::optional<std::string> parse_shared_album_ids(std::string_view json) {
+  const auto albums = parse_json(json);
+  if (!cJSON_IsArray(albums.get()))
+    return std::nullopt;
+
+  std::string ids;
+  const cJSON *album;
+  cJSON_ArrayForEach(album, albums.get()) {
+    const auto *id = get_text(album, "id");
+    if (id && is_immich_id(id))
+      append_csv_value(ids, id);
+  }
+  return ids;
+}
+
 PhotoFilterStatus photo_filter_status(const PhotoFilters &filters, ImmichSearchApi api) {
   if (!immich_filter_has_required_ids(filters.criteria))
     return PhotoFilterStatus::Incomplete;

@@ -5,6 +5,7 @@
 
 struct ImmichFilterConfig {
   bool albums_enabled = false;
+  bool shared_albums_only = false;
   bool people_enabled = false;
   bool tags_enabled = false;
   bool favorites_enabled = false;

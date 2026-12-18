@@ -141,7 +141,10 @@ inline bool immich_filter_location_is_valid(const ImmichFilterConfig &config) {
 }
 
 inline bool immich_filter_has_required_ids(const ImmichFilterConfig &config) {
-  if (config.albums_enabled && !has_valid_uuid(config.album_ids) &&
+  // Shared albums always require an inclusion list. An exclusion-only search
+  // would otherwise display unshared and unfiled photos.
+  if (config.shared_albums_only && !has_valid_uuid(config.album_ids)) return false;
+  if (config.albums_enabled && !config.shared_albums_only && !has_valid_uuid(config.album_ids) &&
       !has_valid_uuid(config.excluded_album_ids)) return false;
   if (config.people_enabled && !has_valid_uuid(config.person_ids) &&
       !has_valid_uuid(config.excluded_person_ids)) return false;
@@ -152,17 +155,6 @@ inline bool immich_filter_has_required_ids(const ImmichFilterConfig &config) {
 
 inline bool immich_filter_has_missing_enabled_ids(const ImmichFilterConfig &config) {
   return !immich_filter_has_required_ids(config);
-}
-
-// An empty resolved album_ids here means the shared-album fetch has not
-// completed or found nothing yet. Never fall through to Excluded Album IDs'
-// "none"-only predicate in that state: it matches every album and every
-// asset that belongs to no album at all. That exclusion-only fallback is right
-// when the user genuinely configured no inclusion list, but Shared Albums Only
-// always expects one. Every apply- and fetch-time readiness check uses this
-// helper so the copies cannot drift apart.
-inline bool immich_shared_albums_pending(bool shared_albums_only, const ImmichFilterConfig &config) {
-  return shared_albums_only && split_valid_uuid_csv(config.album_ids).empty();
 }
 
 inline bool immich_filter_can_use_album_asset_count(
@@ -1726,7 +1718,8 @@ inline std::string build_album_id_csv(const std::string &body, bool *ok = nullpt
   for (size_t i = 0; i < albums.size(); i++) {
     JsonObject album = albums[i].as<JsonObject>();
     if (album.isNull() || !album["id"].is<const char *>()) continue;
-    append_csv_value(result, album["id"].as<std::string>());
+    const auto id = album["id"].as<std::string>();
+    if (is_valid_immich_uuid(id)) append_csv_value(result, id);
   }
   return result;
 }

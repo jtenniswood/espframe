@@ -2376,6 +2376,7 @@
     }
     function addGroup(label, enabledKey, idKey, labelKey, noun, options) {
       var details = el("div", "filter-group-details filter-lists");
+      var canUseSharedAlbums = options.sharedAlbumsOnly && hasWritableSetting("shared_albums_only");
       var row = toggleSettingRow({
         label: "Filter by " + label,
         value: !!S2[enabledKey],
@@ -2403,12 +2404,12 @@
         row.toggle.setAttribute("tabindex", blocked ? "-1" : "0");
         row.toggle.style.opacity = blocked ? ".35" : "";
         compatibilityHint.style.display = blocked ? "" : "none";
-        details.style.display = S2[enabledKey] || hasUnsupportedExclusions || options && options.sharedAlbumsOnly && S2.shared_albums_only ? "" : "none";
+        details.style.display = S2[enabledKey] || hasUnsupportedExclusions || canUseSharedAlbums && S2.shared_albums_only ? "" : "none";
       }
       compatibilityUpdates.push(updateGroupCompatibility);
       body.appendChild(row.field);
       var sharedAlbumsHint = null;
-      if (options && options.sharedAlbumsOnly) {
+      if (canUseSharedAlbums) {
         var sharedRow = toggleSettingRow({
           label: "Shared Albums Only",
           value: !!S2.shared_albums_only,
@@ -2425,11 +2426,11 @@
           }
         });
         var sharedHintRow = el("div", "setting-hint");
-        sharedHintRow.textContent = "Shows every album shared with you on the Immich server instead of the list below, still honoring Excluded Album IDs. Avoids the 255-character Album IDs limit.";
+        sharedHintRow.textContent = "Uses shared albums from your Immich account and applies any album exclusions.";
         body.appendChild(sharedRow.field);
         body.appendChild(sharedHintRow);
         sharedAlbumsHint = el("div", "setting-hint compatibility-disabled");
-        sharedAlbumsHint.textContent = "Shared Albums Only is on \u2014 the list below is ignored.";
+        sharedAlbumsHint.textContent = "Shared albums replace the manual list while this setting is on.";
         details.insertBefore(sharedAlbumsHint, details.firstChild);
       }
       var inclusionParent = details;
@@ -2476,7 +2477,7 @@
         var active = !!S2.shared_albums_only;
         sharedAlbumsHint.style.display = active ? "" : "none";
         inclusionParent.style.opacity = active ? ".4" : "";
-        inclusionParent.style.pointerEvents = active ? "none" : "";
+        inclusionParent.inert = active;
       }
       updateSharedAlbumsUi();
       var matchingKey = noun + "_matching";

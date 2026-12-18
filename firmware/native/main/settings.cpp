@@ -420,7 +420,9 @@ bool read_source(const cJSON *root, PhotoSource &source) {
 }
 
 constexpr std::pair<const char *, bool ImmichFilterConfig::*> filter_flags[]{
-    {"albums_enabled", &ImmichFilterConfig::albums_enabled}, {"people_enabled", &ImmichFilterConfig::people_enabled},
+    {"albums_enabled", &ImmichFilterConfig::albums_enabled},
+    {"shared_albums_only", &ImmichFilterConfig::shared_albums_only},
+    {"people_enabled", &ImmichFilterConfig::people_enabled},
     {"tags_enabled", &ImmichFilterConfig::tags_enabled}, {"favorites_enabled", &ImmichFilterConfig::favorites_enabled},
     {"rating_enabled", &ImmichFilterConfig::rating_enabled}, {"location_enabled", &ImmichFilterConfig::location_enabled}};
 
@@ -808,6 +810,7 @@ void apply_photo_preset(PhotoFeedSettings &settings, PhotoPreset preset) {
     // Use the same preset behavior as the stock selector. Keep the saved
     // inclusion lists so another preset can use them later.
     criteria.albums_enabled = preset == PhotoPreset::Album;
+    criteria.shared_albums_only = false;
     criteria.people_enabled = preset == PhotoPreset::Person;
     criteria.tags_enabled = preset == PhotoPreset::Tag;
     criteria.favorites_enabled = preset == PhotoPreset::Favorites;

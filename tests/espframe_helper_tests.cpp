@@ -301,22 +301,18 @@ static void test_p4_jpeg_accelerator_helpers() {
       baseline_info, esphome::remote_image::P4_JPEG_MAX_INPUT_BYTES + 1));
 }
 
-static void test_shared_albums_pending() {
-  const std::string album = "11111111-1111-4111-8111-111111111111";
-  const std::string excluded = "22222222-2222-4222-8222-222222222222";
+static void test_shared_album_filter_requires_inclusion() {
   ImmichFilterConfig config;
-  // Not in shared-albums mode: never pending, even with no album IDs.
-  assert(!immich_shared_albums_pending(false, config));
-  // Shared-albums mode with the list not fetched yet: pending, so the filter
-  // defers instead of falling through to an exclusion-only request.
   config.albums_enabled = true;
-  config.excluded_album_ids = excluded;
-  assert(immich_shared_albums_pending(true, config));
+  config.excluded_album_ids = "22222222-2222-4222-8222-222222222222";
+  assert(immich_filter_has_required_ids(config));
+
+  config.shared_albums_only = true;
+  assert(!immich_filter_has_required_ids(config));
   config.album_ids = "not-a-uuid";
-  assert(immich_shared_albums_pending(true, config));
-  // Once at least one valid shared album ID is known, it is ready.
-  config.album_ids = album;
-  assert(!immich_shared_albums_pending(true, config));
+  assert(!immich_filter_has_required_ids(config));
+  config.album_ids = "11111111-1111-4111-8111-111111111111";
+  assert(immich_filter_has_required_ids(config));
 }
 
 static void test_immich_body_helpers() {
@@ -2334,7 +2330,7 @@ int main() {
   test_wireguard_helpers();
   test_p4_jpeg_accelerator_helpers();
   test_immich_body_helpers();
-  test_shared_albums_pending();
+  test_shared_album_filter_requires_inclusion();
   test_smart_filter_helpers();
   test_immich_request_state();
   test_slideshow_slot_actions();

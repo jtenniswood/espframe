@@ -21,6 +21,9 @@ globals:
     # like immich_album_ids are bound to.
     type: std::string
     restore_value: false
+  - id: immich_shared_albums_last_attempt
+    type: std::optional<uint32_t>
+    restore_value: false
 
 esphome:
   on_boot:
@@ -62,11 +65,6 @@ esphome:
             id(immich_memories_active) = immich_memories_source_active(
               id(photo_source_select).current_option());
             id(immich_filter_boot_restore_complete) = true;
-        - if:
-            condition:
-              lambda: 'return id(immich_shared_albums_only).state;'
-            then:
-              - script.execute: immich_fetch_shared_album_list
 
 # IMMICH FILTER - Photo source selection and filtering
 # =============================================================================
@@ -375,8 +373,10 @@ switch:
       sorting_group_id: sg_photos
     on_turn_on:
       then:
+        - lambda: |-
+            id(immich_shared_album_ids_csv).clear();
+            id(immich_shared_albums_last_attempt).reset();
         - script.execute: mark_photo_filter_custom
-        - script.execute: immich_fetch_shared_album_list
         - script.execute: auto_apply_photo_source
     on_turn_off:
       then:
@@ -825,7 +825,8 @@ script:
             id(immich_filter_config) = config;
             return;
           }
-          config.albums_enabled = id(immich_albums_enabled).state || id(immich_shared_albums_only).state;
+          config.shared_albums_only = id(immich_shared_albums_only).state;
+          config.albums_enabled = id(immich_albums_enabled).state || config.shared_albums_only;
           config.people_enabled = id(immich_people_enabled).state;
           config.tags_enabled = id(immich_tags_enabled).state;
           config.favorites_enabled = id(immich_favorites_enabled).state;
@@ -895,6 +896,7 @@ script:
             call.perform();
           };
           set_switch(id(immich_albums_enabled), source == "Album");
+          set_switch(id(immich_shared_albums_only), false);
           set_switch(id(immich_people_enabled), source == "Person");
           set_switch(id(immich_tags_enabled), source == "Tag");
           set_switch(id(immich_favorites_enabled), source == "Favorites");
@@ -943,7 +945,6 @@ script:
               const auto &config = id(immich_filter_config);
               return immich_filter_has_missing_enabled_ids(config) ||
                 !immich_filter_location_is_valid(config) ||
-                immich_shared_albums_pending(id(immich_shared_albums_only).state, config) ||
                 (id(immich_request_state).api_generation == ImmichApiGeneration::V31_FLAT &&
                  immich_filter_requires_v32(config));
           then:
@@ -954,13 +955,6 @@ script:
             - script.execute:
                 id: show_photo_source_empty_state
                 memories_source: false
-            - if:
-                condition:
-                  lambda: |-
-                    return immich_shared_albums_pending(id(immich_shared_albums_only).state,
-                                                         id(immich_filter_config));
-                then:
-                  - script.execute: immich_fetch_shared_album_list
             - script.execute: immich_retry_config_ready
             - script.stop: flush_slots_and_refetch
       - script.execute: hide_photo_source_empty_state
@@ -1002,7 +996,12 @@ script:
     then:
       - if:
           condition:
-            lambda: 'return id(immich_url).state.empty() || id(immich_api_key_value).empty();'
+            lambda: |-
+              const auto &config = id(immich_filter_config);
+              const auto last_attempt = id(immich_shared_albums_last_attempt);
+              return !config.shared_albums_only || !config.album_ids.empty() ||
+                !wifi::global_wifi_component->is_connected() ||
+                (last_attempt && millis() - *last_attempt < 30000);
           then:
             - script.stop: immich_fetch_shared_album_list
       # The photo-fetch pipeline treats the shared `http_req` component as
@@ -1017,6 +1016,7 @@ script:
             lambda: 'return any_slot_fetch_in_flight(id(espframe_core).slideshow().state().slot_flags);'
           then:
             - script.stop: immich_fetch_shared_album_list
+      - lambda: 'id(immich_shared_albums_last_attempt) = millis();'
       - http_request.get:
           id: http_req
           url: !lambda 'return id(immich_url).state + "/api/albums?isShared=true";'
@@ -1043,7 +1043,7 @@ script:
                              (int) body.size());
                     return;
                   }
-                  id(immich_shared_album_ids_csv) = csv;
+                  id(immich_shared_album_ids_csv) = std::move(csv);
                   ESP_LOGI("immich", "Shared albums refreshed (%d chars)",
                            id(immich_shared_album_ids_csv).length());
           on_error:
