@@ -24,7 +24,7 @@ trap 'docker rm -fv "$container" >/dev/null' EXIT
 # daemon cannot bind mount that path reliably from its host filesystem.
 git archive HEAD | docker cp - "$container:/workspace"
 if ((${#inputs[@]})); then
-  tar -cf - -- "${inputs[@]}" | docker cp - "$container:/workspace"
+  tar --format=ustar --no-xattrs -cf - -- "${inputs[@]}" | docker cp - "$container:/workspace"
 fi
 
 docker start -a "$container"
