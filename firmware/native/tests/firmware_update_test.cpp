@@ -1,4 +1,7 @@
 #include "firmware_update.h"
+#include "screen_schedule.h"
+#include "slide_dwell.h"
+#include "swipe.h"
 
 #include "esp_app_desc.h"
 #include "esp_app_format.h"
@@ -17,6 +20,7 @@
 using espframe::native::FirmwareUpdateResult;
 using espframe::native::FirmwareImage;
 using espframe::native::firmware_boot_status;
+using espframe::native::firmware_boot_needs_photo;
 using espframe::native::last_reset_reason;
 using espframe::native::request_frame_restart;
 using espframe::native::run_coprocessor_update;
@@ -273,11 +277,29 @@ int main(int argc, char **argv) {
 
   fake = {};
   espframe::native::start_firmware_boot_check();
-  assert(!fake.timer_armed);
+  assert(!fake.timer_armed && !firmware_boot_needs_photo(false));
   fake.running = fake.boot = &slot;
   fake.pending = true;
   espframe::native::start_firmware_boot_check();
   assert(fake.timer_armed);
+#if NATIVE_LEGACY_MIGRATION
+  // The display boots into scheduled sleep with the startup slide at zero.
+  using namespace espframe::native;
+  ScreenSchedule schedule({true, 6, 23, 60});
+  Swipe swipe(1280, 3, 0);
+  SlideDwell dwell;
+  const bool awake = schedule.update(1, 0, false);
+  assert(!awake && !dwell.elapsed(0, awake, 0));
+  assert(dwell.elapsed(0, awake || firmware_boot_needs_photo(false), 0));
+  swipe.set_ready_range(0, 1);
+  assert(swipe.advance(0, Swipe::Transition::Quick));
+  swipe.tick(1'000'000);
+  assert(swipe.settled() == 1 && !schedule.update(1, 1'000'000, false));
+  assert(!dwell.elapsed(1'000'000, awake || firmware_boot_needs_photo(true), 0));
+#else
+  assert(!firmware_boot_needs_photo(false));
+#endif
+  assert(!firmware_boot_needs_photo(true));
   espframe::native::confirm_firmware_boot();
   espframe::native::confirm_firmware_boot();
 #if SWIPE_NATIVE_OTA_TEST_FAIL
@@ -286,6 +308,7 @@ int main(int argc, char **argv) {
   assert(fake.rejected == 1 && fake.restarts == 1 && fake.boot == &factory && fake.accepted == 0);
   return 0;
 #endif
+  assert(!firmware_boot_needs_photo(false));
   assert(fake.accepted == 1 && !fake.timer_armed && fake.rejected == 0);
   assert(firmware_boot_status().boot_verified && firmware_boot_status().running == staged);
 
