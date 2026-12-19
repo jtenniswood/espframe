@@ -89,7 +89,9 @@ class ImmichSource {
   AssetId companion_for_(const ImmichPhoto &primary, std::optional<int64_t> search_deadline = {},
                          const PhotoSlide *exclude = nullptr);
   void discard_candidate_(const AssetId &id);
-  bool needs_caption_details_(const PhotoMetadata &metadata) const;
+  bool needs_caption_exif_(const PhotoMetadata &metadata) const;
+  const std::string &caption_album_ids_() const;
+  void complete_caption_album_(PhotoSlide &frame);
   void complete_caption_details_(PhotoSlide &frame);
   void describe_slide_(PendingPresentation &presentation, const PhotoMetadata &metadata,
                        ScreenRotation rotation, const std::optional<std::tm> &local) const;

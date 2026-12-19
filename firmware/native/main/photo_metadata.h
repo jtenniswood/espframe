@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <string_view>
 
 namespace espframe::native {
@@ -16,6 +17,7 @@ struct PhotoMetadata {
   std::array<char, 65> city{};
   std::array<char, 65> country{};
   bool location_known{};
+  std::optional<std::string> album_names;
 };
 
 struct PhotoMetadataSettings {
@@ -30,6 +32,7 @@ struct PhotoMetadataSettings {
 
   bool show_date{true};
   bool show_location{true};
+  bool show_album{};
   bool relative{};
   TakenFormat taken_style{TakenFormat::DayFirst};
   uint8_t language{};

@@ -65,6 +65,7 @@ PhotoSearchResult parse_photo_search(std::string_view json, size_t limit, bool p
                                      CaptureDateRange dates = {}, bool exclude_favorites = false,
                                      PhotoOrientation orientation = PhotoOrientation::Any);
 std::optional<ImmichPhoto> parse_photo_asset(std::string_view json);
+std::optional<std::string> parse_photo_album_names(std::string_view json, const std::string &album_ids);
 std::string memory_request_path(std::chrono::sys_days date, unsigned index);
 bool is_portrait_companion(const ImmichPhoto &primary, const ImmichPhoto &candidate, int pairing_days = 0);
 bool can_start_portrait_pair(const ImmichPhoto &photo, int pairing_days = 0);

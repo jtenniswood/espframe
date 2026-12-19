@@ -192,7 +192,7 @@ std::string photo_caption_date(const PhotoMetadata &metadata, const PhotoMetadat
 }
 
 int PhotoCaption::band_rows() const {
-  const auto width = std::max(location.width, date.width);
+  const auto width = std::max({location.width, date.width, album.width});
   return width ? side_margin + width + shadow_padding : 0;
 }
 
@@ -219,6 +219,8 @@ PhotoCaption prepare_photo_caption(std::span<const uint8_t> locations, std::span
       caption.location = layout_line(locations, city.empty() ? country : city, line_width);
     }
   }
+  if (settings.show_album && metadata.album_names)
+    caption.album = layout_line(locations, *metadata.album_names, line_width);
   return caption;
 }
 
@@ -226,11 +228,13 @@ void paint_photo_caption(uint16_t *frame, std::span<const uint8_t> locations, st
                          const PhotoCaption &caption, ScreenRotation rotation, uint8_t opacity) {
   if (!opacity)
     return;
-  const int date_top = Viewport{rotation}.height - 50 - line_height;
+  const int album_top = Viewport{rotation}.height - 50 - line_height;
+  const int date_top = caption.album.width ? album_top - line_height - line_gap : album_top;
   const int location_top = caption.date.width ? date_top - line_height - line_gap : date_top;
   for (const bool shadow : {true, false}) {
     draw_line(frame, dates, caption.date, date_top, rotation, opacity, shadow);
     draw_line(frame, locations, caption.location, location_top, rotation, opacity, shadow);
+    draw_line(frame, locations, caption.album, album_top, rotation, opacity, shadow);
   }
 }
 

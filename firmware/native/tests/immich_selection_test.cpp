@@ -40,6 +40,17 @@ void test_unavailable_previews(const AssetId &first, const AssetId &second) {
 }
 
 int main() {
+  const std::string album_filter = "11111111-1111-4111-8111-111111111111,22222222-2222-4222-8222-222222222222";
+  const auto album_list = R"([
+    {"id":"11111111-1111-4111-8111-111111111111","albumName":"Holiday"},
+    {"id":"33333333-3333-4333-8333-333333333333","albumName":"Outside filter"},
+    {"id":"22222222-2222-4222-8222-222222222222","albumName":"Family"}
+  ])";
+  assert(parse_photo_album_names(album_list, album_filter) == "Holiday, Family");
+  assert(parse_photo_album_names("[]", album_filter) == "");
+  assert(!parse_photo_album_names("{}", album_filter));
+  assert(!parse_photo_album_names("[{", album_filter));
+
   constexpr std::string_view response = R"([
     {"id":"c48e2980-18ac-4d7d-876a-a636759a1aec","localDateTime":"2024-03-01T00:12:00.000Z","width":700,"height":900,
      "exifInfo":{"city":" São Paulo ","country":"Brazil","dateTimeOriginal":"2024-02-29T23:12:00Z"}},
