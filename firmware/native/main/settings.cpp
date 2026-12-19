@@ -297,6 +297,7 @@ bool read_metadata(const cJSON *root, PhotoMetadataSettings &settings) {
   std::string taken = settings.taken_format();
   if (!read_flag(root, "photo_metadata_date_enabled", settings.show_date) ||
       !read_flag(root, "photo_metadata_location_enabled", settings.show_location) ||
+      !read_flag(root, "photo_metadata_album_enabled", settings.show_album) ||
       !read_field(root, "photo_metadata_date_format", date, true) ||
       !read_field(root, "photo_metadata_date_taken_format", taken, true) ||
       (date != Format::date_taken && date != Format::relative_date) ||
@@ -856,7 +857,7 @@ bool changes_photo_selection(std::string_view key) {
 bool changes_photo_presentation(std::string_view key) {
   constexpr std::string_view options[]{
       "display_mode", "portrait_pair_framing", "portrait_pair_divider", "photo_metadata_date_enabled",
-      "photo_metadata_location_enabled",
+      "photo_metadata_location_enabled", "photo_metadata_album_enabled",
       "photo_metadata_date_format", "photo_metadata_date_taken_format", "device_language", "base_tone_enabled", "base_tone",
       "warm_tones_enabled", "warm_tone_intensity", "warm_tone_override", "show_clock", "timezone"};
   return std::ranges::find(options, key) != std::end(options);
@@ -1327,6 +1328,7 @@ bool Settings::add_playback_fields(cJSON *object, PhotoFilterUpdate filter_updat
          cJSON_AddStringToObject(object, "relative_unit", capture_dates.unit_name()) &&
          cJSON_AddBoolToObject(object, "photo_metadata_date_enabled", metadata.show_date) &&
          cJSON_AddBoolToObject(object, "photo_metadata_location_enabled", metadata.show_location) &&
+         cJSON_AddBoolToObject(object, "photo_metadata_album_enabled", metadata.show_album) &&
          cJSON_AddStringToObject(object, "photo_metadata_date_format", metadata.date_format()) &&
          cJSON_AddStringToObject(object, "photo_metadata_date_taken_format", metadata.taken_format()) &&
          cJSON_AddStringToObject(object, "device_language", espframe_i18n_catalogue::LANGUAGES[metadata.language]) &&

@@ -114,6 +114,7 @@ const snapshot = {
     sunset: '',
     photo_metadata_date_enabled: true,
     photo_metadata_location_enabled: true,
+    photo_metadata_album_enabled: false,
     photo_metadata_date_format: 'Date Taken',
     photo_metadata_date_taken_format: '1 January, 2026',
     show_clock: true,
@@ -587,6 +588,8 @@ const browserTest = String.raw`
     tab('Immich').click()
     setting(openCard('Display'), 'Show Clock').click()
     await until(() => savedValue('show_clock', false), 'showing and hiding the clock')
+    setting(openCard('Display'), 'Album').click()
+    await until(() => savedValue('photo_metadata_album_enabled', true), 'showing album names')
     tab('Device').click()
     const clock = openCard('Clock')
     const zone = 'Asia/Tokyo (GMT+9)'
@@ -870,6 +873,7 @@ try {
     { screen_rotation: '90', portrait_pairing: false },
     { developer_features_enabled: false, screen_rotation: '0' },
     { show_clock: false },
+    { photo_metadata_album_enabled: true },
     { timezone: 'Asia/Tokyo (GMT+9)' },
     { ntp_server_2: 'time.example.test' },
   ].map(values => ({ api_version: 1, reset_epoch: 2, values })))

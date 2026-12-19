@@ -7,9 +7,14 @@
 struct PhotoMeta {
   // Stable metadata shown with a photo, independent of which slideshow slot is
   // currently carrying it.
-  std::string asset_id, image_url, date, location, person;
+  std::string asset_id, image_url, date, location, person, album;
   int year = 0, month = 0, day = 0;
   uint16_t zoom = ZOOM_IDENTITY;
+  // Full album filter set used to resolve the displayed album name. Kept apart
+  // from filter_album_ids, which portrait companion search narrows to the one
+  // album sampled for this photo so a pair stays in the same album.
+  std::string filter_display_album_ids;
+  bool album_lookup_complete = false;
 };
 
 struct SlotMeta : PhotoMeta {

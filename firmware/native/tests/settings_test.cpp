@@ -499,6 +499,7 @@ int main() {
   assert(!Settings::save_playback(R"({"immich_url":"https://photos.test","show_clock":12})"));
   assert(!Settings::save_playback(R"({"immich_url":"https://photos.test","clock_format":"Seconds"})"));
   assert(!Settings::save_playback(R"({"immich_url":"https://photos.test","photo_metadata_date_enabled":"false"})"));
+  assert(!Settings::save_playback(R"({"immich_url":"https://photos.test","photo_metadata_album_enabled":"false"})"));
   assert(!Settings::save_playback(R"({"immich_url":"https://photos.test","photo_metadata_date_format":"Unknown"})"));
   assert(!Settings::save_playback(R"({"immich_url":"https://photos.test","photo_metadata_date_taken_format":false})"));
   assert(!Settings::save_playback(R"({"immich_url":"https://photos.test","base_tone":101})"));
@@ -1596,6 +1597,11 @@ int main() {
   assert(current.read() && current.web_password == "test-admin-password" && current.slide_seconds == 30);
   assert(Settings::save(R"({"immich_url":"https://photos.test","immich_key":"test-immich-key","web_password":"replacement-admin"})"));
   assert(current.read() && current.web_password == "replacement-admin");
+  assert(update_configuration(R"({"values":{"photo_metadata_album_enabled":true}})").error == nullptr);
+  Settings album_settings;
+  assert(album_settings.read() && album_settings.metadata.show_album);
+  assert(update_configuration(R"({"values":{"photo_metadata_album_enabled":false}})").error == nullptr);
+  assert(album_settings.read() && !album_settings.metadata.show_album);
   assert(update_configuration(R"({"values":{"photo_metadata_date_enabled":false}})").error == nullptr);
   assert(!Settings::save(R"({"web_password":""})", current.reset_epoch + 1));
   assert(Settings::save(R"({"web_password":""})", current.reset_epoch));

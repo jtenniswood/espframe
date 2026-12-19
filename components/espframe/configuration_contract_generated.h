@@ -14,15 +14,15 @@ struct ConfigurationField {
 
 inline constexpr unsigned int CONTRACT_VERSION = 2;
 inline constexpr unsigned int API_VERSION = 1;
-inline constexpr unsigned int SETTING_COUNT = 58;
-inline constexpr unsigned int CONFIGURATION_FIELD_COUNT = 87;
+inline constexpr unsigned int SETTING_COUNT = 59;
+inline constexpr unsigned int CONFIGURATION_FIELD_COUNT = 88;
 inline constexpr float SCHEDULE_WAKE_TIMEOUT_DEFAULT = 60;
 inline constexpr float SCHEDULE_WAKE_TIMEOUT_MIN = 10;
 inline constexpr float SCHEDULE_WAKE_TIMEOUT_MAX = 3600;
 inline constexpr const char CAPABILITIES_PATH[] = "/espframe/api/v1/capabilities";
 inline constexpr const char CONFIGURATION_PATH[] = "/espframe/api/v1/configuration";
 inline constexpr const char RESET_PATH[] = "/espframe/api/v1/reset";
-inline constexpr const char CAPABILITIES_JSON[] = R"ESPFRAME_JSON({"contract_version":2,"api_version":1,"base_path":"/espframe/api/v1","capabilities_path":"/espframe/api/v1/capabilities","configuration_path":"/espframe/api/v1/configuration","reset_path":"/espframe/api/v1/reset","reset_modes":["customization","factory"],"update_mode":"atomic","configuration_available":true,"configuration_read":true,"configuration_write":true,"configuration_encoding":"application/x-www-form-urlencoded","configuration_parameter":"configuration","legacy_entity_api":true,"firmware_rotation_policy":true,"backup_versions":[1,2,3],"setting_count":58})ESPFRAME_JSON";
+inline constexpr const char CAPABILITIES_JSON[] = R"ESPFRAME_JSON({"contract_version":2,"api_version":1,"base_path":"/espframe/api/v1","capabilities_path":"/espframe/api/v1/capabilities","configuration_path":"/espframe/api/v1/configuration","reset_path":"/espframe/api/v1/reset","reset_modes":["customization","factory"],"update_mode":"atomic","configuration_available":true,"configuration_read":true,"configuration_write":true,"configuration_encoding":"application/x-www-form-urlencoded","configuration_parameter":"configuration","legacy_entity_api":true,"firmware_rotation_policy":true,"backup_versions":[1,2,3],"setting_count":59})ESPFRAME_JSON";
 inline constexpr ConfigurationField CONFIGURATION_FIELDS[] = {
     {"photo_source", "select", "Photos: Source", false},
     {"memories_window", "select", "Photos: Memories Window", false},
@@ -67,6 +67,7 @@ inline constexpr ConfigurationField CONFIGURATION_FIELDS[] = {
     {"portrait_pairs_only", "switch", "Photos: Paired Portraits Only", false},
     {"photo_metadata_date_enabled", "switch", "Device: Metadata Date", false},
     {"photo_metadata_location_enabled", "switch", "Device: Metadata Location", false},
+    {"photo_metadata_album_enabled", "switch", "Device: Metadata Album", false},
     {"albums_enabled", "switch", "Photos: Albums Enabled", false},
     {"people_enabled", "switch", "Photos: People Enabled", false},
     {"tags_enabled", "switch", "Photos: Tags Enabled", false},

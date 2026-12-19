@@ -74,6 +74,22 @@ int main(int argc, char **argv) {
   paint(rotation.data(), photo, settings, ScreenRotation::UpsideDown, true, local);
   assert(normal != blank && std::equal(normal.begin(), normal.end(), rotation.rbegin()));
   assert(std::equal(normal.begin(), normal.begin() + 800 * panel_width, blank.begin()));
+  auto album_photo = photo;
+  album_photo.album_names = "Holiday, Family";
+  assert(prepare_photo_caption(atlas, dates, album_photo, settings, false).album.width == 0);
+  auto album_settings = settings;
+  album_settings.show_album = true;
+  for (const auto angle : {ScreenRotation::Normal, ScreenRotation::UpsideDown,
+                           ScreenRotation::Clockwise, ScreenRotation::Counterclockwise}) {
+    const auto caption = prepare_photo_caption(atlas, dates, album_photo, album_settings, true, local, angle);
+    assert(std::string_view(caption.album.text.data(), caption.album.length) == "Holiday, Family");
+    auto with_album = blank;
+    auto without_album = blank;
+    paint_photo_caption(with_album.data(), atlas, dates, caption, angle, PhotoCaptionFade::opaque);
+    paint(without_album.data(), album_photo, settings, angle, true, local);
+    assert(with_album != without_album);
+  }
+
   auto country_only = blank;
   const auto city = photo.city;
   photo.city = {};

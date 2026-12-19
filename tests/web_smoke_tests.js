@@ -431,6 +431,7 @@ function browserScriptForScenario(scenario) {
       "Device: Language": "en",
       "Device: Metadata Date": true,
       "Device: Metadata Location": true,
+      "Device: Metadata Album": false,
       "Device: Metadata Date Format": "Date Taken",
       "Device: Metadata Date Taken Format": "1 January, 2026",
       "Screen: Connection Timeout": "10 minutes",
@@ -1413,6 +1414,11 @@ function smokeAssertionsForScenario(scenario) {
         expandCard("Filters");
         expandCard("Photo Display");
         expandCard("Display");
+        const metadataAlbum = toggleByText("Album");
+        if (metadataAlbum.getAttribute("aria-checked") !== "false") {
+          throw new Error("Album overlay should default to off");
+        }
+        metadataAlbum.click();
 
         const immichCardTitles = Array.from(document.querySelectorAll("#sp-immich .card .card-header h3"))
           .map((item) => item.textContent.trim());
@@ -1657,6 +1663,7 @@ function smokeAssertionsForScenario(scenario) {
             requireLatestPostParam("Metadata date format", "Device: Metadata Date Format", "option", "Relative Date");
             requirePostContains("Metadata location toggle", "Device: Metadata Location", "turn_off");
             requirePostContains("Metadata date toggle", "Device: Metadata Date", "turn_off");
+            requirePostContains("Metadata album toggle", "Device: Metadata Album", "turn_on");
             requirePostContains("Show clock toggle", "Clock: Show", "turn_off");
             requireLatestPostParam("Clock format", "Clock: Format", "option", "12 Hour");
             requireLatestPostParam("Timezone", "Clock: Timezone", "option", "UTC (GMT+0)");

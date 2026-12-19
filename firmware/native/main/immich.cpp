@@ -512,13 +512,37 @@ void ImmichSource::discard_candidate_(const AssetId &id) {
   std::erase_if(this->memory_pool_, matches);
 }
 
-bool ImmichSource::needs_caption_details_(const PhotoMetadata &metadata) const {
+bool ImmichSource::needs_caption_exif_(const PhotoMetadata &metadata) const {
   const auto &captions = this->feed_().metadata;
   return !metadata.location_known && (captions.show_location || (captions.show_date && !metadata.capture_day));
 }
 
+const std::string &ImmichSource::caption_album_ids_() const {
+  static const std::string empty;
+  const auto &feed = this->feed_();
+  if (!feed.metadata.show_album)
+    return empty;
+  if (feed.photo_source.mode == PhotoSourceMode::Album)
+    return feed.photo_source.album_id;
+  if (feed.photo_source.mode == PhotoSourceMode::Custom && feed.photo_filters.criteria.albums_enabled)
+    return feed.photo_filters.criteria.album_ids;
+  return empty;
+}
+
+void ImmichSource::complete_caption_album_(PhotoSlide &frame) {
+  const auto &album_ids = this->caption_album_ids_();
+  if (frame.metadata.album_names || album_ids.empty() || cancelled_ || !allocate_download_())
+    return;
+  size_t length = 0;
+  const auto path = std::string("/albums?assetId=") + frame.primary.data();
+  if (this->fetch_(path, {}, 32 * 1024, length, esp_timer_get_time() + 900'000, false) != 200)
+    return;
+  frame.metadata.album_names = parse_photo_album_names(
+      {reinterpret_cast<const char *>(this->encoded_), length}, album_ids);
+}
+
 void ImmichSource::complete_caption_details_(PhotoSlide &frame) {
-  if (!this->needs_caption_details_(frame.metadata) || !online_() || !allocate_download_())
+  if (!this->needs_caption_exif_(frame.metadata) || !online_() || !allocate_download_())
     return;
   // Search responses can omit EXIF. Keep detail requests bounded so the
   // displayed photo and its available caption can remain on screen.
@@ -839,7 +863,8 @@ void ImmichSource::describe_slide_(PendingPresentation &presentation, const Phot
                                                {date_atlas, static_cast<size_t>(date_atlas_end - date_atlas)},
                                                metadata, captions, show_clock, local, rotation);
   presentation.caption_time = captions.needs_time() && !local && metadata.capture_day.has_value();
-  presentation.caption_details = needs_caption_details_(metadata);
+  presentation.caption_details = needs_caption_exif_(metadata) ||
+                                 (!metadata.album_names && !caption_album_ids_().empty());
 }
 
 ImmichSource::PendingPresentation ImmichSource::describe_cached_slide(SlideIndex slide, ScreenRotation rotation) {
@@ -897,18 +922,19 @@ ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *pa
   }
 
   const auto &captions = this->feed_().metadata;
-  if (caption_only && this->needs_caption_details_(frame.metadata)) {
+  if (caption_only) {
     this->complete_caption_details_(frame);
+    this->complete_caption_album_(frame);
     if (this->cancelled_)
       return PrepareResult::Retry;
-    if (!frame.metadata.location_known)
-      return PrepareResult::NextCandidate;
     const auto &previous = existing->metadata;
     const bool changed_location = captions.show_location &&
                                   (frame.metadata.city != previous.city || frame.metadata.country != previous.country);
     const bool changed_date = captions.show_date && frame.metadata.capture_day != previous.capture_day;
+    const bool changed_album = captions.show_album && frame.metadata.album_names &&
+                               !frame.metadata.album_names->empty() && frame.metadata.album_names != previous.album_names;
     existing->metadata = frame.metadata;
-    if (!changed_location && !changed_date)
+    if (!changed_location && !changed_date && !changed_album)
       return PrepareResult::NextCandidate;
   }
 
@@ -1113,6 +1139,8 @@ ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *pa
   if (paired)
     paint_portrait_pair_divider(panel, rotation, this->feed_().pair_divider);
   describe_slide_(presentation, frame.metadata, rotation, clock.time);
+  if (caption_only && presentation.caption.album.width)
+    ESP_LOGI(tag, "Album caption prepared for %s playback", portrait_screen(rotation) ? "portrait" : "landscape");
   if (this->cancelled_)
     return retry_frame();
   presentation.thumbnail = thumbnail;

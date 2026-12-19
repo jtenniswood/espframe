@@ -1404,7 +1404,8 @@
 
   function makeMetadataCard() {
     function displayIsActive() {
-      return S.show_clock || S.photo_metadata_date_enabled || S.photo_metadata_location_enabled;
+      return S.show_clock || S.photo_metadata_date_enabled || S.photo_metadata_location_enabled ||
+        (hasWritableSetting("photo_metadata_album_enabled") && S.photo_metadata_album_enabled);
     }
     var displayBadge = makeBadge(displayIsActive());
     var displayBody = el("div");
@@ -1470,6 +1471,18 @@
     displayBody.appendChild(fMetadataLocation);
     displayBody.appendChild(fMetadataDate);
     displayBody.appendChild(metadataDateDetails);
+    if (hasWritableSetting("photo_metadata_album_enabled")) {
+      displayBody.appendChild(toggleSettingRow({
+        label: "Album",
+        value: S.photo_metadata_album_enabled,
+        getValue: function () { return S.photo_metadata_album_enabled; },
+        setValue: function (value) { S.photo_metadata_album_enabled = value; },
+        onChange: function () {
+          refreshMetadataDetails();
+          saveSetting("photo_metadata_album_enabled", S.photo_metadata_album_enabled);
+        }
+      }).field);
+    }
 
     refreshMetadataDetails();
     return makeCollapsibleCard("Display", displayBody, true, displayBadge);
