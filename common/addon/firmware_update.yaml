@@ -57,6 +57,22 @@ globals:
     initial_value: 'false'
 
 script:
+  # The first hourly tick and switch restore can both run before DHCP.
+  # Keep one pending check instead of losing it for the entire selected period.
+  - id: firmware_check_when_online
+    mode: restart
+    then:
+      - delay: 5s
+      - wait_until:
+          wifi.connected:
+      - if:
+          condition:
+            and:
+              - switch.is_on: auto_update_switch
+              - lambda: 'return !id(manual_check_only);'
+          then:
+            - update.check: firmware_update
+
   - id: firmware_auto_install_available_update
     mode: single
     then:
@@ -181,7 +197,9 @@ switch:
     web_server:
       sorting_group_id: sg_firmware
     on_turn_on:
-      - update.check: firmware_update
+      - script.execute: firmware_check_when_online
+    on_turn_off:
+      - script.stop: firmware_check_when_online
 
 select:
   - platform: template
@@ -221,7 +239,7 @@ interval:
               id(update_check_counter) = counter + 1;
               return counter % threshold == 0;
           then:
-            - update.check: firmware_update
+            - script.execute: firmware_check_when_online
 
 # -----------------------------------------------------------------------------
 # Exposed version and manual check button
