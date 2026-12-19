@@ -163,12 +163,13 @@ function importSource(photos, version) {
       invalid ? { chooseSource: true } : { photo_source: 'memories' }) }
   }
   const incomplete = Object.entries(groupFlags).some(([kind, flag]) =>
+    !(kind === 'album' && filters.shared_albums_only) &&
     filters[flag] && !filters[`${kind}_ids`] && !filters[`excluded_${kind}_ids`])
   if (invalid || incomplete || (legacy === 'Custom' && !supplied && !dateFilter && !pairedPortraits)) {
     return { ...saved, chooseSource: true }
   }
 
-  const other = filters.people_enabled || filters.tags_enabled || filters.rating_enabled || filters.location_enabled
+  const other = filters.shared_albums_only || filters.people_enabled || filters.tags_enabled || filters.rating_enabled || filters.location_enabled
   const album = normalizeAlbum(filters.album_ids)
   if (filters.albums_enabled && !other && !filters.favorites_enabled && album && !filters.excluded_album_ids) {
     delete saved.albums_enabled
@@ -360,6 +361,7 @@ export function createBackup(settings, date = new Date()) {
         : 'All Photos',
       favorites_enabled: false,
       albums_enabled: false,
+      shared_albums_only: false,
       ...filters,
       ...(memoriesWindows.includes(settings.memories_window) ? { memories_window: settings.memories_window } : {}),
       ...(typeof settings.memories_fallback === 'boolean' ? { memories_fallback: settings.memories_fallback } : {}),

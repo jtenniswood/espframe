@@ -248,6 +248,16 @@ int main() {
     {"id":"0406c468-dabf-4777-bb93-ac6fdac62857"}])", 16, false, false, {}, true);
   assert(not_favorites.valid && not_favorites.photos.size() == 1 && not_favorites.photos[0].id == photos[0].id);
 
+  const auto shared_ids = parse_shared_album_ids(R"([
+    {"id":"11111111-1111-4111-8111-111111111111","shared":false},
+    {"id":"invalid"},
+    {"id":"22222222-2222-4222-8222-222222222222"}])");
+  assert(shared_ids == "11111111-1111-4111-8111-111111111111,22222222-2222-4222-8222-222222222222");
+  assert(parse_shared_album_ids("[]") == "");
+  assert(!parse_shared_album_ids("{}"));
+  assert(!parse_shared_album_ids("[{"));
+  assert(!parse_shared_album_ids("[]garbage"));
+
   PhotoFilters filters;
   auto &criteria = filters.criteria;
   criteria.albums_enabled = true;

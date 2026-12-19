@@ -11,6 +11,7 @@ const filterControls = [
     [`excluded_${kind}_ids`, `Exclude ${label.toLowerCase()}`, 255],
     [`${kind}_matching`, `${label} to match`, match],
   ]),
+  ['shared_albums_only', 'Shared Albums Only', false],
   ['album_order', 'Album order', ['Random albums', 'Album list order']],
   ['inclusion_matching', 'Combine albums, people and tags', ['Match all enabled groups', 'Match any enabled group']],
   ['favorites_enabled', 'Filter by favourites', false],
@@ -50,6 +51,7 @@ export function addPhotoFilters(form, values) {
   }
   if (values.photo_source === 'custom') {
     for (const { flag, kind, label } of filterGroups) {
+      if (kind === 'album' && values.shared_albums_only) continue
       if (values[flag] && !values[`${kind}_ids`] && !values[`excluded_${kind}_ids`])
         return showFilterError(editor, form.elements[`${kind}_ids`], `Choose ${label.toLowerCase()} to include or exclude.`)
     }

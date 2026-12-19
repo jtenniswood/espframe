@@ -897,6 +897,15 @@
     "docs_files": ["docs/photo-sources.md"]
   },
   {
+    "key": "shared_albums_only",
+    "entity": { "domain": "switch", "name": "Photos: Shared Albums Only" },
+    "default": false,
+    "docs_label": "Shared Albums Only",
+    "docs_description": "Ignore the Album IDs list and show photos from every album shared with you on the Immich server, still honoring Excluded Album IDs. Avoids the 255-character Album IDs limit for servers with many shared albums.",
+    "firmware_files": ["common/addon/immich_filter.yaml"],
+    "docs_files": ["docs/photo-sources.md"]
+  },
+  {
     "key": "people_enabled",
     "entity": { "domain": "switch", "name": "Photos: People Enabled" },
     "default": false,

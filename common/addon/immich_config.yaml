@@ -93,6 +93,10 @@ text:
             ESP_LOGW("immich", "Immich URL must be a valid http(s)://host[:port] URL");
             return;
           }
+          if (id(immich_url).state != url) {
+            id(immich_shared_album_ids_csv).clear();
+            id(immich_shared_albums_last_attempt).reset();
+          }
           id(immich_url).publish_state(url);
           global_preferences->sync();
           ESP_LOGI("immich", "Immich URL configured: %s", url.c_str());
@@ -117,6 +121,10 @@ text:
     set_action:
       - lambda: |-
           if (x.empty()) return;
+          if (id(immich_api_key_value) != x) {
+            id(immich_shared_album_ids_csv).clear();
+            id(immich_shared_albums_last_attempt).reset();
+          }
           id(immich_api_key_value) = x;
           id(immich_api_key_text).publish_state("********");
           global_preferences->sync();
@@ -302,6 +310,8 @@ script:
           condition:
             lambda: 'return is_valid_http_url(id(immich_url).state) && !id(immich_api_key_value).empty();'
           then:
+            - script.execute: sync_immich_filter_config
+            - script.execute: immich_fetch_shared_album_list
             - script.execute: sync_immich_filter_config
             - delay: 1ms
             # Configuration errors are rendered by an overlay owned by the

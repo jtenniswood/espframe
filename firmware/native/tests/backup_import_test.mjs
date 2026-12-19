@@ -173,6 +173,13 @@ assert.match(invalidDates.notices[0], /capture date filter/)
 
 assert.deepEqual(readBackup({ version: 2, photos: { favorite_mode: 'Favorites only' } }).settings,
   { photo_source: 'favorites' })
+const sharedAlbumsBackup = createBackup({
+  photo_source: 'custom', shared_albums_only: true, albums_enabled: true, excluded_album_ids: album,
+})
+assert.equal(sharedAlbumsBackup.photos.shared_albums_only, true)
+assert.deepEqual(readBackup(sharedAlbumsBackup).settings, {
+  photo_source: 'custom', shared_albums_only: true, albums_enabled: true, excluded_album_ids: album,
+})
 assert.deepEqual(readBackup({ version: 2, photos: { excluded_album_ids: album } }).settings,
   { photo_source: 'custom', albums_enabled: true, excluded_album_ids: album })
 assert.deepEqual(readBackup({ version: 2, photos: { minimum_rating: '4+' } }).settings,

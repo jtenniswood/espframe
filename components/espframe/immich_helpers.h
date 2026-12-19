@@ -141,7 +141,10 @@ inline bool immich_filter_location_is_valid(const ImmichFilterConfig &config) {
 }
 
 inline bool immich_filter_has_required_ids(const ImmichFilterConfig &config) {
-  if (config.albums_enabled && !has_valid_uuid(config.album_ids) &&
+  // Shared albums always require an inclusion list. An exclusion-only search
+  // would otherwise display unshared and unfiled photos.
+  if (config.shared_albums_only && !has_valid_uuid(config.album_ids)) return false;
+  if (config.albums_enabled && !config.shared_albums_only && !has_valid_uuid(config.album_ids) &&
       !has_valid_uuid(config.excluded_album_ids)) return false;
   if (config.people_enabled && !has_valid_uuid(config.person_ids) &&
       !has_valid_uuid(config.excluded_person_ids)) return false;
@@ -1691,6 +1694,34 @@ inline std::string immich_asset_filter_scope(const std::string &body,
     return matching_scope(asset);
   }
   return "";
+}
+
+// Extracts the comma-joined IDs of every album in a GET /api/albums response
+// for the "Shared Albums Only" filter mode. It is used against an
+// `?isShared=true` request, so every returned album already qualifies and there
+// is no per-album flag to check. (The `shared` field of the plain list
+// endpoint is computed from album_user/shared_link rows that endpoint does not
+// always load, so it can read false for a genuinely shared album.)
+// `ok` distinguishes "parsed fine, here are zero or more IDs" from "could not
+// parse this response" (for example a truncated body). The caller must only
+// replace its cached list when ok is true, otherwise one bad response wipes a
+// previously good list.
+inline std::string build_album_id_csv(const std::string &body, bool *ok = nullptr) {
+  if (ok != nullptr) *ok = false;
+  auto doc = esphome::json::parse_json(body);
+  if (doc.isNull()) return "";
+  JsonArray albums = doc.as<JsonArray>();
+  if (albums.isNull()) return "";
+  if (ok != nullptr) *ok = true;
+
+  std::string result;
+  for (size_t i = 0; i < albums.size(); i++) {
+    JsonObject album = albums[i].as<JsonObject>();
+    if (album.isNull() || !album["id"].is<const char *>()) continue;
+    const auto id = album["id"].as<std::string>();
+    if (is_valid_immich_uuid(id)) append_csv_value(result, id);
+  }
+  return result;
 }
 
 inline size_t append_immich_asset_candidates(

@@ -53,6 +53,7 @@ ImmichSearchApi parse_search_api(std::string_view json);
 PhotoSearchRequest make_photo_search(size_t count, const PhotoSource &source, ImmichSearchApi api,
                                      std::optional<std::chrono::sys_days> local_day = {}, uint32_t page = 1,
                                      bool with_location = false, CaptureDateRange dates = {}, int pairing_days = 0);
+std::optional<std::string> parse_shared_album_ids(std::string_view json);
 PhotoFilterStatus photo_filter_status(const PhotoFilters &filters, ImmichSearchApi api);
 ImmichFilterBranch next_photo_filter_branch(const PhotoFilters &filters, ImmichSearchApi api,
                                            uint8_t &next_group, int &next_album);

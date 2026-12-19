@@ -73,6 +73,7 @@ class ImmichSource {
   void reset_transfers_();
   bool allocate_download_();
   bool select_search_api_(PhotoSourceMode mode);
+  bool resolve_shared_albums_(const PhotoFilters &filters);
   int discover_search_api_(int64_t deadline_us, bool report_response);
   int fetch_(std::string_view path, std::string_view body, size_t limit, size_t &received, int64_t deadline_us = 0,
              bool report_response = true);
@@ -128,6 +129,8 @@ class ImmichSource {
   uint32_t prefetch_connection_{1};
   ImmichSearchApi search_api_{ImmichSearchApi::Unknown};
   int64_t next_filter_probe_us_{};
+  std::optional<PhotoFilters> resolved_shared_filters_;
+  int64_t next_shared_albums_fetch_us_{};
   struct AlbumPage {
     uint32_t page{1};
     size_t count{photo_search_batch};
