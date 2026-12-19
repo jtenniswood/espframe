@@ -1269,7 +1269,12 @@ void run(void *) {
       prefetch.prepared(*wanted);
     const auto keep = prefetch.window(available);
     const auto active_connection = network.photo_connection();
+    // A pending OTA boot must present a real photo before the rollback timer
+    // expires. Keep the backlight off and stop at the first photo during sleep.
+    const bool sleeping_trial = !input.awake() && live && firmware_boot_needs_photo(showed_photo);
     const auto eligible = [&](SlideIndex candidate) {
+      if (sleeping_trial && candidate > 1)
+        return false;
       // Live photos have to be assigned in order. Trying a later index would
       // give it a retry delay even though no request for it has gone to Immich.
       // A gesture taking over a transition can reach beyond the speculative window.
@@ -1316,7 +1321,8 @@ void run(void *) {
           }
         }
       }
-    } else if (!awaiting_rotation_frame && !blend.pending() && (esphome_trial || !backlight_ready || input.awake())) {
+    } else if (!awaiting_rotation_frame && !blend.pending() &&
+               (esphome_trial || !backlight_ready || input.awake() || sleeping_trial)) {
       // Until PPA finishes, its input slides must stay readable even if a
       // touch has moved the cache window in the other direction.
       const auto retained_during_motion = swipe.retain_for_motion(keep, display.handoff_position());
@@ -1379,7 +1385,7 @@ void run(void *) {
     const bool was_settling = swipe.settling();
     swipe.tick(now);
     auto position = swipe.position();
-    const bool photo_at_rest = backlight_ready && input.awake() && !display.borrowing() &&
+    const bool photo_at_rest = backlight_ready && (input.awake() || sleeping_trial) && !display.borrowing() &&
                                position == display.presented_position();
     const bool visible_and_idle = photo_at_rest && swipe.idle() && !input.engaged();
     if constexpr (track_physical_drags) {
