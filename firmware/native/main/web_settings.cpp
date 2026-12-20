@@ -430,6 +430,7 @@ esp_err_t current(httpd_req_t *request) {
   std::unique_ptr<cJSON, decltype(&cJSON_Delete)> document(cJSON_CreateObject(), cJSON_Delete);
   if (!settings.read() || !document ||
       !settings.add_playback_fields(document.get()) ||
+      !cJSON_AddNumberToObject(document.get(), "text_shadow_strength", settings.legacy_text_shadow_strength()) ||
       !settings.add_stock_update_preferences(document.get()) ||
       !cJSON_AddBoolToObject(document.get(), "live_photo_settings", true) ||
       !cJSON_AddBoolToObject(document.get(), "api_key_configured", settings.has_immich()) ||

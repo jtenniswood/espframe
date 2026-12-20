@@ -143,6 +143,21 @@ int main(int argc, char **argv) {
       shadow_tones.push_back(pixel);
   }
   assert(shadow_tones.size() >= 3);
+  auto no_shadow = blank;
+  auto half_shadow = blank;
+  auto strongest_shadow = blank;
+  paint_photo_caption(no_shadow.data(), atlas, dates, caption, ScreenRotation::Normal, PhotoCaptionFade::opaque, 0);
+  paint_photo_caption(half_shadow.data(), atlas, dates, caption, ScreenRotation::Normal, PhotoCaptionFade::opaque, 35);
+  paint_photo_caption(strongest_shadow.data(), atlas, dates, caption, ScreenRotation::Normal, PhotoCaptionFade::opaque,
+                      100);
+  assert(no_shadow != blank && half_shadow != no_shadow && half_shadow != clock_visible);
+  assert(strongest_shadow != clock_visible);
+  for (size_t i = 0; i < blank.size(); ++i) {
+    assert(no_shadow[i] >= background);
+    assert(strongest_shadow[i] <= clock_visible[i] && clock_visible[i] <= half_shadow[i] && half_shadow[i] <= no_shadow[i]);
+    if (clock_visible[i] == 0xffff)
+      assert(no_shadow[i] == 0xffff);
+  }
   auto invisible = blank;
   paint_photo_caption(invisible.data(), atlas, dates, caption, ScreenRotation::Normal, 0);
   assert(invisible == blank);

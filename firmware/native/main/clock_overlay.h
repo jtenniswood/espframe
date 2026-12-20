@@ -2,6 +2,7 @@
 
 #include "clock_settings.h"
 #include "slide_geometry.h"
+#include "text_shadow.h"
 
 #include <array>
 #include <ctime>
@@ -38,6 +39,7 @@ class ClockOverlay {
   void set_rotation(ScreenRotation rotation);
   void set_twelve_hour(bool enabled) { twelve_hour_ = enabled; }
   bool set_shown(bool shown);
+  void set_shadow_strength(uint8_t strength) { shadow_strength_ = strength; }
   bool update(const std::optional<std::tm> &local);
   bool visible() const { return shown_ && text_[0] != '\0'; }
   void draw(uint16_t *frame, bool remember_underlay = false, uint8_t opacity = 255);
@@ -59,6 +61,7 @@ class ClockOverlay {
   int physical_column_{first_column};
   int physical_rows_{rows};
   int physical_columns_{columns};
+  uint8_t shadow_strength_{default_text_shadow_level};
   bool twelve_hour_{};
   bool shown_{};
   bool latest_painted_{};

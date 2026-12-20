@@ -1468,6 +1468,15 @@
     displayBody.appendChild(fMetadataLocation);
     displayBody.appendChild(fMetadataDate);
     displayBody.appendChild(metadataDateDetails);
+    nativeAdminOnly: if (nativeSettings.has("text_shadow_level")) {
+      metadataDateDetails.classList.add("field");
+      displayBody.appendChild(rangeSettingField("Text Shadow", "text_shadow_level", {
+        minFallback: 0,
+        maxFallback: 100,
+        stepFallback: 1,
+        valueSuffix: "%"
+      }).field);
+    }
 
     refreshMetadataDetails();
     return makeCollapsibleCard("Display", displayBody, true, displayBadge);

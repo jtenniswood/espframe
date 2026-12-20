@@ -644,6 +644,7 @@ void run(void *) {
   const std::span<const uint8_t> date_glyphs{date_atlas, static_cast<size_t>(date_atlas_end - date_atlas)};
   PhotoCaptionFade caption_fade;
   PhotoCaptionSample last_caption;
+  uint8_t last_text_shadow_level = default_text_shadow_level;
   const auto cache_slots = static_cast<unsigned>(cache.size());
   ESP_LOGI(tag, "Decoded photo cache: %u slides", cache_slots);
   trace_memory("display-ready");
@@ -818,6 +819,8 @@ void run(void *) {
 
   while (true) {
     auto now = esp_timer_get_time();
+    const auto text_shadow_level = active_text_shadow_level.load(std::memory_order_relaxed);
+    clock.set_shadow_strength(text_shadow_level);
     const auto requested_revision = esphome_trial ? 0 : photo_source_revision.load(std::memory_order_acquire);
     if constexpr (!esphome_trial) {
       const auto levels = active_screen_brightness.load(std::memory_order_relaxed);
@@ -1572,12 +1575,14 @@ void run(void *) {
                               : nullptr;
     if (!caption)
       caption_sample = {};
+    const bool shadow_changed = text_shadow_level != last_text_shadow_level &&
+                                ((show_clock && clock.visible()) || caption);
     if (auto *output = display.writable_buffer(); output != nullptr &&
         (position != last_submitted || inside != last_inside || control_progress != last_control_progress ||
          (control_progress == 0 &&
           (source_notice != painted_source_status || connection_notice != painted_connection_notice ||
            notice_language != painted_notice_language ||
-           (display.borrowing() && !sliding) || clock_changed || caption_sample != last_caption ||
+           (display.borrowing() && !sliding) || clock_changed || caption_sample != last_caption || shadow_changed ||
            ring_progress != last_ring_progress)))) {
       const auto index = inside / viewport.width;
       const int offset = inside % viewport.width;
@@ -1640,7 +1645,8 @@ void run(void *) {
         };
         const auto paint_caption = [&] {
           if (caption)
-            paint_photo_caption(output, caption_glyphs, date_glyphs, *caption, rotation, caption_sample.opacity);
+            paint_photo_caption(output, caption_glyphs, date_glyphs, *caption, rotation, caption_sample.opacity,
+                                text_shadow_level);
         };
         // Protect the first frame of a resisted drag, but let the urgent
         // refill run between copies and after the initial touch window.
@@ -1711,6 +1717,7 @@ void run(void *) {
         }
         last_ring_progress = ring_progress;
         last_caption = caption_sample;
+        last_text_shadow_level = text_shadow_level;
         finish_render(started_submit);
       }
     }
