@@ -357,7 +357,12 @@ const browserTest = String.raw`
     change(divider, 'White')
     await until(() => savedValue('portrait_pair_divider', 'White'), 'portrait divider save')
 
-    const shadow = field(openCard('Display'), 'Text Shadow')
+    const displayCard = openCard('Display')
+    const shadow = field(displayCard, 'Text Shadow')
+    const dateFormat = field(displayCard, 'Date Taken Format')
+    const shadowLabel = shadow.labels[0]
+    if (shadowLabel.getBoundingClientRect().top - dateFormat.getBoundingClientRect().bottom < 20)
+      throw new Error('The Text Shadow label is too close to the date format control')
     if (shadow.type !== 'range' || shadow.min !== '0' || shadow.max !== '100' || shadow.value !== '70')
       throw new Error('Text shadow range or default is wrong')
     change(shadow, '0')
