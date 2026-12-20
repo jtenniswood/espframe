@@ -1191,6 +1191,18 @@ int main() {
   using espframe::native::active_clock_twelve_hour;
   using espframe::native::active_playback_transition;
   const auto photo_revision_before_appearance = photo_source_revision.load();
+  assert(current.read() && current.text_shadow_strength == 100);
+  const auto shadow = update_configuration(R"({"values":{"text_shadow_strength":0}})");
+  assert(!shadow.error && !shadow.restart_required && espframe::native::active_text_shadow_strength.load() == 0);
+  assert(current.read() && current.text_shadow_strength == 0);
+  const std::unique_ptr<cJSON, decltype(&cJSON_Delete)> shadow_snapshot(
+      configuration_snapshot(current), cJSON_Delete);
+  const auto *shadow_values = cJSON_GetObjectItemCaseSensitive(shadow_snapshot.get(), "values");
+  assert(cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(shadow_values, "text_shadow_strength")) == 0);
+  assert(update_configuration(R"({"values":{"text_shadow_strength":101}})").error);
+  assert(update_configuration(R"({"values":{"text_shadow_strength":-1}})").error);
+  assert(update_configuration(R"({"values":{"text_shadow_strength":42.5}})").error);
+  assert(update_configuration(R"({"values":{"text_shadow_strength":"42"}})").error);
   const auto appearance = update_configuration(R"({"values":{"clock_format":"12 Hour","transition":"Slide Left",
       "transition_speed":"Slow"}})");
   assert(!appearance.error && !appearance.restart_required && active_clock_twelve_hour.load());

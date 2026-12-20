@@ -112,6 +112,7 @@ const snapshot = {
     schedule_enabled: true, schedule_on_hour: 6, schedule_off_hour: 23, schedule_wake_timeout: 60,
     sunrise: '',
     sunset: '',
+    text_shadow_strength: 100,
     photo_metadata_date_enabled: true,
     photo_metadata_location_enabled: true,
     photo_metadata_date_format: 'Date Taken',
@@ -178,7 +179,7 @@ const browserTest = String.raw`
           connection: { immich_url: 'backup-photos.test', api_key: 'ignore-test-key' },
           photos: { portrait_pair_framing: 'Fit' },
           frequency: { interval: '47 seconds' },
-          screen: { brightness_day: 77, schedule_wake_timeout: 83 },
+          screen: { brightness_day: 77, schedule_wake_timeout: 83, text_shadow_strength: 35 },
           firmware_updates: { wifi_auto_update: true },
         })], 'fixture.json'))
         this.files = transfer.files
@@ -190,7 +191,7 @@ const browserTest = String.raw`
       if (!await savedValue('immich_url', 'https://backup-photos.test/api') ||
           !await savedValue('portrait_pair_framing', 'Fit') || !await savedValue('c6_auto_update', true) ||
           !await savedValue('interval', '47 seconds') || !await savedValue('brightness_day', 77) ||
-          !await savedValue('schedule_wake_timeout', 83)) {
+          !await savedValue('schedule_wake_timeout', 83) || !await savedValue('text_shadow_strength', 35)) {
         throw new Error('Backup did not restore connection, playback, display and update preferences')
       }
       document.body.dataset.result = 'passed'
@@ -356,6 +357,12 @@ const browserTest = String.raw`
     change(divider, 'White')
     await until(() => savedValue('portrait_pair_divider', 'White'), 'portrait divider save')
 
+    const shadow = field(openCard('Display'), 'Text Shadow')
+    if (shadow.type !== 'range' || shadow.min !== '0' || shadow.max !== '100' || shadow.value !== '100')
+      throw new Error('Text shadow range or default is wrong')
+    change(shadow, '0')
+    await until(() => savedValue('text_shadow_strength', 0), 'text shadow save')
+
     const memories = openCard('Memories')
     const filters = openCard('Filters')
     const memoryToggle = setting(memories, 'Show Memories Only')
@@ -514,7 +521,7 @@ const browserTest = String.raw`
     await until(() => exported, 'the exported backup')
     const backup = await exported
     if (backup.version !== 3 || backup.photos.portrait_pair_framing !== 'Fill' ||
-        backup.photos.portrait_pair_divider !== 'White' ||
+        backup.photos.portrait_pair_divider !== 'White' || backup.screen.text_shadow_strength !== 0 ||
         backup.connection.api_key !== undefined || backup.wireguard !== undefined ||
         backup.firmware_updates.wifi_auto_update !== false || backup.frequency.interval !== '43 seconds' ||
         backup.screen.brightness_day !== 87 || backup.screen.schedule_wake_timeout !== 73) {
@@ -848,6 +855,7 @@ try {
     { interval: '43 seconds' },
     { portrait_pair_framing: 'Fill' },
     { portrait_pair_divider: 'White' },
+    { text_shadow_strength: 0 },
     { photo_source: 'Memories' },
     { photo_source: 'Custom' },
     { album_ids: '22222222-2222-4222-8222-222222222222', album_labels: '["Family trip"]' },
@@ -876,7 +884,7 @@ try {
   assert.deepEqual(writes.slice(-2), [
     { api_version: 1, reset_epoch: 3, values: { immich_url: 'https://setup-photos.test/api', api_key: 'setup-key' } },
     { api_version: 1, reset_epoch: 3, values: { immich_url: 'https://backup-photos.test/api', brightness_day: 77,
-      interval: '47 seconds', schedule_wake_timeout: 83, portrait_pair_framing: 'Fit', c6_auto_update: true } },
+      interval: '47 seconds', schedule_wake_timeout: 83, portrait_pair_framing: 'Fit', c6_auto_update: true, text_shadow_strength: 35 } },
   ])
   assert.deepEqual(deviceActions, ['reboot', 'reboot', 'customization'])
   assert.deepEqual(logPositions, [0, 1, 1, 2, 3, 0])

@@ -613,6 +613,7 @@ bool read_playback(const cJSON *root, Settings &settings) {
          read_source(root, settings.photo_source) && read_photo_filters(root, settings.photo_filters) &&
          read_capture_dates(root, settings.capture_dates) &&
          read_clock(root, settings.clock) && read_brightness(root, settings) &&
+         read_integer(root, "text_shadow_strength", 0, 100, settings.text_shadow_strength) &&
          read_schedule(root, settings.schedule) && read_metadata(root, settings.metadata) && read_tone(root, settings.tone);
 }
 
@@ -864,7 +865,7 @@ bool changes_photo_presentation(std::string_view key) {
 
 bool changes_live_presentation(std::string_view key) {
   return key == "slide_seconds" || key == "slideshow_progress_ring_enabled" || key == "clock_format" ||
-         key == "transition" || key == "transition_speed" ||
+         key == "transition" || key == "transition_speed" || key == "text_shadow_strength" ||
          key == "conn_timeout" || key == "screen_rotation" || key == "brightness_day" || key == "brightness_night" ||
          key == "brightness_morning_transition" || key == "brightness_evening_transition" ||
          key == "schedule_enabled" || key == "schedule_on_hour" || key == "schedule_off_hour" ||
@@ -1330,6 +1331,7 @@ bool Settings::add_playback_fields(cJSON *object, PhotoFilterUpdate filter_updat
          cJSON_AddStringToObject(object, "photo_metadata_date_format", metadata.date_format()) &&
          cJSON_AddStringToObject(object, "photo_metadata_date_taken_format", metadata.taken_format()) &&
          cJSON_AddStringToObject(object, "device_language", espframe_i18n_catalogue::LANGUAGES[metadata.language]) &&
+         cJSON_AddNumberToObject(object, "text_shadow_strength", text_shadow_strength) &&
          cJSON_AddBoolToObject(object, "show_clock", clock.show) &&
          cJSON_AddStringToObject(object, "clock_format", clock.format.c_str()) &&
          cJSON_AddStringToObject(object, "timezone", clock.timezone.c_str());
@@ -1377,6 +1379,7 @@ void Settings::publish_live_presentation() const {
   active_screen_schedule.store(schedule.packed(), std::memory_order_relaxed);
   active_clock_twelve_hour.store(clock.twelve_hour(), std::memory_order_relaxed);
   active_clock_visible.store(clock.show, std::memory_order_relaxed);
+  active_text_shadow_strength.store(text_shadow_strength, std::memory_order_relaxed);
   requested_clock_zone.store(find_clock_zone(clock.timezone), std::memory_order_relaxed);
   publish_ntp_servers(clock.ntp_servers);
   active_device_language.store(metadata.language, std::memory_order_relaxed);

@@ -86,6 +86,7 @@ const metadataFields = {
 }
 const brightnessTransition = value => ["Immediately", "10 minutes", "30 minutes", "60 minutes", "120 minutes"].includes(value)
 const screenFields = {
+  text_shadow_strength: [integerIn(0, 100), 'Choose a text shadow from 0% to 100%.'],
   rotation: [value => ['0', '180'].includes(value), 'Choose Normal or Upside down for mounting orientation.', 'screen_rotation'],
   brightness_day: [integerIn(10, 100), 'Choose a daytime brightness from 10% to 100%.'],
   brightness_night: [integerIn(10, 100), 'Choose a nighttime brightness from 10% to 100%.'],

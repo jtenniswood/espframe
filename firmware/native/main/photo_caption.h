@@ -35,7 +35,7 @@ PhotoCaption prepare_photo_caption(std::span<const uint8_t> locations, std::span
                                    bool show_clock, const std::optional<std::tm> &local = {},
                                    ScreenRotation rotation = ScreenRotation::Normal);
 void paint_photo_caption(uint16_t *frame, std::span<const uint8_t> locations, std::span<const uint8_t> dates,
-                         const PhotoCaption &caption, ScreenRotation rotation, uint8_t opacity);
+                         const PhotoCaption &caption, ScreenRotation rotation, uint8_t opacity, uint8_t shadow_strength = 100);
 
 struct PhotoCaptionSample {
   SlideIndex slide{};

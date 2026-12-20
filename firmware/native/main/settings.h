@@ -26,6 +26,7 @@ struct cJSON;
 namespace espframe::native {
 
 inline std::atomic<ScreenRotation> requested_screen_rotation{};
+inline std::atomic<uint8_t> active_text_shadow_strength{100};
 struct ScreenBrightness {
   uint8_t day{64};
   uint8_t night{64};
@@ -139,6 +140,7 @@ struct Settings : PhotoFeedSettings, PhotoConnectionSettings {
   ScreenRotation screen_rotation{ScreenRotation::Normal};
   bool developer_features_enabled{};
   ClockSettings clock;
+  uint8_t text_shadow_strength{100};
   ScreenScheduleSettings schedule;
   StockUpdatePreferences stock_update_preferences;
   WireguardSettings wireguard;
