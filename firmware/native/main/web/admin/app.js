@@ -2484,13 +2484,11 @@
       includedPanel: true,
       showInclusionHint: false
     });
+    var inclusionGroups = addSelect("Inclusion Groups", "inclusion_matching", false, "");
     if (!supportsStructured) {
-      var inclusionRecovery = addSelect("Inclusion Groups", "inclusion_matching", false, "");
       var inclusionHint = el("div", "setting-hint compatibility-disabled");
       inclusionHint.textContent = "Matching all enabled groups with multiple any-selected people or tags requires Immich 3.2 or newer. Choose Match any enabled group, keep only one group enabled, or reduce the people and tag lists to one item.";
-      inclusionRecovery.appendChild(inclusionHint);
-    } else nativeAdminOnly: if (nativeAdmin) {
-      addSelect("Inclusion Groups", "inclusion_matching", false, "");
+      inclusionGroups.appendChild(inclusionHint);
     }
     function addValueGroup(label, enabledKey, settingKey, defaultValue, disabled, reason) {
       var details = el("div", "filter-group-details");
