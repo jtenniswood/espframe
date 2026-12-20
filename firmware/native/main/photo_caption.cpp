@@ -117,10 +117,9 @@ void draw_line(uint16_t *frame, std::span<const uint8_t> atlas, const PhotoCapti
                ScreenRotation rotation, uint8_t opacity, uint8_t strength, bool shadow) {
   if (!line.width || strength == 0)
     return;
-  constexpr unsigned full_opacity = PhotoCaptionFade::opaque * 100;
   std::array<unsigned, 16> alphas;
   for (unsigned coverage = 0; coverage < alphas.size(); ++coverage)
-    alphas[coverage] = (coverage * opacity * strength + full_opacity / 2) / full_opacity;
+    alphas[coverage] = text_alpha(coverage, opacity, PhotoCaptionFade::opaque, strength);
   const Viewport viewport{rotation};
   const int padding = shadow ? shadow_padding : 0;
   int x = viewport.width - side_margin - line.width - padding;
@@ -233,7 +232,7 @@ void paint_photo_caption(uint16_t *frame, std::span<const uint8_t> locations, st
   const int date_top = Viewport{rotation}.height - 50 - line_height;
   const int location_top = caption.date.width ? date_top - line_height - line_gap : date_top;
   for (const bool shadow : {true, false}) {
-    const auto strength = shadow ? shadow_strength : uint8_t{100};
+    const auto strength = shadow ? shadow_strength : uint8_t{default_text_shadow_level};
     draw_line(frame, dates, caption.date, date_top, rotation, opacity, strength, shadow);
     draw_line(frame, locations, caption.location, location_top, rotation, opacity, strength, shadow);
   }

@@ -994,7 +994,7 @@
     var domain = settingEntityDomain(key);
     var savedValue = value;
     if (domain === "switch") savedValue = !!value;
-    nativeAdminOnly: if (key === "text_shadow_strength") domain = "number";
+    nativeAdminOnly: if (key === "text_shadow_level") domain = "number";
     if (domain === "number") {
       var numberValue = Number(value);
       if (isFinite(numberValue)) savedValue = numberValue;
@@ -2907,8 +2907,8 @@
     displayBody.appendChild(fMetadataLocation);
     displayBody.appendChild(fMetadataDate);
     displayBody.appendChild(metadataDateDetails);
-    nativeAdminOnly: if (nativeSettings.has("text_shadow_strength")) {
-      displayBody.appendChild(rangeSettingField("Text Shadow", "text_shadow_strength", {
+    nativeAdminOnly: if (nativeSettings.has("text_shadow_level")) {
+      displayBody.appendChild(rangeSettingField("Text Shadow", "text_shadow_level", {
         minFallback: 0,
         maxFallback: 100,
         stepFallback: 1,
@@ -5341,7 +5341,7 @@
     if (!hasWritableSetting(stateKey)) {
       return backupImportValidation(false, value, backupImportFieldLabel(entry) + " is not supported");
     }
-    nativeAdminOnly: if (stateKey === "text_shadow_strength" && (!Number.isInteger(value) || value < 0 || value > 100)) {
+    nativeAdminOnly: if (stateKey === "text_shadow_level" && (!Number.isInteger(value) || value < 0 || value > 100)) {
       return backupImportValidation(false, value, "Text shadow must be between 0% and 100%.");
     }
     if (!spec || !spec.domain) return backupImportValidation(true, value);

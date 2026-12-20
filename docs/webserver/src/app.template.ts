@@ -322,7 +322,7 @@ import {
     var domain = settingEntityDomain(key);
     var savedValue = value;
     if (domain === "switch") savedValue = !!value;
-    nativeAdminOnly: if (key === "text_shadow_strength") domain = "number";
+    nativeAdminOnly: if (key === "text_shadow_level") domain = "number";
     if (domain === "number") {
       var numberValue = Number(value);
       if (isFinite(numberValue)) savedValue = numberValue;

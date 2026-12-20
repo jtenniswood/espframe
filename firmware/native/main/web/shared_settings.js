@@ -532,7 +532,7 @@
     ]],
     ["Display", [
       ["device_language", "Display language"],
-      ["text_shadow_strength", "Text shadow (%)"],
+      ["text_shadow_level", "Text shadow (%)"],
       ["screen_rotation", "Mounting orientation"],
       ["brightness_day", "Daytime brightness (%)"],
       ["brightness_night", "Nighttime brightness (%)"],
@@ -583,7 +583,7 @@
       control.type = "number";
       if ((spec == null ? void 0 : spec.min) !== void 0) control.min = String(spec.min);
       if ((spec == null ? void 0 : spec.max) !== void 0) control.max = String(spec.max);
-      if (key === "text_shadow_strength") {
+      if (key === "text_shadow_level") {
         control.min = "0";
         control.max = "100";
       }

@@ -172,7 +172,8 @@ cJSON *configuration_snapshot(const Settings &settings, std::optional<SolarTimes
                                                              search_api == ImmichSearchApi::Legacy ? "legacy" : "unknown") ||
       !cJSON_AddStringToObject(values, "portrait_pair_framing", pair_framing_name(settings.pair_framing)) ||
       !cJSON_AddStringToObject(values, "portrait_pair_divider", pair_divider_name(settings.pair_divider)) ||
-      !cJSON_AddNumberToObject(values, "text_shadow_strength", settings.text_shadow_strength) ||
+      !cJSON_AddNumberToObject(values, "text_shadow_level", settings.text_shadow_level) ||
+      !cJSON_AddNumberToObject(values, "text_shadow_strength", settings.legacy_text_shadow_strength()) ||
       !cJSON_AddStringToObject(values, "photo_source_mode", photo_source_name(settings.photo_source.mode)) ||
       !cJSON_AddStringToObject(values, "album_id", settings.photo_source.album_id.c_str()) ||
       !cJSON_AddStringToObject(values, "prepared_slide_url", settings.prepared_slide_url.c_str()) ||
@@ -360,9 +361,10 @@ ConfigurationUpdate update_configuration(const char *json) {
       ++count;
       continue;
     }
-    if (requested_key == "text_shadow_strength") {
+    if (requested_key == "text_shadow_level" || requested_key == "text_shadow_strength") {
       if (!cJSON_IsNumber(value) || !(value->valuedouble >= 0 && value->valuedouble <= 100) ||
-          value->valuedouble != value->valueint || cJSON_HasObjectItem(update.get(), value->string))
+          value->valuedouble != value->valueint || cJSON_HasObjectItem(update.get(), "text_shadow_level") ||
+          cJSON_HasObjectItem(update.get(), "text_shadow_strength"))
         return {"422 Unprocessable Entity", "invalid_value", value->string};
       if (!add_copy(update.get(), value->string, value))
         return {"500 Internal Server Error", "settings_unavailable", {}};

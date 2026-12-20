@@ -113,13 +113,12 @@ void ClockOverlay::draw(uint16_t *frame, bool remember_underlay, uint8_t opacity
   const Viewport viewport{rotation_};
   for (const bool shadow : {true, false}) {
     const auto &palette = shadow ? shadow_blends : face_blends;
-    const unsigned layer_strength = shadow ? shadow_strength_ : 100;
+    const unsigned layer_strength = shadow ? shadow_strength_ : default_text_shadow_level;
     if (layer_strength == 0)
       continue;
     std::array<const GlyphBlend *, 16> blends;
-    constexpr unsigned full_opacity = 255 * 100;
     for (unsigned alpha = 0; alpha < blends.size(); ++alpha)
-      blends[alpha] = &palette[(alpha * opacity * layer_strength + full_opacity / 2) / full_opacity];
+      blends[alpha] = &palette[text_alpha(alpha, opacity, 255, layer_strength)];
     const bool opaque_face = !shadow && opacity == 255;
     const int padding = shadow ? shadow_padding : 0;
     const int height = shadow ? shadow_height : glyph_height;

@@ -110,16 +110,21 @@ void verify_antialiasing() {
   assert(pixel(0, 2) == 0x39e7 && pixel(2, 4) == 0x39e7);
 
   std::fill(frame.begin(), frame.end(), 0x39e7);
-  clock.set_shadow_strength(50);
+  clock.set_shadow_strength(35);
   clock.draw(frame.data());
   assert(pixel(0, 0) == 0xa534 && pixel(0, 1) == 0x94b2);
   assert(pixel(2, 2) == 0x39c7);
+  std::fill(frame.begin(), frame.end(), 0x39e7);
+  clock.set_shadow_strength(100);
+  clock.draw(frame.data());
+  assert(pixel(0, 0) == 0xa534 && pixel(0, 1) == 0x94b2);
+  assert(pixel(2, 2) < 0x31a6);
   std::fill(frame.begin(), frame.end(), 0x39e7);
   clock.set_shadow_strength(0);
   clock.draw(frame.data());
   assert(pixel(0, 0) == 0xa534 && pixel(0, 1) == 0x94b2);
   assert(pixel(2, 2) == 0x39e7 && pixel(2, 3) == 0x39e7);
-  clock.set_shadow_strength(100);
+  clock.set_shadow_strength(default_text_shadow_level);
 
   std::fill(frame.begin(), frame.end(), 0x39e7);
   clock.draw(frame.data(), false, 128);

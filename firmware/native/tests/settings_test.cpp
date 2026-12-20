@@ -1191,18 +1191,27 @@ int main() {
   using espframe::native::active_clock_twelve_hour;
   using espframe::native::active_playback_transition;
   const auto photo_revision_before_appearance = photo_source_revision.load();
-  assert(current.read() && current.text_shadow_strength == 100);
-  const auto shadow = update_configuration(R"({"values":{"text_shadow_strength":0}})");
-  assert(!shadow.error && !shadow.restart_required && espframe::native::active_text_shadow_strength.load() == 0);
-  assert(current.read() && current.text_shadow_strength == 0);
+  assert(current.read() && current.text_shadow_level == 70);
+  const auto legacy_shadow = update_configuration(R"({"values":{"text_shadow_strength":50}})");
+  assert(!legacy_shadow.error && !legacy_shadow.restart_required);
+  assert(current.read() && current.text_shadow_level == 35);
+  const Json legacy_shadow_snapshot(configuration_snapshot(current), cJSON_Delete);
+  const auto *legacy_shadow_values = cJSON_GetObjectItemCaseSensitive(legacy_shadow_snapshot.get(), "values");
+  assert(cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(legacy_shadow_values, "text_shadow_strength")) == 50);
+  const auto shadow = update_configuration(R"({"values":{"text_shadow_level":0}})");
+  assert(!shadow.error && !shadow.restart_required && espframe::native::active_text_shadow_level.load() == 0);
+  assert(current.read() && current.text_shadow_level == 0);
   const std::unique_ptr<cJSON, decltype(&cJSON_Delete)> shadow_snapshot(
       configuration_snapshot(current), cJSON_Delete);
   const auto *shadow_values = cJSON_GetObjectItemCaseSensitive(shadow_snapshot.get(), "values");
-  assert(cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(shadow_values, "text_shadow_strength")) == 0);
-  assert(update_configuration(R"({"values":{"text_shadow_strength":101}})").error);
-  assert(update_configuration(R"({"values":{"text_shadow_strength":-1}})").error);
-  assert(update_configuration(R"({"values":{"text_shadow_strength":42.5}})").error);
-  assert(update_configuration(R"({"values":{"text_shadow_strength":"42"}})").error);
+  assert(cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(shadow_values, "text_shadow_level")) == 0);
+  assert(update_configuration(R"({"values":{"text_shadow_level":101}})").error);
+  assert(update_configuration(R"({"values":{"text_shadow_level":-1}})").error);
+  assert(update_configuration(R"({"values":{"text_shadow_level":42.5}})").error);
+  assert(update_configuration(R"({"values":{"text_shadow_level":"42"}})").error);
+  const auto stronger_shadow = update_configuration(R"({"values":{"text_shadow_level":100}})");
+  assert(!stronger_shadow.error && !stronger_shadow.restart_required);
+  assert(current.read() && current.text_shadow_level == 100);
   const auto appearance = update_configuration(R"({"values":{"clock_format":"12 Hour","transition":"Slide Left",
       "transition_speed":"Slow"}})");
   assert(!appearance.error && !appearance.restart_required && active_clock_twelve_hour.load());

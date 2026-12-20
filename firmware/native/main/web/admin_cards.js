@@ -126,7 +126,7 @@ window.espframeNativeBackupSchema = function (schema) {
   schema.push(
     { group: "photos", field: "portrait_pair_framing", state_keys: ["portrait_pair_framing"] },
     { group: "photos", field: "portrait_pair_divider", state_keys: ["portrait_pair_divider"] },
-    { group: "screen", field: "text_shadow_strength", state_keys: ["text_shadow_strength"] }
+    { group: "screen", field: "text_shadow_level", state_keys: ["text_shadow_level"] }
   );
 };
 
@@ -135,7 +135,13 @@ window.espframeNativeBackupDefaults = function (original, migrated) {
   if (photos && !Object.hasOwn(photos, "portrait_pair_framing") &&
       (original.version < 3 || Object.hasOwn(original, "firmware_updates")) &&
       (typeof photos.portrait_pairing === "boolean" || ["Fill", "Fit"].includes(photos.display_mode))) {
-    return { ...migrated, photos: { ...photos, portrait_pair_framing: "Fill" } };
+    migrated = { ...migrated, photos: { ...photos, portrait_pair_framing: "Fill" } };
+  }
+  const screen = migrated.screen;
+  const legacyShadow = screen?.text_shadow_strength;
+  if (Number.isInteger(legacyShadow) && legacyShadow >= 0 && legacyShadow <= 100 &&
+      !Object.hasOwn(screen, "text_shadow_level")) {
+    migrated = { ...migrated, screen: { ...screen, text_shadow_level: Math.round(legacyShadow * 70 / 100) } };
   }
   return migrated;
 };

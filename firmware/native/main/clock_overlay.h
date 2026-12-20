@@ -2,6 +2,7 @@
 
 #include "clock_settings.h"
 #include "slide_geometry.h"
+#include "text_shadow.h"
 
 #include <array>
 #include <ctime>
@@ -60,7 +61,7 @@ class ClockOverlay {
   int physical_column_{first_column};
   int physical_rows_{rows};
   int physical_columns_{columns};
-  uint8_t shadow_strength_{100};
+  uint8_t shadow_strength_{default_text_shadow_level};
   bool twelve_hour_{};
   bool shown_{};
   bool latest_painted_{};
