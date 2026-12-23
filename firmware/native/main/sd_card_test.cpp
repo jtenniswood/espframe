@@ -84,9 +84,9 @@ void test(NativeNetwork &network) {
   } else {
     report_memory("mounted");
     const bool verified = verify_io();
-    const auto result = card.unmount();
+    const auto unmounted = card.unmount();
     ESP_LOGI(tag, "SD card test complete (I/O=%s, unmount=%s)", verified ? "passed" : "failed",
-             esp_err_to_name(result));
+             esp_err_to_name(unmounted));
   }
   ESP_LOGI(tag, "Photo connection generation before=%" PRIu32 " after=%" PRIu32, before, network.photo_connection());
   report_memory("after unmount");
