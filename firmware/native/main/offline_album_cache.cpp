@@ -297,16 +297,22 @@ void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool conne
       if (!free)
         return;
     }
-    if (*free <= reserve && now >= this->retry_inactive_reclaim_at_ && !this->interrupted_) {
+    // A full cache can leave some bytes above the reserve, but too little
+    // for the first preview of a new scope. Try inactive caches in that
+    // case as well. Sync can still use smaller previews if none are found.
+    const auto reclaim_below = this->catalog_->count()
+                                   ? reserve : reserve + OfflineCatalog::max_preview_bytes + OfflineCatalog::snapshot_bytes(1);
+    if (*free <= reclaim_below && now >= this->retry_inactive_reclaim_at_ && !this->interrupted_) {
       const auto reclaimed = reclaim_inactive_offline_previews(root, this->scope_, this->interrupted_);
-      if (reclaimed.removed) {
+      if (reclaimed.removed)
         ESP_LOGI(tag, "Removed %" PRIu32 " previews from an inactive cache", reclaimed.removed);
-        free = this->read_space_(now);
-        if (!free || *free <= reserve)
-          return;
-      } else if (!this->interrupted_) {
+      if (this->interrupted_)
+        return;
+      if (!reclaimed.removed)
         this->retry_inactive_reclaim_at_ = now + card_check_interval;
-      }
+      free = this->read_space_(now);
+      if (!free || (reclaimed.removed && *free <= reclaim_below))
+        return;
     }
     if (this->interrupted_ || !this->scheduler_.start(preferences.schedule, local, now, connected, screen_off))
       return;
