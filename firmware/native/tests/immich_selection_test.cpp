@@ -253,6 +253,24 @@ int main() {
   const auto union_search = make_offline_source_search(8, custom, composed, Api::Structured, 1, {});
   assert(union_search.body.find(R"("or":[{"albumIds":{"any":["c48e2980-18ac-4d7d-876a-a636759a1aec"]}},{"tagIds":{"any":["b3b33c60-36c5-41c5-83a5-276cf5d149db"]}}])") != std::string::npos);
   assert(make_offline_source_search(8, custom, composed, Api::Legacy, 1, {}).path.empty());
+  auto flat_branches = offline_legacy_branches(composed);
+  assert(flat_branches.size() == 2 && flat_branches[0].album_ids == album.album_id &&
+         flat_branches[1].tag_ids == composed.criteria.tag_ids);
+  composed.criteria.inclusion_matching = "Match all enabled groups";
+  composed.criteria.album_ids += ",4d111e0c-f0e5-44a7-8cc9-c3456ff422ae";
+  composed.criteria.favorites_enabled = true;
+  composed.criteria.favorite_mode = "Favorites only";
+  flat_branches = offline_legacy_branches(composed);
+  assert(flat_branches.size() == 2 && flat_branches[0].album_ids == album.album_id &&
+         flat_branches[1].album_ids == "4d111e0c-f0e5-44a7-8cc9-c3456ff422ae");
+  assert(flat_branches[0].tag_ids == composed.criteria.tag_ids && flat_branches[1].tag_ids == composed.criteria.tag_ids);
+  const auto flat_match = make_offline_source_search(8, custom, composed, Api::Legacy, 2, {}, {}, &flat_branches[1]);
+  assert(flat_match.body.find(R"("page":2)") != std::string::npos &&
+         flat_match.body.find(R"("isFavorite":true)") != std::string::npos &&
+         flat_match.body.find(R"("tagIds":["b3b33c60-36c5-41c5-83a5-276cf5d149db"])") != std::string::npos &&
+         flat_match.body.find(album.album_id) == std::string::npos);
+  composed.criteria.excluded_tag_ids = "2ad732ad-daf1-44ba-932d-21cb08690744";
+  assert(offline_legacy_branches(composed).empty());
   const auto page = parse_photo_search(R"({"assets":{"items":[{"id":"c48e2980-18ac-4d7d-876a-a636759a1aec"}],"nextPage":"8"}})",
                                        16, true, false);
   assert(page.valid && page.photos.size() == 1 && page.next_page == 8 && page.has_next_page(7));

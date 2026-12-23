@@ -64,6 +64,8 @@ bool OfflineAlbumSync::start(const OfflineScope &scope, const PhotoSource &sourc
   this->url_ = std::move(url);
   this->key_ = std::move(key);
   this->api_ = ImmichSearchApi::Unknown;
+  this->legacy_branch_ = 0;
+  this->asset_seen_ = false;
   this->listing_ = {};
   this->next_asset_ = 0;
   this->page_size_ = photo_search_batch;
@@ -87,7 +89,17 @@ Result OfflineAlbumSync::check_api_(std::span<uint8_t> work) {
   if (status != 200)
     return request_failed(status);
   this->api_ = parse_search_api({reinterpret_cast<const char *>(work.data()), received});
-  return this->api_ == ImmichSearchApi::Unknown ? Result::Retry : Result::Progress;
+  if (this->api_ == ImmichSearchApi::Unknown)
+    return Result::Retry;
+  if (this->api_ == ImmichSearchApi::Legacy && this->source_.mode == PhotoSourceMode::Custom) {
+    this->legacy_branches_ = offline_legacy_branches(this->filters_);
+    if (this->legacy_branches_.empty())
+      return Result::Retry;
+    // Counts for flat queries overlap, so their sum is not a selection total.
+    if (this->legacy_branches_.size() > 1)
+      this->estimate_pending_ = false;
+  }
+  return Result::Progress;
 }
 
 Result OfflineAlbumSync::count_matches_(std::span<uint8_t> work) {
@@ -118,16 +130,25 @@ OfflineAlbumSync::Estimate OfflineAlbumSync::estimate() const {
   return {processed + fit, this->downloaded_bytes_ + fit * average};
 }
 
-Result OfflineAlbumSync::list_(std::span<uint8_t> work) {
+Result OfflineAlbumSync::list_(std::span<uint8_t> work, uint64_t writable) {
+  if (this->legacy_branches_.size() > 1 && !this->seen_.is_open()) {
+    if (writable < OfflineUnionIndex::initial_bytes)
+      return Result::Limited;
+    const auto created = this->seen_.begin(this->interrupted_);
+    if (created == OfflineUnionIndex::Result::Interrupted)
+      return Result::Paused;
+    return created == OfflineUnionIndex::Result::Added ? Result::Progress : Result::CardError;
+  }
   if (this->pages_ >= OfflineCatalog::max_photos)
     return Result::Retry;
   const auto page = this->listing_started_ ? this->listing_.next_page : 1;
   const auto &cursor = this->listing_.next_cursor;
   const auto source = this->memory_fallback_ ? PhotoSource{} : this->source_;
+  const auto *legacy = this->legacy_branches_.empty() ? nullptr : &this->legacy_branches_[this->legacy_branch_];
   const auto request = this->rolling_target_
                            ? make_photo_search(this->page_size_, source, this->api_, {}, 1, true, this->dates_)
                            : make_offline_source_search(this->page_size_, source, this->filters_, this->api_, page, cursor,
-                                                        this->dates_);
+                                                        this->dates_, legacy);
   if (request.path.empty())
     return Result::Retry;
   size_t received{};
@@ -272,6 +293,33 @@ Result OfflineAlbumSync::preview_(const ImmichPhoto &asset, std::span<uint8_t> w
   return Result::Progress;
 }
 
+Result OfflineAlbumSync::next_preview_(std::span<uint8_t> work, uint64_t writable) {
+  const auto &asset = this->listing_.photos[this->next_asset_];
+  if (this->seen_.is_open() && !this->asset_seen_) {
+    using Seen = OfflineUnionIndex::Result;
+    switch (this->seen_.add(asset.id, this->interrupted_)) {
+      case Seen::Added:
+        this->asset_seen_ = true;
+        break;
+      case Seen::Duplicate:
+        ++this->next_asset_;
+        return Result::Progress;
+      case Seen::Interrupted:
+        return Result::Paused;
+      case Seen::Full:
+        return Result::Limited;
+      case Seen::Error:
+        return Result::CardError;
+    }
+  }
+  const auto result = this->preview_(asset, work, writable);
+  if (result == Result::Progress) {
+    ++this->next_asset_;
+    this->asset_seen_ = false;
+  }
+  return result;
+}
+
 Result OfflineAlbumSync::step(std::span<uint8_t> work, uint32_t completed_minute, uint64_t writable) {
   if (!this->running_)
     return Result::Cancelled;
@@ -287,15 +335,19 @@ Result OfflineAlbumSync::step(std::span<uint8_t> work, uint32_t completed_minute
   } else if (this->rolling_target_ && this->photos_ >= this->rolling_target_) {
     result = Result::Limited;
   } else if (this->next_asset_ < this->listing_.photos.size()) {
-    result = this->preview_(this->listing_.photos[this->next_asset_], work, writable);
-    if (result == Result::Progress)
-      ++this->next_asset_;
+    result = this->next_preview_(work, writable);
   } else if (this->rolling_target_) {
-    result = this->pages_ < 8 ? this->list_(work) : Result::Limited;
+    result = this->pages_ < 8 ? this->list_(work, writable) : Result::Limited;
   } else if (this->memory_day_ && !this->memory_fallback_) {
     result = this->list_memories_(work);
   } else if (!this->listing_started_ || this->listing_.next_page || !this->listing_.next_cursor.empty()) {
-    result = this->list_(work);
+    result = this->list_(work, writable);
+  } else if (this->legacy_branch_ + 1 < this->legacy_branches_.size()) {
+    ++this->legacy_branch_;
+    this->listing_ = {};
+    this->listing_started_ = false;
+    this->pages_ = 0;
+    result = Result::Progress;
   } else {
     result = Result::Complete;
   }
@@ -326,6 +378,8 @@ void OfflineAlbumSync::abort() {
   this->http_.reset();
   this->files_.cancel();
   this->catalog_.cancel();
+  this->seen_.close();
+  this->legacy_branches_.clear();
   this->listing_ = {};
   this->key_.clear();
   this->running_ = false;

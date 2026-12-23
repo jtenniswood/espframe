@@ -4,6 +4,7 @@
 #include "immich_selection.h"
 #include "offline_catalog.h"
 #include "offline_preview_files.h"
+#include "offline_union_index.h"
 
 namespace espframe::native {
 
@@ -14,7 +15,7 @@ class OfflineAlbumSync {
   enum class Result { Progress, Paused, Complete, Limited, Retry, Unauthorized, CardError, Cancelled };
 
   OfflineAlbumSync(OfflineCatalog &catalog, OfflinePreviewFiles &files, const std::atomic<bool> &interrupted)
-      : catalog_(catalog), files_(files), interrupted_(interrupted), http_(interrupted) {}
+      : catalog_(catalog), files_(files), interrupted_(interrupted), http_(interrupted), seen_(catalog.directory()) {}
 
   bool start(const OfflineScope &scope, const PhotoSource &source, std::string url, std::string key,
              uint64_t byte_limit, PhotoFilters filters = {}, CaptureDateRange dates = {},
@@ -38,16 +39,18 @@ class OfflineAlbumSync {
  private:
   Result check_api_(std::span<uint8_t> work);
   Result count_matches_(std::span<uint8_t> work);
-  Result list_(std::span<uint8_t> work);
+  Result list_(std::span<uint8_t> work, uint64_t writable);
   Result list_memories_(std::span<uint8_t> work);
   Result keep_previous_();
   Result fetch_preview_(OfflinePhoto &photo, std::string_view url, const char *key, std::span<uint8_t> work, uint32_t limit);
+  Result next_preview_(std::span<uint8_t> work, uint64_t writable);
   Result preview_(const ImmichPhoto &asset, std::span<uint8_t> work, uint64_t writable);
 
   OfflineCatalog &catalog_;
   OfflinePreviewFiles &files_;
   const std::atomic<bool> &interrupted_;
   ImmichHttp http_;
+  OfflineUnionIndex seen_;
   PhotoSource source_;
   PhotoFilters filters_;
   CaptureDateRange dates_;
@@ -61,6 +64,9 @@ class OfflineAlbumSync {
   std::string key_;
   ImmichSearchApi api_{ImmichSearchApi::Unknown};
   PhotoSearchResult listing_;
+  std::vector<ImmichFilterBranch> legacy_branches_;
+  size_t legacy_branch_{};
+  bool asset_seen_{};
   size_t next_asset_{};
   size_t page_size_{photo_search_batch};
   uint32_t pages_{};

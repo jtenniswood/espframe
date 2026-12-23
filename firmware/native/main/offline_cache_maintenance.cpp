@@ -1,5 +1,6 @@
 #include "offline_cache_maintenance.h"
 #include "offline_preview_files.h"
+#include "offline_union_index.h"
 
 #include "photo_source.h"
 
@@ -107,6 +108,8 @@ OfflineCleanupResult prune_offline_previews(const std::string &directory, Offlin
   // A power cut can leave the last download in the fixed staging file.
   if (!interrupted)
     remove_preview(directory + "/" + OfflinePreviewFiles::staging_name);
+  if (!interrupted)
+    remove_preview(directory + "/" + OfflineUnionIndex::staging_name);
   const auto next_entry = [&](DIR *directory) {
     errno = 0;
     auto *entry = readdir(directory);

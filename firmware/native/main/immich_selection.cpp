@@ -198,9 +198,59 @@ PhotoSearchRequest make_photo_search(size_t count, const PhotoSource &source, Im
   return request;
 }
 
+namespace {
+ImmichFilterBranch offline_inclusion(const ImmichFilterConfig &criteria) {
+  ImmichFilterBranch branch;
+  branch.album_ids = criteria.albums_enabled ? valid_uuid_csv(criteria.album_ids) : std::string{};
+  branch.person_ids = criteria.people_enabled ? valid_uuid_csv(criteria.person_ids) : std::string{};
+  branch.tag_ids = criteria.tags_enabled ? valid_uuid_csv(criteria.tag_ids) : std::string{};
+  return branch;
+}
+}  // namespace
+
+std::vector<ImmichFilterBranch> offline_legacy_branches(const PhotoFilters &filters) {
+  if (photo_filter_status(filters, ImmichSearchApi::Legacy) != PhotoFilterStatus::Ready)
+    return {};
+  const auto &criteria = filters.criteria;
+  const auto branch = offline_inclusion(criteria);
+  const auto groups = !branch.album_ids.empty() + !branch.person_ids.empty() + !branch.tag_ids.empty();
+  const bool joined = groups > 1 && criteria.inclusion_matching == "Match any enabled group";
+  // Every ID in a flat album, person or tag predicate is required.
+  // Expand "any" one ID at a time, retaining other configured predicates.
+  const auto choices = [](const std::string &ids, const std::string &matching) {
+    if (ids.empty() || immich_matching_is_all(matching))
+      return std::vector{ids};
+    return split_valid_uuid_csv(ids);
+  };
+  const auto albums = choices(branch.album_ids, criteria.album_matching);
+  const auto people = choices(branch.person_ids, criteria.person_matching);
+  const auto tags = choices(branch.tag_ids, criteria.tag_matching);
+
+  std::vector<ImmichFilterBranch> branches;
+  if (joined) {
+    const auto add = [&](const std::vector<std::string> &ids, std::string ImmichFilterBranch::*field) {
+      for (const auto &id : ids) {
+        if (!id.empty())
+          branches.emplace_back().*field = id;
+      }
+    };
+    add(albums, &ImmichFilterBranch::album_ids);
+    add(people, &ImmichFilterBranch::person_ids);
+    add(tags, &ImmichFilterBranch::tag_ids);
+  } else {
+    for (const auto &album : albums) {
+      for (const auto &person : people) {
+        for (const auto &tag : tags)
+          branches.push_back({.group = {}, .album_ids = album, .person_ids = person, .tag_ids = tag});
+      }
+    }
+  }
+  return branches;
+}
+
 PhotoSearchRequest make_offline_source_search(size_t count, const PhotoSource &source, const PhotoFilters &filters,
                                                ImmichSearchApi api, uint32_t page, const std::string &cursor,
-                                               CaptureDateRange dates) {
+                                               CaptureDateRange dates, const ImmichFilterBranch *legacy_branch) {
   if (api == ImmichSearchApi::Unknown || count == 0 || count > 1000)
     return {};
 
@@ -223,9 +273,7 @@ PhotoSearchRequest make_offline_source_search(size_t count, const PhotoSource &s
       if (photo_filter_status(filters, api) != PhotoFilterStatus::Ready)
         return {};
       criteria = filters.criteria;
-      branch.album_ids = criteria.albums_enabled ? valid_uuid_csv(criteria.album_ids) : std::string{};
-      branch.person_ids = criteria.people_enabled ? valid_uuid_csv(criteria.person_ids) : std::string{};
-      branch.tag_ids = criteria.tags_enabled ? valid_uuid_csv(criteria.tag_ids) : std::string{};
+      branch = api == ImmichSearchApi::Legacy && legacy_branch ? *legacy_branch : offline_inclusion(criteria);
       break;
     case PhotoSourceMode::Memories:
       return {};
@@ -243,7 +291,8 @@ PhotoSearchRequest make_offline_source_search(size_t count, const PhotoSource &s
   const auto groups = !branch.album_ids.empty() + !branch.person_ids.empty() + !branch.tag_ids.empty();
   const bool joined = groups > 1 && criteria.inclusion_matching == "Match any enabled group";
   if (api == ImmichSearchApi::Legacy &&
-      (joined || (!immich_matching_is_all(criteria.person_matching) && count_valid_uuids_up_to(branch.person_ids, 2) > 1) ||
+      (joined || (!immich_matching_is_all(criteria.album_matching) && count_valid_uuids_up_to(branch.album_ids, 2) > 1) ||
+       (!immich_matching_is_all(criteria.person_matching) && count_valid_uuids_up_to(branch.person_ids, 2) > 1) ||
        (!immich_matching_is_all(criteria.tag_matching) && count_valid_uuids_up_to(branch.tag_ids, 2) > 1)))
     return {};
 

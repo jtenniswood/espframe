@@ -55,9 +55,10 @@ ImmichSearchApi parse_search_api(std::string_view json);
 PhotoSearchRequest make_photo_search(size_t count, const PhotoSource &source, ImmichSearchApi api,
                                      std::optional<std::chrono::sys_days> local_day = {}, uint32_t page = 1,
                                      bool with_location = false, CaptureDateRange dates = {}, int pairing_days = 0);
+std::vector<ImmichFilterBranch> offline_legacy_branches(const PhotoFilters &filters);
 PhotoSearchRequest make_offline_source_search(size_t count, const PhotoSource &source, const PhotoFilters &filters,
                                                ImmichSearchApi api, uint32_t page, const std::string &cursor,
-                                               CaptureDateRange dates = {});
+                                               CaptureDateRange dates = {}, const ImmichFilterBranch *legacy_branch = nullptr);
 std::string offline_source_statistics_body(const PhotoSource &source, const PhotoFilters &filters,
                                            ImmichSearchApi api, CaptureDateRange dates);
 uint32_t parse_search_statistics(std::string_view json);

@@ -441,6 +441,73 @@ int main(int argc, char **argv) {
   assert(fallback_sync.step(work) == OfflineAlbumSync::Result::Complete && responses.empty());
   assert(fallback_sync.estimate().photos == 0 && fallback_sync.skipped() == 1 && fallback_catalog.count() == 1);
 
+  const auto union_directory = directory / "flat-union";
+  assert(fs::create_directory(union_directory));
+  OfflineCatalog union_catalog{union_directory.string()};
+  OfflinePreviewFiles union_files{union_directory.string()};
+  OfflineAlbumSync union_sync{union_catalog, union_files, cancelled};
+  union_catalog.open(scope);
+  PhotoFilters union_filters;
+  union_filters.criteria.inclusion_matching = "Match any enabled group";
+  union_filters.criteria.people_enabled = true;
+  union_filters.criteria.tags_enabled = true;
+  union_filters.criteria.person_ids = "db732fce-d46b-4c20-909e-393e75e340b4,ab3c64c4-ff91-4383-9182-05527d0913a6";
+  union_filters.criteria.tag_ids = "bdadc01c-ce72-4856-b190-9e777b906150";
+  const PhotoSource custom{PhotoSourceMode::Custom, {}};
+  const std::string flat_version = R"({"major":3,"minor":1})";
+  const std::string_view photo_a = R"({"id":"03a5276c-f5d1-49db-b3b3-3c6036c5b1c5","updatedAt":"2026-12-23T04:15:00Z"})";
+  const std::string_view photo_b = R"({"id":"b3b33c60-36c5-41c5-83a5-276cf5d149db","updatedAt":"2026-12-23T04:15:00Z"})";
+  const std::string_view photo_c = R"({"id":"e950c40a-ff31-4966-a49b-882bbb4cb0f2","updatedAt":"2026-12-23T04:15:00Z"})";
+  const auto flat_page = [](std::string items, std::string_view next = "null") {
+    return R"({"assets":{"items":[)" + items + R"(],"nextPage":)" + std::string{next} + "}}";
+  };
+  const auto start_union = [&] {
+    return union_sync.start(scope, custom, std::string{expected_base}, expected_api_key, 3 * image.size(), union_filters);
+  };
+  const auto first_request = requests.size();
+  responses = {{flat_version}, {flat_page(std::string{photo_a}, R"("2")")},
+               {image, true, false, 200, Fault::CancelDuringBody}, {image},
+               {flat_page(std::string{photo_a} + ',' + std::string{photo_b})}, {image},
+               {flat_page(std::string{photo_a} + ',' + std::string{photo_c})}, {image},
+               {flat_page(std::string{photo_c})}};
+  assert(start_union());
+  unsigned pauses = 0;
+  const auto run_union = [&] {
+    for (int i = 0; i < 32; ++i) {
+      const auto result = union_sync.step(work);
+      if (result == OfflineAlbumSync::Result::Paused) {
+        assert(cancelled);
+        cancelled = false;
+        ++pauses;
+      } else if (result != OfflineAlbumSync::Result::Progress) {
+        return result;
+      }
+    }
+    assert(false && "Flat union should have completed or failed");
+    return OfflineAlbumSync::Result::Retry;
+  };
+  assert(run_union() == OfflineAlbumSync::Result::Complete && responses.empty() && pauses == 1);
+  assert(union_catalog.count() == 3 && union_sync.downloaded() == 3 && union_sync.estimate().photos == 0);
+  assert(!fs::exists(union_directory / OfflineUnionIndex::staging_name));
+  std::vector<std::string> queries;
+  for (size_t n = first_request; n < requests.size(); ++n) {
+    if (requests[n].url.ends_with("/search/metadata"))
+      queries.push_back(requests[n].body);
+  }
+  assert(queries.size() == 4 && queries[0].find(R"("page":1)") != std::string::npos &&
+         queries[1].find(R"("page":2)") != std::string::npos &&
+         queries[2].find(R"("page":1)") != std::string::npos &&
+         queries[3].find(R"("page":1)") != std::string::npos);
+  assert(queries[0].find("db732fce-") != std::string::npos && queries[2].find("ab3c64c4-") != std::string::npos &&
+         queries[3].find("bdadc01c-") != std::string::npos);
+
+  responses = {{flat_version}, {flat_page("")}, {"busy", true, false, 503}};
+  assert(start_union() && run_union() == OfflineAlbumSync::Result::Retry && responses.empty());
+  union_catalog.open(scope);
+  assert(union_catalog.count() == 3 && union_files.read(*union_catalog.photo(0), work) == image.size());
+  assert(!fs::exists(union_directory / OfflineUnionIndex::staging_name));
+  union_catalog.close();
+
   if (argc == 2 && std::string_view{argv[1]} == "--large-album") {
     constexpr uint32_t photos = 10'000;
     const OfflineScope large_scope{4};
@@ -472,6 +539,23 @@ int main(int argc, char **argv) {
     assert(catalog.count() == photos);
     assert(files.read(*catalog.photo(0), large_work) == image.size());
     assert(files.read(*catalog.photo(photos - 1), large_work) == image.size());
+
+    OfflineUnionIndex seen{directory.string()};
+    using Seen = OfflineUnionIndex::Result;
+    assert(seen.begin(cancelled) == Seen::Added);
+    constexpr uint32_t ids = OfflineUnionIndex::bucket_count + 512;
+    for (uint32_t i = 0; i < ids; ++i) {
+      AssetId id{};
+      std::snprintf(id.data(), id.size(), "90000000-0000-4000-a000-%012x", i);
+      assert(seen.add(id, cancelled) == Seen::Added);
+    }
+    for (uint32_t i = ids; i > 0; --i) {
+      AssetId id{};
+      std::snprintf(id.data(), id.size(), "90000000-0000-4000-A000-%012X", i - 1);
+      assert(seen.add(id, cancelled) == Seen::Duplicate);
+    }
+    seen.close();
+    assert(!fs::exists(directory / OfflineUnionIndex::staging_name));
   }
   catalog.close();
   fs::remove_all(directory);

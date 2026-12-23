@@ -35,6 +35,7 @@ class OfflineCatalog {
   // Reopen after a card mount, and close before unmounting.
   void open(const OfflineScope &scope);
   void close();
+  const std::string &directory() const { return this->directory_; }
   bool has_snapshot() const;
   uint32_t count() const;
   uint64_t bytes() const;

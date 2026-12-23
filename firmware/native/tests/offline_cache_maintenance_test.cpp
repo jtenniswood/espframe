@@ -1,5 +1,6 @@
 #include "offline_cache_maintenance.h"
 #include "offline_preview_files.h"
+#include "offline_union_index.h"
 
 #include <cassert>
 #include <chrono>
@@ -85,11 +86,13 @@ int main() {
   first.close();
   const auto staging = first_path / OfflinePreviewFiles::staging_name;
   std::ofstream(staging) << "Partial";
+  const auto seen = first_path / OfflineUnionIndex::staging_name;
+  std::ofstream(seen) << "Index";
   first.open(scope);
   assert(!first.has_snapshot());
   const auto recovered = prune_offline_previews(first_path.string(), first, scratch, interrupted);
-  assert(recovered.complete && recovered.removed == 2 && recovered.reclaimed_bytes == bytes.size() + 7);
-  assert(first_files.size(preview) == 0 && !fs::exists(staging));
+  assert(recovered.complete && recovered.removed == 3 && recovered.reclaimed_bytes == bytes.size() + 12);
+  assert(first_files.size(preview) == 0 && !fs::exists(staging) && !fs::exists(seen));
   assert(first.begin(scope) && first_files.begin(preview) && first_files.write(bytes));
   assert(first_files.finish() == bytes.size() && first.append(preview) && first.publish());
   first.close();
