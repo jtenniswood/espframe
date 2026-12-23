@@ -321,13 +321,26 @@ jobs:
             firmware/native/main/firmware_update.cpp firmware/native/tests/firmware_update_test.cpp \
             -o "$RUNNER_TEMP/firmware-update-test"
           "$RUNNER_TEMP/firmware-update-test" firmware/native/build/v3/espframe_native_v3.bin
-      - name: Test Immich HTTP connection reuse
+      - name: Test Immich HTTP connection reuse and offline album sync
         if: matrix.board == 'v3'
         run: |
+          cjson=firmware/native/managed_components/espressif__cjson/cJSON
           c++ -std=c++20 -Wall -Wextra -Werror -Ifirmware/native/main -Ifirmware/native/tests/http_stubs \
-            firmware/native/main/immich_http.cpp firmware/native/tests/immich_http_test.cpp \
-            -o "$RUNNER_TEMP/immich-http-test"
+            -Icomponents/espframe -Itests/stubs -I"$cjson" \
+            firmware/native/main/immich_http.cpp firmware/native/main/immich_selection.cpp \
+            firmware/native/main/offline_album_sync.cpp firmware/native/main/offline_catalog.cpp \
+            firmware/native/main/offline_preview_files.cpp firmware/native/tests/immich_http_test.cpp \
+            "$RUNNER_TEMP/cjson.o" -o "$RUNNER_TEMP/immich-http-test"
           "$RUNNER_TEMP/immich-http-test"
+          for unit in offline_catalog offline_preview_files offline_sync_schedule; do
+            sources=()
+            if [ -f "firmware/native/main/$unit.cpp" ]; then
+              sources+=("firmware/native/main/$unit.cpp")
+            fi
+            c++ -std=c++20 -Wall -Wextra -Werror -Ifirmware/native/main \
+              "${sources[@]}" "firmware/native/tests/${unit}_test.cpp" -o "$RUNNER_TEMP/$unit-test"
+            "$RUNNER_TEMP/$unit-test"
+          done
           c++ -std=c++20 -Wall -Wextra -Werror -Ifirmware/native/main -Ifirmware/native/tests/http_stubs \
             -Ifirmware/native/tests/prefetch_stubs -Ifirmware/native/tests/stubs \
             firmware/native/main/preview_prefetch.cpp firmware/native/tests/preview_prefetch_test.cpp \

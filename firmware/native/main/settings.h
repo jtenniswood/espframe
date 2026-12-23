@@ -36,6 +36,9 @@ struct ScreenBrightness {
   bool operator==(const ScreenBrightness &) const = default;
 };
 inline std::atomic<ScreenBrightness> active_screen_brightness{};
+#if NATIVE_OFFLINE_PHOTOS
+inline std::atomic<bool> active_offline_developer_features{};
+#endif
 inline std::atomic<uint32_t> active_screen_schedule{ScreenScheduleSettings{}.packed()};
 
 inline constexpr const char *screen_rotation_name(ScreenRotation rotation) {

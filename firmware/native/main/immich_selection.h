@@ -20,6 +20,7 @@ struct ImmichPhoto {
   PhotoMetadata metadata{};
   bool portrait{};
   bool orientation_known{};
+  uint64_t preview_revision{};
 
   bool may_match_orientation(PhotoOrientation orientation) const {
     return !orientation_known || matches_photo_orientation(orientation, portrait);
@@ -44,6 +45,7 @@ struct PhotoSearchRequest {
 struct PhotoSearchResult {
   std::vector<ImmichPhoto> photos;
   uint32_t next_page{};
+  std::string next_cursor;
   bool valid{};
 
   bool has_next_page(uint32_t current_page) const { return valid && next_page > current_page; }
@@ -53,6 +55,8 @@ ImmichSearchApi parse_search_api(std::string_view json);
 PhotoSearchRequest make_photo_search(size_t count, const PhotoSource &source, ImmichSearchApi api,
                                      std::optional<std::chrono::sys_days> local_day = {}, uint32_t page = 1,
                                      bool with_location = false, CaptureDateRange dates = {}, int pairing_days = 0);
+PhotoSearchRequest make_album_sync_search(size_t count, const PhotoSource &source, ImmichSearchApi api,
+                                          uint32_t page, const std::string &cursor, bool with_location = true);
 PhotoFilterStatus photo_filter_status(const PhotoFilters &filters, ImmichSearchApi api);
 ImmichFilterBranch next_photo_filter_branch(const PhotoFilters &filters, ImmichSearchApi api,
                                            uint8_t &next_group, int &next_album);
@@ -63,7 +67,8 @@ PhotoSearchRequest make_filtered_photo_search(size_t count, const PhotoFilters &
                                               int pairing_days);
 PhotoSearchResult parse_photo_search(std::string_view json, size_t limit, bool paged, bool favorites_only,
                                      CaptureDateRange dates = {}, bool exclude_favorites = false,
-                                     PhotoOrientation orientation = PhotoOrientation::Any);
+                                     PhotoOrientation orientation = PhotoOrientation::Any,
+                                     ImmichSearchApi pagination_api = ImmichSearchApi::Unknown);
 std::optional<ImmichPhoto> parse_photo_asset(std::string_view json);
 std::string memory_request_path(std::chrono::sys_days date, unsigned index);
 bool is_portrait_companion(const ImmichPhoto &primary, const ImmichPhoto &candidate, int pairing_days = 0);

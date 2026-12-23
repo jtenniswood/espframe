@@ -15,6 +15,10 @@ struct PhotoSlide {
   AssetId primary{};
   AssetId companion{};
   PhotoMetadata metadata{};
+#if NATIVE_OFFLINE_PHOTOS
+  uint64_t offline_revision{};
+  uint32_t offline_bytes{};
+#endif
   PhotoOrientation thumbnail_orientation{PhotoOrientation::Any};
 };
 

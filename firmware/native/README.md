@@ -80,6 +80,38 @@ Repeat on V1, V2 and V3. Test without a card and with an unreadable card.
 Wi-Fi and playback should stay available after a mount failure. If power
 is lost during the write, remove the leftover `EFTEST.TMP` before repeating.
 
+### Test offline album playback
+
+Build separately from the SD card diagnostic using ESP-IDF 6.1.1:
+
+```sh
+idf.py -C firmware/native -B firmware/native/build/offline-v3 \
+  -D SWIPE_BOARD=v3 -D NATIVE_OFFLINE_PHOTOS=ON build merge-bin
+```
+
+On a dedicated test frame, insert a FAT32 card and configure Immich. Set
+the photo source to a single album. Open the frame settings with
+`?developer=experimental`, enable **In-development features**, and open
+**Offline photos** in the **Developer** card. Use **Sync now** or let the
+frame fill its first cache automatically. The build uses a 4 GiB album
+limit and a daily refresh at 02:00 in the frame's local time zone. A
+scheduled refresh can run when the screen sleeps, or after a two-hour
+grace period if it stays awake.
+
+Wait for the cached photo count, then stop Immich, disconnect Wi-Fi, and
+restart the frame in separate tests. The album should keep playing in
+each case. Restore connectivity and check that online playback resumes.
+Add and remove photos in Immich and verify the refreshed cache. Cancel
+or power off during another refresh and verify that the previous
+playlist still opens.
+
+The album test build stores readable copies of compressed previews in
+`ESPFRAME` on the card. Playback checks that the catalogue matches the
+current Immich connection and album. The current build shows cached
+portraits individually. With **Portrait pairs only** enabled, it uses
+cached landscapes. Storage cleanup, additional photo sources, and
+configurable scheduling are still in development.
+
 ### Install and connect in a browser
 
 Download and extract the `native-browser-installer` artifact from the Native

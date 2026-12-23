@@ -1,0 +1,51 @@
+#pragma once
+
+#include "offline_album_sync.h"
+#include "offline_sync_schedule.h"
+#include "sd_card.h"
+
+namespace espframe::native {
+
+enum class OfflinePhotoCommand : uint8_t { None, Sync, Cancel };
+inline std::atomic<OfflinePhotoCommand> offline_photo_command{};
+inline std::atomic<bool> offline_photo_album_selected{};
+inline std::atomic<bool> offline_photo_card_mounted{};
+inline std::atomic<bool> offline_photo_sync_running{};
+inline std::atomic<uint32_t> offline_photo_cached_count{};
+inline std::atomic<uint32_t> offline_photo_cached_mib{};
+inline std::atomic<uint32_t> offline_photo_downloaded_count{};
+
+// The slide worker owns card and file handles. The display task can
+// interrupt a transfer through the load queue's shared atomic flag.
+class OfflineAlbumCache {
+ public:
+  explicit OfflineAlbumCache(const std::atomic<bool> &interrupted) : interrupted_(interrupted) {}
+
+  void configure(const PhotoSource &source, std::string_view url, std::string_view key, uint32_t reset_epoch);
+  void service(std::optional<OfflineSyncSlot> local, bool connected, bool screen_off,
+               std::span<uint8_t> scratch);
+  std::optional<OfflinePhoto> next(PhotoOrientation orientation, bool landscapes_only, CaptureDateRange dates);
+  size_t read(const OfflinePhoto &photo, std::span<uint8_t> output) const;
+  uint32_t count() const { return this->catalog_ ? this->catalog_->count() : 0; }
+
+ private:
+  bool mount_();
+  void close_();
+
+  const std::atomic<bool> &interrupted_;
+  SdCard card_;
+  std::optional<OfflineCatalog> catalog_;
+  std::optional<OfflinePreviewFiles> files_;
+  std::optional<OfflineAlbumSync> sync_;
+  OfflineSyncScheduler scheduler_;
+  OfflineScope scope_{};
+  PhotoSource album_;
+  std::string url_;
+  std::string key_;
+  uint32_t reset_epoch_{};
+  uint32_t next_photo_{};
+  bool syncing_{};
+  OfflineSyncScheduler::Moment retry_mount_at_{};
+};
+
+}  // namespace espframe::native
