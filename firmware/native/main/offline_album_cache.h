@@ -57,7 +57,7 @@ class OfflineAlbumCache {
 
   bool mount_(const OfflineCachePreferences &preferences);
   void close_();
-  void cleanup_(OfflineSyncScheduler::Moment now);
+  void cleanup_(OfflineSyncScheduler::Moment now, bool reclaim_backups = false);
   bool check_card_(OfflineSyncScheduler::Moment now);
   void card_lost_(OfflineSyncScheduler::Moment now);
 
@@ -83,6 +83,7 @@ class OfflineAlbumCache {
   bool cleanup_pending_{};
   bool clear_pending_{};
   OfflineSyncScheduler::Moment retry_cleanup_at_{};
+  OfflineSyncScheduler::Moment retry_space_reclaim_at_{};
   OfflineSyncScheduler::Moment retry_mount_at_{};
   OfflineSyncScheduler::Moment next_card_check_at_{};
   OfflineSyncScheduler::Moment next_space_check_at_{};

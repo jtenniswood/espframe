@@ -406,15 +406,69 @@ int main(int argc, char **argv) {
   assert(responses.empty());
   catalog.open(library_scope);
   assert(catalog.limited());
-  const auto retained = catalog.photo(1)->id;
+  const auto retained = catalog.photo(0)->id;
   const std::string random = R"([
     {"id":"8ca0c462-173c-4e99-aaf5-62160f630aeb","updatedAt":"2026-12-23T07:00:00Z"}
   ])";
   responses = {{version}, {random}, {image}};
   assert(sync.start(library_scope, library, std::string{expected_base}, expected_api_key, 2 * image.size()));
   assert(run() == OfflineAlbumSync::Result::Limited && responses.empty());
-  assert(catalog.count() == 2 && catalog.photo(0)->id == retained);
+  assert(catalog.count() == 2 && catalog.photo(1)->id == retained);
   assert(requests[requests.size() - 2].url.ends_with("/search/random"));
+
+  // A short random result cannot shrink a large cache by the entire planned
+  // replacement batch. The next snapshot retains every photo it still fits.
+  const auto roll_directory = directory / "rolling-capacity";
+  assert(fs::create_directory(roll_directory));
+  OfflineCatalog roll_catalog{roll_directory.string()};
+  OfflinePreviewFiles roll_files{roll_directory.string()};
+  OfflineAlbumSync roll_sync{roll_catalog, roll_files, cancelled};
+  roll_catalog.open(library_scope);
+  assert(roll_catalog.begin(library_scope));
+  constexpr uint32_t original = 40;
+  for (uint32_t i = 0; i < original; ++i) {
+    OfflinePhoto photo{.revision = 1, .bytes = static_cast<uint32_t>(image.size())};
+    std::snprintf(photo.id.data(), photo.id.size(), "51000000-0000-4000-a000-%012x", i);
+    assert(roll_files.begin(photo) &&
+           roll_files.write({reinterpret_cast<const uint8_t *>(image.data()), image.size()}) &&
+           roll_files.finish() == image.size() && roll_catalog.append(photo));
+  }
+  assert(roll_catalog.publish(5, true));
+  const auto first_old = roll_catalog.photo(0)->id;
+  const auto penultimate = roll_catalog.photo(original - 2)->id;
+  const auto roll = [&](uint64_t writable = OfflineCatalog::max_preview_bytes) {
+    assert(roll_sync.start(library_scope, library, std::string{expected_base}, expected_api_key, original * image.size()));
+    for (unsigned i = 0; i < 24; ++i) {
+      const auto result = roll_sync.step(work, 6, writable);
+      if (result != OfflineAlbumSync::Result::Progress)
+        return result;
+    }
+    assert(false && "Rolling refresh should have completed or failed");
+    return OfflineAlbumSync::Result::Retry;
+  };
+  responses = {{version}, {random}};
+  assert(roll(OfflineCatalog::snapshot_bytes(original)) == OfflineAlbumSync::Result::Retry && responses.empty());
+  assert(roll_catalog.completed_minute() == 5 && roll_catalog.count() == original);
+  const auto with_oversize = R"([{"id":"68d31d45-2e51-44ca-8eb8-693cd8765eda"},)" +
+                           random.substr(1);
+  responses = {{version}, {with_oversize}, {image + std::string(64, 'x')}, {image}};
+  for (unsigned i = 0; i < 7; ++i)
+    responses.push_back({"[]"});
+  assert(roll() == OfflineAlbumSync::Result::Limited && responses.empty());
+  assert(roll_catalog.completed_minute() == 6 && roll_catalog.count() == original);
+  assert(roll_sync.downloaded() == 1 && roll_sync.skipped() == 1);
+  assert(roll_catalog.photo(1)->id == first_old && roll_catalog.photo(original - 1)->id == penultimate);
+
+  const auto updated = "[{\"id\":\"" + std::string(first_old.data()) +
+                       R"(","updatedAt":"2026-12-25T07:00:00Z"}])";
+  responses = {{version}, {updated}, {image}};
+  for (unsigned i = 0; i < 7; ++i)
+    responses.push_back({"[]"});
+  assert(roll() == OfflineAlbumSync::Result::Limited && responses.empty());
+  assert(roll_catalog.count() == original && roll_catalog.photo(0)->id == first_old);
+  for (uint32_t i = 1; i < original; ++i)
+    assert(roll_catalog.photo(i)->id != first_old);
+  roll_catalog.close();
 
   const OfflineScope memories_scope{3};
   const PhotoSource memory{PhotoSourceMode::Memories, {}, 0, false};

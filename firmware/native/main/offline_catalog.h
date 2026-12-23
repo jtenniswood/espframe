@@ -26,6 +26,7 @@ class OfflineCatalog {
  public:
   static constexpr uint32_t max_photos = 200'000;
   static constexpr uint32_t max_preview_bytes = 2 * 1024 * 1024;
+  static uint64_t snapshot_bytes(uint32_t count);
 
   explicit OfflineCatalog(std::string directory);
   ~OfflineCatalog();
@@ -47,7 +48,7 @@ class OfflineCatalog {
   // catalogue as a recovery point. An empty or interrupted first sync has
   // no published references. A failed visit must stop deletion.
   using Visitor = bool (*)(void *, const OfflinePhoto &);
-  bool visit_references(void *context, Visitor visitor);
+  bool visit_references(void *context, Visitor visitor, bool include_backup = true);
 
   // Call only after the directory exists. Each appended preview must have
   // been synced to storage before the catalogue is published.

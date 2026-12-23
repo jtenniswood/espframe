@@ -59,7 +59,10 @@ class OfflineAlbumSync {
   bool memory_fallback_{};
   uint32_t rolling_target_{};
   uint32_t keep_index_{};
-  uint32_t keep_last_{};
+  uint32_t rolling_add_limit_{};
+  uint64_t rolling_byte_limit_{};
+  std::vector<AssetId> rolling_added_;
+  bool retaining_{};
   std::string url_;
   std::string key_;
   ImmichSearchApi api_{ImmichSearchApi::Unknown};

@@ -17,7 +17,9 @@ namespace {
 
 constexpr char tag[] = "offline-album";
 constexpr char root[] = "/sdcard/ESPFRAME";
-constexpr uint64_t free_reserve = 32ull * 1024 * 1024;
+constexpr uint64_t mib = 1024 * 1024;
+constexpr uint64_t free_reserve = 32 * mib;
+constexpr uint64_t max_refresh_workspace = 64 * mib;
 constexpr uint32_t recent_limit = 128;
 constexpr auto mount_retry = std::chrono::seconds{15};
 constexpr auto card_check_interval = std::chrono::seconds{30};
@@ -148,6 +150,7 @@ bool OfflineAlbumCache::mount_(const OfflineCachePreferences &preferences) {
     this->scheduler_.request_manual();
   this->cleanup_pending_ = true;
   this->retry_cleanup_at_ = {};
+  this->retry_space_reclaim_at_ = {};
   this->next_space_check_at_ = {};
   this->next_card_check_at_ = std::chrono::steady_clock::now() + card_check_interval;
   offline_photo_card_mounted = true;
@@ -191,13 +194,14 @@ std::optional<uint64_t> OfflineAlbumCache::read_space_(OfflineSyncScheduler::Mom
   return free;
 }
 
-void OfflineAlbumCache::cleanup_(OfflineSyncScheduler::Moment now) {
+void OfflineAlbumCache::cleanup_(OfflineSyncScheduler::Moment now, bool reclaim_backups) {
   constexpr size_t bitmap_size = 512 * 1024;
   std::unique_ptr<uint8_t, decltype(&heap_caps_free)> bitmap(
       static_cast<uint8_t *>(heap_caps_malloc(bitmap_size, MALLOC_CAP_SPIRAM)), heap_caps_free);
   if (bitmap) {
+    const auto mode = reclaim_backups ? OfflineCleanupMode::ReclaimBackups : OfflineCleanupMode::PreserveBackups;
     const auto cleanup = prune_offline_previews(scope_path(this->scope_), *this->catalog_,
-                                               {bitmap.get(), bitmap_size}, this->interrupted_, &*this->recent_);
+                                               {bitmap.get(), bitmap_size}, this->interrupted_, &*this->recent_, mode);
     this->cleanup_pending_ = !cleanup.complete;
     if (cleanup.removed) {
       this->next_space_check_at_ = {};
@@ -292,18 +296,24 @@ void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool conne
     free = this->read_space_(now);
   if (!free)
     return;
+  const auto card_bytes = static_cast<uint64_t>(offline_photo_card_total_mib.load()) * mib;
+  const auto workspace = std::min(max_refresh_workspace, card_bytes / 16);
+  const auto fill_reserve = free_reserve + workspace;
+  const auto reserve = this->catalog_->count() ? free_reserve : fill_reserve;
   if (!this->syncing_) {
-    if (*free <= free_reserve && can_cleanup) {
-      this->cleanup_(now);
+    if (*free < fill_reserve && this->catalog_->count() && now >= this->retry_space_reclaim_at_) {
+      this->retry_space_reclaim_at_ = now + card_check_interval;
+      this->cleanup_(now, true);
       free = this->read_space_(now);
       if (!free)
         return;
     }
-    if (*free <= free_reserve || this->interrupted_) {
+    if (*free <= reserve || this->interrupted_) {
       this->scheduler_.finish(Finish::Retry, now);
       return;
     }
-    const auto limit = std::min(preferences.byte_limit(), *free - free_reserve + this->catalog_->bytes());
+    const auto available_for_growth = *free > fill_reserve ? *free - fill_reserve : 0;
+    const auto limit = std::min(preferences.byte_limit(), available_for_growth + this->catalog_->bytes());
     std::optional<std::chrono::sys_days> today;
     if (local)
       today = std::chrono::sys_days{std::chrono::floor<std::chrono::days>(*local).time_since_epoch()};
@@ -321,7 +331,7 @@ void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool conne
 
   using Step = OfflineAlbumSync::Result;
   const auto completed_minute = local ? static_cast<uint32_t>(local->time_since_epoch().count()) : 0;
-  const auto writable = *free > free_reserve ? *free - free_reserve : 0;
+  const auto writable = *free > reserve ? *free - reserve : 0;
   const auto result = this->sync_->step(scratch, completed_minute, writable);
   this->next_awake_step_at_ = std::chrono::steady_clock::now() + awake_sync_gap;
   this->publish_sync_status_();

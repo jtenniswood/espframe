@@ -95,6 +95,41 @@ int main() {
   assert(first_files.size(preview) == 0 && !fs::exists(staging) && !fs::exists(seen));
   assert(first.begin(scope) && first_files.begin(preview) && first_files.write(bytes));
   assert(first_files.finish() == bytes.size() && first.append(preview) && first.publish());
+
+  auto newest = preview;
+  ++newest.revision;
+  assert(first_files.begin(newest) && first_files.write(bytes) && first_files.finish() == bytes.size());
+  assert(first.begin(scope) && first.append(newest) && first.publish());
+  const auto pressure = [&] {
+    return prune_offline_previews(first_path.string(), first, scratch, interrupted, nullptr,
+                                  OfflineCleanupMode::ReclaimBackups);
+  };
+  interrupted = true;
+  assert(!pressure().complete && first_files.size(preview) == bytes.size());
+  interrupted = false;
+  // The active header and footer still validate, but an unreadable record
+  // must leave the recovery catalogue and its previews in place.
+  const auto active_path = first_path / "CATALOG.B";
+  const auto record_offset = static_cast<std::streamoff>(OfflineCatalog::snapshot_bytes(0));
+  char original{};
+  {
+    std::fstream active(active_path, std::ios::in | std::ios::out | std::ios::binary);
+    active.seekg(record_offset);
+    active.get(original);
+    active.seekp(record_offset);
+    active.put(original ^ 1);
+    assert(active);
+  }
+  assert(!pressure().complete && first_files.size(preview) == bytes.size());
+  {
+    std::fstream active(active_path, std::ios::in | std::ios::out | std::ios::binary);
+    active.seekp(record_offset);
+    active.put(original);
+    assert(active);
+  }
+  assert(pressure().complete && first_files.size(preview) == 0 && first_files.size(newest) == bytes.size());
+  first.open(scope);
+  assert(first.count() == 1 && first.photo(0)->revision == newest.revision);
   first.close();
   fs::remove_all(directory);
 }

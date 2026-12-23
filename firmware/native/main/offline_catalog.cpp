@@ -111,6 +111,10 @@ std::optional<OfflinePhoto> decode(const std::array<uint8_t, entry_size> &record
 
 }  // namespace
 
+uint64_t OfflineCatalog::snapshot_bytes(uint32_t count) {
+  return header_size + static_cast<uint64_t>(count) * entry_size + footer_size;
+}
+
 OfflineCatalog::OfflineCatalog(std::string directory) : directory_(std::move(directory)) {}
 
 OfflineCatalog::~OfflineCatalog() { this->close(); }
@@ -139,7 +143,7 @@ std::optional<OfflineCatalog::Snapshot> OfflineCatalog::inspect_(std::FILE *file
   snapshot.limited = (count & limited_bit) != 0;
   snapshot.bytes = number(fields.subspan<8, 8>());
   snapshot.completed_minute = number(fields.subspan<16, 4>());
-  const auto expected_size = header_size + static_cast<uint64_t>(snapshot.count) * entry_size + footer_size;
+  const auto expected_size = snapshot_bytes(snapshot.count);
   if (snapshot.generation == 0 || snapshot.generation != number(fields.first<4>()) ||
       snapshot.count > max_photos || snapshot.bytes > static_cast<uint64_t>(snapshot.count) * max_preview_bytes ||
       std::ftell(file) != static_cast<long>(expected_size))
@@ -206,11 +210,13 @@ std::optional<OfflinePhoto> OfflineCatalog::photo(uint32_t index) {
   return decode(record);
 }
 
-bool OfflineCatalog::visit_references(void *context, Visitor visitor) {
-  if (this->writing_)
+bool OfflineCatalog::visit_references(void *context, Visitor visitor, bool include_backup) {
+  if (this->writing_ || (!include_backup && !this->has_snapshot()))
     return false;
   const auto close_file = [](std::FILE *file) { std::fclose(file); };
   for (int slot = 0; slot < 2; ++slot) {
+    if (!include_backup && slot != this->active_slot_)
+      continue;
     std::unique_ptr<std::FILE, decltype(close_file)> file(std::fopen(this->path_(slot).c_str(), "rb"), close_file);
     if (!file) {
       if (slot == this->active_slot_ || errno != ENOENT)
