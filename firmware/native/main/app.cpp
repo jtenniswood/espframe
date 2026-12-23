@@ -380,7 +380,7 @@ class SlideLoader {
     const Request request{lease, source_revision, replace_source, preparation, rotation, cached};
     ESP_ERROR_CHECK(xQueueSend(this->requests_, &request, 0) == pdPASS ? ESP_OK : ESP_ERR_INVALID_STATE);
 #if NATIVE_OFFLINE_PHOTOS
-    this->source_.defer_offline_work();
+    this->interrupt_offline_work();
 #endif
     xTaskNotifyGive(this->task_);
   }
@@ -396,6 +396,7 @@ class SlideLoader {
   bool yield_requested() const { return this->cancelled_.load(); }
 #if NATIVE_OFFLINE_PHOTOS
   bool has_offline_photos() const { return this->source_.has_offline_photos(); }
+  void interrupt_offline_work() { this->source_.defer_offline_work(); }
 #endif
   bool promote_preview() {
     if (!this->source_.claim_preview_promotion())
@@ -409,7 +410,7 @@ class SlideLoader {
     this->pixel_work_deferred_.store(defer, std::memory_order_release);
 #if NATIVE_OFFLINE_PHOTOS
     if (defer)
-      this->source_.defer_offline_work();
+      this->interrupt_offline_work();
 #endif
     if (!defer)
       xSemaphoreGive(this->pixel_work_wake_);
@@ -834,6 +835,9 @@ void run(void *) {
       const bool awake = schedule.update(local_hour, now, gesturing);
       if (awake != input.awake()) {
         if (awake) {
+#if NATIVE_OFFLINE_PHOTOS
+          loader.interrupt_offline_work();
+#endif
           input.wake();
         } else {
           manual_brightness.reset();
@@ -1269,6 +1273,9 @@ void run(void *) {
         schedule.sleep();
         suspend_fade();
       } else if (effect == SwipeInput::Effect::Wake) {
+#if NATIVE_OFFLINE_PHOTOS
+        loader.interrupt_offline_work();
+#endif
         manual_brightness.reset();
         schedule.wake(report.sampled_us);
       }

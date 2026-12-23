@@ -70,6 +70,7 @@ class OfflineAlbumCache {
   OfflineSyncScheduler scheduler_;
   std::array<Repair, 8> repairs_{};
   OfflineSyncScheduler::Moment next_repair_at_{};
+  OfflineSyncScheduler::Moment next_awake_step_at_{};
   OfflineScope scope_{};
   PhotoSource source_;
   PhotoFilters filters_;

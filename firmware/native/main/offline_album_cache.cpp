@@ -21,6 +21,7 @@ constexpr uint64_t free_reserve = 32ull * 1024 * 1024;
 constexpr uint32_t recent_limit = 128;
 constexpr auto mount_retry = std::chrono::seconds{15};
 constexpr auto card_check_interval = std::chrono::seconds{30};
+constexpr auto awake_sync_gap = std::chrono::milliseconds{250};
 
 bool make_directory(const std::string &path) {
   if (mkdir(path.c_str(), 0700) == 0)
@@ -281,6 +282,8 @@ void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool conne
   }
   if (!background || !connected || scratch.empty())
     return;
+  if (this->syncing_ && !screen_off && now < this->next_awake_step_at_)
+    return;
   if (!this->syncing_ && !this->scheduler_.start(preferences.schedule, local, now, connected, screen_off)) {
     this->repair_(now, scratch, free);
     return;
@@ -320,6 +323,7 @@ void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool conne
   const auto completed_minute = local ? static_cast<uint32_t>(local->time_since_epoch().count()) : 0;
   const auto writable = *free > free_reserve ? *free - free_reserve : 0;
   const auto result = this->sync_->step(scratch, completed_minute, writable);
+  this->next_awake_step_at_ = std::chrono::steady_clock::now() + awake_sync_gap;
   this->publish_sync_status_();
   if (result == Step::Progress || result == Step::Paused)
     return;
