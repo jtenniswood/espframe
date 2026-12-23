@@ -74,6 +74,12 @@ std::optional<std::chrono::sys_days> read_capture_day(const cJSON *record, const
   return read_day(get_text(exif, "dateTimeOriginal"));
 }
 
+bool is_timeline_photo(const cJSON *record) {
+  const auto *visibility = get_text(record, "visibility");
+  return (!visibility || std::string_view(visibility) == "timeline") &&
+         !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(record, "isTrashed"));
+}
+
 std::optional<ImmichPhoto> read_asset(const cJSON *record) {
   const char *id = get_text(record, "id");
   if (!id || !is_immich_id(id))
@@ -389,9 +395,9 @@ std::optional<std::array<OfflinePhotoMatch, photo_search_batch>> parse_offline_m
     if (index == ids.end())
       return {};
     auto &match = matches[index - ids.begin()];
-    if (match.present)
+    if (match.returned)
       return {};
-    match = {true, read_capture_day(item, cJSON_GetObjectItemCaseSensitive(item, "exifInfo"))};
+    match = {true, is_timeline_photo(item), read_capture_day(item, cJSON_GetObjectItemCaseSensitive(item, "exifInfo"))};
   }
   return matches;
 }
@@ -492,7 +498,7 @@ PhotoSearchResult parse_photo_search(std::string_view json, size_t limit, bool p
       continue;
     if (exclude_favorites && !cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(record, "isFavorite")))
       continue;
-    if (const auto *visibility = get_text(record, "visibility"); visibility && std::string_view(visibility) != "timeline")
+    if (!is_timeline_photo(record))
       continue;
     const auto photo = read_asset(record);
     if (photo && photo->may_match_orientation(orientation) && dates.includes(photo->metadata.capture_day) &&

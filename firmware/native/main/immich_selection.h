@@ -60,7 +60,8 @@ PhotoSearchRequest make_offline_source_search(size_t count, const PhotoSource &s
                                                ImmichSearchApi api, uint32_t page, const std::string &cursor,
                                                CaptureDateRange dates = {}, const ImmichFilterBranch *legacy_branch = nullptr);
 struct OfflinePhotoMatch {
-  bool present{};
+  bool returned{};
+  bool eligible{};
   std::optional<std::chrono::sys_days> capture_day;
 };
 

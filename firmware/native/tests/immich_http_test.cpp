@@ -547,6 +547,11 @@ int main(int argc, char **argv) {
   assert(roll_catalog.count() == original && roll_catalog.photo(0)->id == first_old);
   queue_empty_rotation();
   membership_pages({}, first_old);
+  // Trashed photos may still have timeline visibility. Even if a search
+  // returns one, it is excluded from both random additions and retention.
+  const auto trashed = "{\"id\":\"" + std::string(first_old.data()) + R"(","visibility":"timeline","isTrashed":true})";
+  responses[1] = {"[" + trashed + "]"};
+  responses[9].body.insert(std::strlen(R"({"assets":{"items":[)"), trashed + ',');
   assert(roll() == OfflineAlbumSync::Result::Limited && responses.empty());
   assert(roll_catalog.count() == original - 1 && roll_catalog.photo(0)->id == added);
   roll_catalog.close();

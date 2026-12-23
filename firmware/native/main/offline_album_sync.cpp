@@ -249,7 +249,7 @@ Result OfflineAlbumSync::keep_previous_(std::span<uint8_t> work) {
       return Result::Paused;
     this->keep_index_ = ordinals[i] + 1;
     const auto &match = (*matches)[i];
-    if (!match.present || !this->dates_.includes(match.capture_day)) {
+    if (!match.eligible || !this->dates_.includes(match.capture_day)) {
       ++this->excluded_;
       continue;
     }
