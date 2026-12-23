@@ -19,6 +19,9 @@
 #include "preview_decoder.h"
 #include "recovery_card.h"
 #include "screen_control.h"
+#if NATIVE_SD_CARD_TEST
+#include "sd_card_test.h"
+#endif
 #include "slide_cache.h"
 #include "slide_dwell.h"
 #include "slide_prefetch.h"
@@ -733,6 +736,9 @@ void run(void *) {
     trace.start(refresh_period_us);
   if constexpr (!esphome_trial || trial_immich)
     loader.start_network();
+#if NATIVE_SD_CARD_TEST
+  start_sd_card_test(network);
+#endif
   if constexpr (!SWIPE_TRIAL_BENCHMARK) {
     controls_renderer.start();
     if (!esphome_trial && live && !trial_fixtures && display.can_pin_frame() &&
