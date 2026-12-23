@@ -74,13 +74,16 @@ struct References {
 }  // namespace
 
 OfflineCleanupResult prune_offline_previews(const std::string &directory, OfflineCatalog &catalog,
-                                            std::span<uint8_t> scratch, const std::atomic<bool> &interrupted) {
+                                            std::span<uint8_t> scratch, const std::atomic<bool> &interrupted,
+                                            OfflineCatalog *recent) {
   OfflineCleanupResult result;
   if (scratch.empty() || interrupted)
     return result;
   std::fill(scratch.begin(), scratch.end(), 0);
   References references{scratch, interrupted};
-  if (!catalog.visit_references(&references, References::mark))
+  if ((!catalog.has_snapshot() && (!recent || !recent->has_snapshot())) ||
+      (catalog.has_snapshot() && !catalog.visit_references(&references, References::mark)) ||
+      (recent && recent->has_snapshot() && !recent->visit_references(&references, References::mark)))
     return result;
   Directory root(opendir(directory.c_str()), closedir);
   if (!root)

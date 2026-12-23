@@ -52,9 +52,23 @@ int main() {
 
   catalog.open(OfflineScope{2});
   assert(!prune().complete && files.size(replacement) == bytes.size());
+
+  // A preview collected during playback is protected independently of the
+  // synchronized album and still survives opening its on-card catalogue.
+  const auto recent_path = directory / "RECENT";
+  assert(fs::create_directory(recent_path));
+  OfflineCatalog recent{recent_path.string()};
+  recent.open(scope);
+  add(orphan);
+  assert(recent.begin(scope) && recent.append(orphan) && recent.publish());
+  recent.open(scope);
   catalog.open(scope);
+  assert(prune_offline_previews(directory.string(), catalog, scratch, interrupted, &recent).complete);
+  assert(files.size(orphan) == bytes.size());
   assert(catalog.begin(scope) && catalog.publish() && catalog.remove_backup());
-  assert(prune().removed == 1 && files.size(replacement) == 0 && fs::exists(other));
+  assert(prune_offline_previews(directory.string(), catalog, scratch, interrupted, &recent).removed == 1);
+  assert(files.size(replacement) == 0 && files.size(orphan) == bytes.size() && fs::exists(other));
+  recent.close();
   catalog.close();
   fs::remove_all(directory);
 }

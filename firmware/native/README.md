@@ -111,11 +111,12 @@ for the selected album.
 
 The album test build stores readable copies of compressed previews in
 `ESPFRAME` on the card. Playback checks that the catalogue matches the
-current Immich connection and album. The current build shows cached
-portraits individually. With **Portrait pairs only** enabled, it uses
-cached landscapes. While the screen sleeps, the frame removes preview
-files outside the two most recent catalogues for the active album.
-Additional photo sources and offline portrait pairing are still in development.
+current Immich connection and album. The frame can also save recent
+previews downloaded during playback and reuse them after a restart.
+Offline portrait pairing looks for matching photos near each other in
+the cached album. While the screen sleeps, the frame removes preview
+files outside the active and recovery catalogues. Additional photo
+sources are still in development.
 
 ### Install and connect in a browser
 

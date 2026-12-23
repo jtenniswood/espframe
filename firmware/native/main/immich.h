@@ -82,7 +82,8 @@ class ImmichSource {
   };
 
 #if NATIVE_OFFLINE_PHOTOS
-  PrepareResult prepare_offline_(SlideIndex slide, uint16_t *panel, const OfflinePhoto &photo, bool replacement,
+  PrepareResult prepare_offline_(SlideIndex slide, uint16_t *panel, const OfflinePhoto &photo,
+                                const std::optional<OfflinePhoto> &companion, bool replacement,
                                 PendingPresentation &presentation, ScreenRotation rotation);
 #endif
   bool online_();
@@ -110,7 +111,7 @@ class ImmichSource {
   void describe_slide_(PendingPresentation &presentation, const PhotoMetadata &metadata,
                        ScreenRotation rotation, const std::optional<std::tm> &local) const;
   PreviewStatus load_preview_(const AssetId &id, DecodedPreview &preview, PreviewTarget target, int64_t deadline_us,
-                              bool report_response, const AssetId &lookahead = {}, bool cached_only = false);
+                              bool report_response, const AssetId &lookahead = {}, bool cached_only = false, uint64_t cache_revision = 0);
   bool load_thumbnail_(const AssetId &id, DecodedPreview &preview, PreviewTarget target, PhotoOrientation orientation,
                        bool use_prefetch = false);
   PreparedPreview render_prepared_(const PhotoSlide &frame, uint16_t *panel, PhotoOrientation orientation);
@@ -163,6 +164,7 @@ class ImmichSource {
   OfflineAlbumCache offline_{offline_interrupted_};
   int64_t next_online_attempt_{};
   bool offline_rejected_{};
+  std::optional<OfflinePhoto> pending_offline_photo_;
 #endif
   RecentPreviews previews_;
   UnavailablePreviews unavailable_;

@@ -24,17 +24,23 @@ class OfflineAlbumCache {
   void configure(const PhotoSource &source, std::string_view url, std::string_view key, uint32_t reset_epoch);
   void service(std::optional<OfflineSyncSlot> local, bool connected, bool screen_off,
                std::span<uint8_t> scratch, const OfflineCachePreferences &preferences);
-  std::optional<OfflinePhoto> next(PhotoOrientation orientation, bool landscapes_only, CaptureDateRange dates);
+  std::optional<OfflinePhoto> next(PhotoOrientation orientation, CaptureDateRange dates);
+  std::optional<OfflinePhoto> companion(const OfflinePhoto &primary, int pairing_days, CaptureDateRange dates);
   size_t read(const OfflinePhoto &photo, std::span<uint8_t> output) const;
-  uint32_t count() const { return this->catalog_ ? this->catalog_->count() : 0; }
+  bool remember(OfflinePhoto photo, std::span<const uint8_t> data, const OfflineCachePreferences &preferences);
+  uint32_t count() const;
 
  private:
+  void publish_cache_status_() const;
+  std::optional<OfflinePhoto> at_(uint32_t index);
+
   bool mount_(const OfflineCachePreferences &preferences);
   void close_();
 
   const std::atomic<bool> &interrupted_;
   SdCard card_;
   std::optional<OfflineCatalog> catalog_;
+  std::optional<OfflineCatalog> recent_;
   std::optional<OfflinePreviewFiles> files_;
   std::optional<OfflineAlbumSync> sync_;
   OfflineSyncScheduler scheduler_;

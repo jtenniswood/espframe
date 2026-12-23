@@ -18,6 +18,7 @@ namespace {
 constexpr char tag[] = "offline-album";
 constexpr char root[] = "/sdcard/ESPFRAME";
 constexpr uint64_t free_reserve = 32ull * 1024 * 1024;
+constexpr uint32_t recent_limit = 128;
 
 bool make_directory(const std::string &path) {
   if (mkdir(path.c_str(), 0700) == 0)
@@ -84,12 +85,14 @@ bool OfflineAlbumCache::mount_(const OfflineCachePreferences &preferences) {
   if (this->card_.mount() != ESP_OK)
     return false;
   const auto path = scope_path(this->scope_);
-  if (!make_directory(root) || !make_directory(path)) {
+  if (!make_directory(root) || !make_directory(path) || !make_directory(path + "/RECENT")) {
     this->card_.unmount();
     return false;
   }
   this->catalog_.emplace(path);
   this->catalog_->open(this->scope_);
+  this->recent_.emplace(path + "/RECENT");
+  this->recent_->open(this->scope_);
   this->files_.emplace(path);
   this->sync_.emplace(*this->catalog_, *this->files_, this->interrupted_);
   if (const auto minute = this->catalog_->completed_minute(); minute != 0)
@@ -97,8 +100,7 @@ bool OfflineAlbumCache::mount_(const OfflineCachePreferences &preferences) {
   if (!this->catalog_->has_snapshot() && preferences.schedule.frequency != OfflineSyncFrequency::Manual)
     this->scheduler_.request_manual();
   offline_photo_card_mounted = true;
-  offline_photo_cached_count = this->catalog_->count();
-  offline_photo_cached_mib = this->catalog_->bytes() / (1024 * 1024);
+  this->publish_cache_status_();
   ESP_LOGI(tag, "Card ready with %" PRIu32 " cached photos", this->catalog_->count());
   return true;
 }
@@ -109,6 +111,7 @@ void OfflineAlbumCache::close_() {
   this->sync_.reset();
   this->files_.reset();
   this->catalog_.reset();
+  this->recent_.reset();
   this->card_.unmount();
   this->syncing_ = false;
   this->cleanup_pending_ = false;
@@ -150,9 +153,10 @@ void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool conne
       offline_photo_sync_running = false;
       const auto slot = local ? offline_sync_slot(*local, preferences.schedule) : std::nullopt;
       const auto minute = slot ? static_cast<uint32_t>(slot->time_since_epoch().count()) : 0;
-      if (this->catalog_->begin(this->scope_) && this->catalog_->publish(minute)) {
+      const bool recent_cleared = this->recent_->begin(this->scope_) && this->recent_->publish(minute);
+      if (recent_cleared && this->catalog_->begin(this->scope_) && this->catalog_->publish(minute)) {
         this->scheduler_.restore_completed_slot(slot);
-        this->clear_pending_ = !this->catalog_->remove_backup();
+        this->clear_pending_ = !(this->catalog_->remove_backup() && this->recent_->remove_backup());
         this->cleanup_pending_ = true;
         this->retry_cleanup_at_ = now;
         offline_photo_cached_count = 0;
@@ -166,7 +170,7 @@ void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool conne
   if (this->clear_pending_) {
     if (now < this->retry_cleanup_at_)
       return;
-    this->clear_pending_ = !this->catalog_->remove_backup();
+    this->clear_pending_ = !(this->catalog_->remove_backup() && this->recent_->remove_backup());
     if (this->clear_pending_) {
       this->retry_cleanup_at_ = now + std::chrono::seconds{30};
       return;
@@ -178,7 +182,7 @@ void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool conne
         static_cast<uint8_t *>(heap_caps_malloc(bitmap_size, MALLOC_CAP_SPIRAM)), heap_caps_free);
     if (bitmap) {
       const auto cleanup = prune_offline_previews(scope_path(this->scope_), *this->catalog_,
-                                                  {bitmap.get(), bitmap_size}, this->interrupted_);
+                                                  {bitmap.get(), bitmap_size}, this->interrupted_, &*this->recent_);
       this->cleanup_pending_ = !cleanup.complete;
       if (cleanup.removed)
         ESP_LOGI(tag, "Removed %" PRIu32 " unused previews (%" PRIu64 " bytes)", cleanup.removed, cleanup.reclaimed_bytes);
@@ -221,8 +225,11 @@ void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool conne
   if (result == Step::Complete || result == Step::Limited) {
     this->scheduler_.finish(Finish::Completed, now);
     this->cleanup_pending_ = this->catalog_->has_snapshot();
-    offline_photo_cached_count = this->catalog_->count();
-    offline_photo_cached_mib = this->catalog_->bytes() / (1024 * 1024);
+    // A full sync establishes album membership. Retire recent-only entries
+    // so a photo removed upstream cannot remain in the offline selection.
+    if (result == Step::Complete && this->recent_->count() && this->recent_->begin(this->scope_))
+      this->recent_->publish();
+    this->publish_cache_status_();
     ESP_LOGI(tag, "Album synced: %" PRIu32 " photos, %" PRIu32 " downloaded, %" PRIu32 " skipped",
              this->catalog_->count(), this->sync_->downloaded(), this->sync_->skipped());
   } else {
@@ -235,16 +242,119 @@ void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool conne
   }
 }
 
-std::optional<OfflinePhoto> OfflineAlbumCache::next(PhotoOrientation orientation, bool landscapes_only, CaptureDateRange dates) {
+uint32_t OfflineAlbumCache::count() const {
+  return (this->catalog_ ? this->catalog_->count() : 0) + (this->recent_ ? this->recent_->count() : 0);
+}
+
+void OfflineAlbumCache::publish_cache_status_() const {
+  offline_photo_cached_count = this->count();
+  offline_photo_cached_mib = (this->catalog_->bytes() + this->recent_->bytes()) / (1024 * 1024);
+}
+
+bool OfflineAlbumCache::remember(OfflinePhoto photo, std::span<const uint8_t> data,
+                                 const OfflineCachePreferences &preferences) {
+  if (!this->recent_ || !this->files_ || this->interrupted_ || data.empty() ||
+      data.size() > OfflineCatalog::max_preview_bytes)
+    return false;
+  if (!photo.revision) {
+    photo.revision = 14695981039346656037ull;
+    for (const auto byte : data)
+      photo.revision = (photo.revision ^ byte) * 1099511628211ull;
+  }
+  photo.bytes = data.size();
+  const auto existing = this->files_->size(photo);
+  if (existing && existing != photo.bytes)
+    return false;
+  const auto count = this->recent_->count();
+  if (existing) {
+    for (uint32_t index = 0; index < count; ++index) {
+      const auto current = this->recent_->photo(index);
+      if (current && current->id == photo.id && current->revision == photo.revision)
+        return true;
+    }
+  }
+  if (this->catalog_->bytes() + this->recent_->bytes() + data.size() > preferences.byte_limit())
+    return false;
+  if (!existing) {
+    uint64_t total{}, free{};
+    if (esp_vfs_fat_info(SdCard::mount_path, &total, &free) != ESP_OK || free < free_reserve + data.size())
+      return false;
+    if (!this->files_->begin(photo, photo.bytes))
+      return false;
+    while (!data.empty() && !this->interrupted_) {
+      const auto chunk = data.first(std::min<size_t>(4096, data.size()));
+      if (!this->files_->write(chunk))
+        break;
+      data = data.subspan(chunk.size());
+    }
+    if (!data.empty() || this->interrupted_) {
+      this->files_->cancel();
+      return false;
+    }
+    if (this->files_->finish() != photo.bytes)
+      return false;
+  }
+  if (!this->recent_->begin(this->scope_))
+    return false;
+  const auto start = count >= recent_limit ? count - recent_limit + 1 : 0;
+  for (auto index = start; index < count && !this->interrupted_; ++index) {
+    const auto previous = this->recent_->photo(index);
+    if (previous && previous->id != photo.id && !this->recent_->append(*previous)) {
+      this->recent_->cancel();
+      return false;
+    }
+  }
+  if (this->interrupted_ || !this->recent_->append(photo)) {
+    this->recent_->cancel();
+    return false;
+  }
+  const bool published = this->recent_->publish();
+  this->cleanup_pending_ |= count >= recent_limit - 1;
+  this->publish_cache_status_();
+  return published;
+}
+
+std::optional<OfflinePhoto> OfflineAlbumCache::at_(uint32_t index) {
+  const auto synced = this->catalog_->count();
+  return index < synced ? this->catalog_->photo(index) : this->recent_->photo(index - synced);
+}
+
+std::optional<OfflinePhoto> OfflineAlbumCache::next(PhotoOrientation orientation, CaptureDateRange dates) {
   const auto count = this->count();
-  // A damaged or incompatible cache should give foreground work back to the
-  // player promptly even during a long outage.
   for (uint32_t i = 0; i < std::min<uint32_t>(count, 32); ++i) {
-    const auto photo = this->catalog_->photo(this->next_photo_++ % count);
-    if (photo && dates.includes(photo->metadata.capture_day) && (!landscapes_only || photo->orientation == PhotoOrientation::Landscape) &&
+    const auto photo = this->at_(this->next_photo_++ % count);
+    if (photo && dates.includes(photo->metadata.capture_day) &&
         (photo->orientation == PhotoOrientation::Any || orientation == PhotoOrientation::Any ||
          photo->orientation == orientation))
       return photo;
+  }
+  return {};
+}
+
+std::optional<OfflinePhoto> OfflineAlbumCache::companion(const OfflinePhoto &primary, int pairing_days,
+                                                         CaptureDateRange dates) {
+  const auto count = this->count();
+  if (count < 2 || !this->next_photo_ || primary.orientation == PhotoOrientation::Landscape)
+    return {};
+  const auto start = (this->next_photo_ - 1) % count;
+
+  // Album pages tend to contain photos near one another in capture order.
+  // Bound the search so damaged entries and sparse dates cannot stall swipes.
+  const ImmichPhoto portrait{.id = primary.id, .metadata = primary.metadata, .portrait = true,
+                            .orientation_known = true};
+  for (uint32_t offset = 1; offset <= std::min<uint32_t>(count - 1, 32); ++offset) {
+    for (const auto index : {(start + count - offset) % count, (start + offset) % count}) {
+      const auto candidate = this->at_(index);
+      if (!candidate || candidate->orientation != PhotoOrientation::Portrait ||
+          !dates.includes(candidate->metadata.capture_day))
+        continue;
+      const ImmichPhoto other{.id = candidate->id, .metadata = candidate->metadata, .portrait = true,
+                              .orientation_known = true};
+      if (is_portrait_companion(portrait, other, pairing_days))
+        return candidate;
+    }
+    if (this->interrupted_)
+      return {};
   }
   return {};
 }

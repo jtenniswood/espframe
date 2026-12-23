@@ -16,6 +16,7 @@ struct OfflineCleanupResult {
 // Preserve all references from both catalogues. The caller provides bounded
 // scratch space and retries maintenance after a display interrupt or I/O error.
 OfflineCleanupResult prune_offline_previews(const std::string &directory, OfflineCatalog &catalog,
-                                            std::span<uint8_t> scratch, const std::atomic<bool> &interrupted);
+                                            std::span<uint8_t> scratch, const std::atomic<bool> &interrupted,
+                                            OfflineCatalog *recent = nullptr);
 
 }  // namespace espframe::native

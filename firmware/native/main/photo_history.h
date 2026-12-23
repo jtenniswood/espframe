@@ -18,6 +18,8 @@ struct PhotoSlide {
 #if NATIVE_OFFLINE_PHOTOS
   uint64_t offline_revision{};
   uint32_t offline_bytes{};
+  uint64_t offline_companion_revision{};
+  uint32_t offline_companion_bytes{};
 #endif
   PhotoOrientation thumbnail_orientation{PhotoOrientation::Any};
 };
