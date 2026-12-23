@@ -95,6 +95,7 @@ void ImmichSource::apply_photo_settings(PhotoFeedSettings feed, std::optional<Sl
     frame_status.begin_immich_connection();
 #if NATIVE_OFFLINE_PHOTOS
     this->offline_rejected_ = false;
+    this->offline_access_ = {};
 #endif
   }
   feed.pending_connection.reset();
@@ -165,6 +166,10 @@ int ImmichSource::fetch_(std::string_view path, std::string_view body, size_t li
   url += path;
   const int status = this->http_.read(url, this->connection_settings().immich_key.c_str(), body, {this->encoded_, limit},
                                       received, deadline_us);
+#if NATIVE_OFFLINE_PHOTOS
+  if (this->http_.key_revoked())
+    this->observe_offline_access_(true);
+#endif
   if constexpr (!SWIPE_ESPHOME_TRIAL) {
     if (report_response && !cancelled_) {
       this->response_ = immich_response(status);
@@ -295,6 +300,10 @@ std::vector<ImmichPhoto> ImmichSource::search_(const PhotoSource &source,
   auto response = parse_photo_search({reinterpret_cast<const char *>(this->encoded_), length}, count, request.paged,
                                      source.mode == PhotoSourceMode::Favorites || favorite_mode == "Favorites only",
                                      request.dates, favorite_mode == "Exclude favorites", this->feed_().photo_orientation);
+#if NATIVE_OFFLINE_PHOTOS
+  if (response.valid && !this->cancelled_)
+    this->observe_offline_access_(false);
+#endif
   if constexpr (SWIPE_TRIAL_IMMICH)
     record_live_trial_search(pairing, status, response.photos.size());
   if (album_page && response.valid) {
@@ -371,6 +380,10 @@ std::vector<ImmichPhoto> ImmichSource::memories_() {
         return {};
       auto results = status == 200 ? parse_memories({reinterpret_cast<const char *>(this->encoded_), length},
                                                    photo_search_batch, this->feed_().photo_orientation) : std::nullopt;
+#if NATIVE_OFFLINE_PHOTOS
+      if (results)
+        this->observe_offline_access_(false);
+#endif
       // A single oversized date should not prevent the rest of the window
       // from producing memories. Other request failures use the retry delay.
       if (!results && status != 413) {
@@ -681,6 +694,10 @@ ImmichSource::PreviewStatus ImmichSource::load_preview_(const AssetId &id, Decod
         this->previews_.remember_interrupted(id, bytes);
         return PreviewStatus::Retry;
       }
+#if NATIVE_OFFLINE_PHOTOS
+      if (!staged && !this->cancelled_)
+        this->observe_offline_access_(false);
+#endif
       this->previews_.remember(id, bytes);
       ESP_LOGI(tag, "Preview prepared, bytes=%zu fetch_us=%" PRId64 " decode_us=%" PRId64 " hardware_jpeg=%d",
                length, decode_us - request_us, esp_timer_get_time() - decode_us, preview.hardware_jpeg());
@@ -906,6 +923,25 @@ ImmichSource::PendingPresentation ImmichSource::describe_cached_slide(SlideIndex
 }
 
 #if NATIVE_OFFLINE_PHOTOS
+bool ImmichSource::load_offline_access_() {
+  const auto &connection = this->connection_settings();
+  return this->offline_access_.load(connection.immich_url, connection.immich_key, this->settings_.reset_epoch);
+}
+
+void ImmichSource::observe_offline_access_(bool revoked) {
+  if (revoked) {
+    this->offline_rejected_ = true;
+    this->offline_available_ = false;
+    this->pending_offline_photo_.reset();
+  }
+  if (this->load_offline_access_() && this->offline_access_.observe(revoked)) {
+    this->offline_rejected_ = revoked;
+    this->offline_available_ = false;
+    this->offline_configured_ = false;
+    this->offline_.disable();
+  }
+}
+
 void ImmichSource::service_offline(bool may_sync) {
   const auto preferences = OfflineCachePreferences::unpack(active_offline_preferences.load());
   if (!active_offline_developer_features.load() || !preferences.enabled) {
@@ -916,8 +952,10 @@ void ImmichSource::service_offline(bool may_sync) {
     this->offline_configured_ = false;
     return;
   }
-  if (this->offline_rejected_)
+  if (this->offline_rejected_ || !this->load_offline_access_() || this->offline_access_.blocked()) {
+    this->offline_available_ = false;
     return;
+  }
   const auto &feed = this->feed_();
   const auto revision = offline_preferences_revision.load();
   if (!this->offline_configured_ || revision != this->offline_config_revision_) {
@@ -932,7 +970,8 @@ void ImmichSource::service_offline(bool may_sync) {
                                        : offline_source(feed);
     this->offline_.configure(source, override_album ? PhotoFilters{} : feed.photo_filters,
                              override_album ? CaptureDateSettings{} : feed.capture_dates,
-                             connection.immich_url, connection.immich_key, this->settings_.reset_epoch);
+                             connection.immich_url, connection.immich_key, this->settings_.reset_epoch,
+                             this->offline_access_.epoch());
     this->offline_configured_ = true;
     this->offline_available_ = this->offline_.count() != 0;
     if (override_album)
@@ -959,6 +998,10 @@ void ImmichSource::service_offline(bool may_sync) {
                                                                                                    ? memory_capacity : search_capacity}
                                                                         : std::span<uint8_t>{};
   this->offline_.service(slot, connected, frame_status.read().screen == ScreenState::Asleep, may_sync, work, preferences);
+  if (this->offline_.take_key_revocation()) {
+    this->observe_offline_access_(true);
+    return;
+  }
   this->offline_available_ = this->offline_.count() != 0;
 }
 

@@ -279,6 +279,8 @@ Result OfflineAlbumSync::fetch_preview_(OfflinePhoto &photo, std::string_view ur
   size_t received{};
   const auto path = std::string(url) + "/assets/" + photo.id.data() + "/thumbnail?size=preview";
   const auto status = this->http_.stream(path, key, work, limit, {&sink, PreviewSink::write}, received);
+  if (this->http_.key_revoked())
+    return Result::KeyRevoked;
   if (this->interrupted_)
     return Result::Paused;
   if (status == 413 && limit < OfflineCatalog::max_preview_bytes)
@@ -429,6 +431,10 @@ Result OfflineAlbumSync::step(std::span<uint8_t> work, uint32_t completed_minute
     result = Result::Complete;
   }
 
+  if (result == Result::KeyRevoked || this->http_.key_revoked()) {
+    this->abort();
+    return Result::KeyRevoked;
+  }
   if (this->interrupted_ || result == Result::Paused) {
     this->http_.disconnect();
     this->files_.cancel();

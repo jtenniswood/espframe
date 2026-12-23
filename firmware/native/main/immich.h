@@ -13,6 +13,7 @@
 #include "settings.h"
 #include "unavailable_previews.h"
 #if NATIVE_OFFLINE_PHOTOS
+#include "offline_access.h"
 #include "offline_album_cache.h"
 #endif
 
@@ -49,7 +50,8 @@ class ImmichSource {
 
   ImmichSource(const Settings &settings, const NativeNetwork &network, const std::atomic<bool> &cancelled,
                PreparationCheckpoint checkpoint)
-      : cancelled_(cancelled), checkpoint_(checkpoint), settings_(settings), network_(network), http_(cancelled) {}
+      : cancelled_(cancelled), checkpoint_(checkpoint), settings_(settings), network_(network),
+        http_(cancelled, "x-api-key", NATIVE_OFFLINE_PHOTOS != 0) {}
   PrepareResult prepare(SlideIndex slide, uint16_t *panel, bool replacement, PendingPresentation &presentation,
                         Preparation preparation, ScreenRotation rotation);
   PendingPresentation describe_cached_slide(SlideIndex slide, ScreenRotation rotation);
@@ -86,6 +88,8 @@ class ImmichSource {
   };
 
 #if NATIVE_OFFLINE_PHOTOS
+  bool load_offline_access_();
+  void observe_offline_access_(bool revoked);
   PrepareResult prepare_offline_(SlideIndex slide, uint16_t *panel, const OfflinePhoto &photo,
                                 const std::optional<OfflinePhoto> &companion, bool replacement,
                                 PendingPresentation &presentation, ScreenRotation rotation);
@@ -166,6 +170,7 @@ class ImmichSource {
   std::atomic<bool> offline_interrupted_{};
   std::atomic<bool> offline_available_{};
   OfflineAlbumCache offline_{offline_interrupted_};
+  OfflineAccess offline_access_;
   int64_t next_online_attempt_{};
   bool offline_rejected_{};
   bool offline_configured_{};

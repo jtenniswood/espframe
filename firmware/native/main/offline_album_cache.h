@@ -30,7 +30,7 @@ class OfflineAlbumCache {
   explicit OfflineAlbumCache(const std::atomic<bool> &interrupted) : interrupted_(interrupted) {}
 
   void configure(const PhotoSource &source, const PhotoFilters &filters, const CaptureDateSettings &dates,
-                 std::string_view url, std::string_view key, uint32_t reset_epoch);
+                 std::string_view url, std::string_view key, uint32_t reset_epoch, uint32_t access_epoch = 0);
   void disable();
   void service(std::optional<OfflineSyncSlot> local, bool connected, bool screen_off, bool background,
                std::span<uint8_t> scratch, const OfflineCachePreferences &preferences);
@@ -40,6 +40,7 @@ class OfflineAlbumCache {
   void report_bad_preview(const OfflinePhoto &photo);
   bool remember(OfflinePhoto photo, std::span<const uint8_t> data, const OfflineCachePreferences &preferences);
   uint32_t count() const;
+  bool take_key_revocation();
 
  private:
   void publish_cache_status_() const;
@@ -80,6 +81,7 @@ class OfflineAlbumCache {
   std::string key_;
   uint32_t next_photo_{};
   bool syncing_{};
+  bool key_revoked_{};
   bool cleanup_pending_{};
   bool clear_pending_{};
   OfflineSyncScheduler::Moment retry_cleanup_at_{};

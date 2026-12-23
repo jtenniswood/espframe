@@ -311,6 +311,28 @@ int main(int argc, char **argv) {
   assert(stream(7) == 413 && received == 0 && streamed == "oversiz");
   assert(stream(7) == 200 && received == 7 && streamed == "success");
 
+  ImmichHttp auth_client{cancelled, "x-api-key", true};
+  std::array<uint8_t, 1024> auth_body{};
+  const std::string denied = R"({"message":"Invalid API key","statusCode":401})";
+  const auto auth_request = [&] {
+    return auth_client.read(std::string(expected_base) + search_path, expected_api_key, query, auth_body, received);
+  };
+  responses = {{denied, true, true, 401}, {"<html>Sign in</html>", true, false, 401},
+               {denied, true, false, 403}, {denied + std::string(512, ' '), true, true, 401},
+               {denied, true, false, 401, Fault::StalledBody}, {"[]"}};
+  assert(auth_request() == 401 && received == 0 && auth_client.key_revoked());
+  assert(auth_request() == 401 && received == 0 && !auth_client.key_revoked());
+  assert(auth_request() == 403 && received == 0 && !auth_client.key_revoked());
+  assert(auth_request() == 401 && received == 0 && !auth_client.key_revoked());
+  wait_started = now_us;
+  assert(auth_request() == 401 && received == 0 && !auth_client.key_revoked() && now_us - wait_started == 500'000);
+  assert(auth_request() == 200 && received == 2 && !auth_client.key_revoked());
+  responses = {{denied, true, false, 401}};
+  assert(auth_client.stream(std::string(expected_base) + preview_path, expected_api_key, auth_body, 64,
+                            {nullptr, [](void *, std::span<const uint8_t>) { assert(false); return false; }},
+                            received) == 401);
+  assert(received == 0 && auth_client.key_revoked() && responses.empty());
+
   // Exercise the real transport and persistent files together with a
   // two-page Immich catalogue. An incomplete refresh leaves it playable.
   using namespace espframe::native;
@@ -378,6 +400,11 @@ int main(int argc, char **argv) {
 
   responses = {{version}, {first}, {"denied", true, false, 403}};
   assert(start() && run() == OfflineAlbumSync::Result::Unauthorized && responses.empty());
+  catalog.open(scope);
+  assert(catalog.count() == 2 && files.read(*catalog.photo(0), work) == image.size());
+
+  responses = {{version}, {first}, {denied, true, false, 401}};
+  assert(start() && run() == OfflineAlbumSync::Result::KeyRevoked && responses.empty());
   catalog.open(scope);
   assert(catalog.count() == 2 && files.read(*catalog.photo(0), work) == image.size());
 

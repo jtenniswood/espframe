@@ -12,10 +12,11 @@ namespace espframe::native {
 // The worker can give playback priority between calls.
 class OfflineAlbumSync {
  public:
-  enum class Result { Progress, Paused, Complete, Limited, Retry, Unauthorized, CardError, Cancelled };
+  enum class Result { Progress, Paused, Complete, Limited, Retry, Unauthorized, KeyRevoked, CardError, Cancelled };
 
   OfflineAlbumSync(OfflineCatalog &catalog, OfflinePreviewFiles &files, const std::atomic<bool> &interrupted)
-      : catalog_(catalog), files_(files), interrupted_(interrupted), http_(interrupted), seen_(catalog.directory()) {}
+      : catalog_(catalog), files_(files), interrupted_(interrupted), http_(interrupted, "x-api-key", true),
+        seen_(catalog.directory()) {}
 
   bool start(const OfflineScope &scope, const PhotoSource &source, std::string url, std::string key,
              uint64_t byte_limit, PhotoFilters filters = {}, CaptureDateRange dates = {},

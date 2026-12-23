@@ -16,8 +16,9 @@ class ImmichHttp {
  public:
   static constexpr int64_t transfer_budget_us = 12'000'000;
 
-  explicit ImmichHttp(const std::atomic<bool> &cancelled, const char *auth_header = "x-api-key")
-      : cancelled_(cancelled), auth_header_(auth_header) {}
+  explicit ImmichHttp(const std::atomic<bool> &cancelled, const char *auth_header = "x-api-key",
+                      bool check_key_revocation = false)
+      : cancelled_(cancelled), auth_header_(auth_header), check_key_revocation_(check_key_revocation) {}
   ~ImmichHttp();
   ImmichHttp(const ImmichHttp &) = delete;
   ImmichHttp &operator=(const ImmichHttp &) = delete;
@@ -35,6 +36,7 @@ class ImmichHttp {
              BodySink sink, size_t &received, int64_t deadline_us = 0);
   void disconnect();
   void reset();
+  bool key_revoked() const { return this->key_revoked_; }
 
  private:
   struct Reply {
@@ -50,6 +52,8 @@ class ImmichHttp {
 
   const std::atomic<bool> &cancelled_;
   const char *auth_header_;
+  bool check_key_revocation_{};
+  bool key_revoked_{};
   esp_http_client_handle_t client_{};
   bool reusable_{};
 #if NATIVE_TAILSCALE

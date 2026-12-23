@@ -33,7 +33,7 @@ if(NATIVE_SD_CARD_TEST)
 endif()
 
 if(NATIVE_OFFLINE_PHOTOS)
-    list(APPEND platform_source sd_card.cpp offline_album_cache.cpp offline_album_sync.cpp offline_catalog.cpp
+    list(APPEND platform_source sd_card.cpp offline_access.cpp offline_album_cache.cpp offline_album_sync.cpp offline_catalog.cpp
          offline_preview_files.cpp offline_cache_maintenance.cpp offline_union_index.cpp)
 endif()
 

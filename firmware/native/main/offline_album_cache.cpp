@@ -1,16 +1,17 @@
 #include "offline_album_cache.h"
+#include "offline_access.h"
 #include "offline_cache_maintenance.h"
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_vfs_fat.h"
-#include "psa/crypto.h"
 
 #include <algorithm>
 #include <cerrno>
 #include <cinttypes>
 #include <memory>
 #include <sys/stat.h>
+#include <utility>
 
 namespace espframe::native {
 namespace {
@@ -43,27 +44,11 @@ std::string scope_path(const OfflineScope &value) {
   return path;
 }
 
-bool derive_scope(std::string_view selector, std::string_view url, std::string_view key, uint32_t reset_epoch,
-                  OfflineScope &scope) {
-  psa_hash_operation_t hash = PSA_HASH_OPERATION_INIT;
-  if (psa_crypto_init() != PSA_SUCCESS || psa_hash_setup(&hash, PSA_ALG_SHA_256) != PSA_SUCCESS)
-    return false;
-  const auto field = [&](std::string_view part) {
-    constexpr uint8_t separator = 0;
-    return psa_hash_update(&hash, reinterpret_cast<const uint8_t *>(part.data()), part.size()) == PSA_SUCCESS &&
-           psa_hash_update(&hash, &separator, 1) == PSA_SUCCESS;
-  };
-  size_t length = 0;
-  const auto done = field(url) && field(key) && field(selector) && field(std::to_string(reset_epoch)) &&
-                    psa_hash_finish(&hash, scope.data(), scope.size(), &length) == PSA_SUCCESS;
-  psa_hash_abort(&hash);
-  return done && length == scope.size();
-}
-
 }  // namespace
 
 void OfflineAlbumCache::configure(const PhotoSource &source, const PhotoFilters &filters, const CaptureDateSettings &dates,
-                                  std::string_view url, std::string_view key, uint32_t reset_epoch) {
+                                  std::string_view url, std::string_view key, uint32_t reset_epoch,
+                                  uint32_t access_epoch) {
   if (url.empty() || key.empty()) {
     this->disable();
     return;
@@ -80,7 +65,7 @@ void OfflineAlbumCache::configure(const PhotoSource &source, const PhotoFilters 
     selector = source.mode == PhotoSourceMode::Album ? source.album_id : request.body;
   }
   OfflineScope scope{};
-  if (!derive_scope(selector, url, key, reset_epoch, scope)) {
+  if (!make_offline_scope(url, key, selector, reset_epoch, access_epoch, scope)) {
     this->disable();
     return;
   }
@@ -111,6 +96,8 @@ void OfflineAlbumCache::disable() {
   this->scheduler_ = {};
   this->next_photo_ = 0;
 }
+
+bool OfflineAlbumCache::take_key_revocation() { return std::exchange(this->key_revoked_, false); }
 
 bool OfflineAlbumCache::check_card_(OfflineSyncScheduler::Moment now) {
   if (this->card_.status() == ESP_OK) {
@@ -355,6 +342,7 @@ void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool conne
   } else if (result == Step::CardError) {
     this->card_lost_(now);
   } else {
+    this->key_revoked_ = result == Step::KeyRevoked;
     this->scheduler_.finish(Finish::Retry, now);
     ESP_LOGW(tag, "Album sync stopped (%d)", static_cast<int>(result));
   }
@@ -392,6 +380,7 @@ void OfflineAlbumCache::repair_(OfflineSyncScheduler::Moment now, std::span<uint
   } else if (result == Result::CardError) {
     this->card_lost_(now);
   } else if (result != Result::Paused) {
+    this->key_revoked_ = result == Result::KeyRevoked;
     entry->retry_at = now + std::chrono::minutes{5};
   }
 }
