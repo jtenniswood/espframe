@@ -138,6 +138,7 @@ bool OfflineAlbumCache::mount_(const OfflineCachePreferences &preferences) {
   this->cleanup_pending_ = true;
   this->retry_cleanup_at_ = {};
   this->retry_space_reclaim_at_ = {};
+  this->retry_inactive_reclaim_at_ = {};
   this->next_space_check_at_ = {};
   this->next_card_check_at_ = std::chrono::steady_clock::now() + card_check_interval;
   offline_photo_card_mounted = true;
@@ -275,7 +276,8 @@ void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool conne
     return;
   if (this->syncing_ && !screen_off && now < this->next_awake_step_at_)
     return;
-  if (!this->syncing_ && !this->scheduler_.start(preferences.schedule, local, now, connected, screen_off)) {
+  if (!this->syncing_ && this->scheduler_.state(preferences.schedule, local, now, connected, screen_off) !=
+                             OfflineSyncScheduler::State::Ready) {
     this->repair_(now, scratch, free);
     return;
   }
@@ -295,6 +297,19 @@ void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool conne
       if (!free)
         return;
     }
+    if (*free <= reserve && now >= this->retry_inactive_reclaim_at_ && !this->interrupted_) {
+      const auto reclaimed = reclaim_inactive_offline_previews(root, this->scope_, this->interrupted_);
+      if (reclaimed.removed) {
+        ESP_LOGI(tag, "Removed %" PRIu32 " previews from an inactive cache", reclaimed.removed);
+        free = this->read_space_(now);
+        if (!free || *free <= reserve)
+          return;
+      } else if (!this->interrupted_) {
+        this->retry_inactive_reclaim_at_ = now + card_check_interval;
+      }
+    }
+    if (this->interrupted_ || !this->scheduler_.start(preferences.schedule, local, now, connected, screen_off))
+      return;
     if (*free <= reserve || this->interrupted_) {
       this->scheduler_.finish(Finish::Retry, now);
       return;

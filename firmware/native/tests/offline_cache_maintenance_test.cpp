@@ -131,5 +131,76 @@ int main() {
   first.open(scope);
   assert(first.count() == 1 && first.photo(0)->revision == newest.revision);
   first.close();
+
+  const auto cache_root = directory / "ESPFRAME";
+  const auto scope_path = [&cache_root](char digit) {
+    return cache_root / (std::string{"0"} + digit + std::string(62, '0'));
+  };
+  const auto active_scope_path = scope_path('1');
+  const auto inactive_scope_path = scope_path('2');
+  const auto foreign_scope_path = scope_path('3');
+  const auto incompatible_path = scope_path('4');
+  const auto former_path = scope_path('5');
+  const auto mixed_path = scope_path('6');
+  const auto unconfirmed_path = scope_path('7');
+  const auto partial_path = scope_path('8');
+  const auto place = [&](const fs::path &path, const OfflineScope &scope, bool with_preview = true,
+                         bool publish_catalogue = true, bool recent_only = false) {
+    const auto catalogue_path = recent_only ? path / "RECENT" : path;
+    assert(fs::create_directories(catalogue_path));
+    OfflineCatalog catalogue{catalogue_path.string()};
+    OfflinePreviewFiles previews{path.string()};
+    catalogue.open(scope);
+    if (with_preview)
+      assert(previews.begin(preview) && previews.write(bytes) && previews.finish() == bytes.size());
+    if (publish_catalogue) {
+      assert(catalogue.begin(scope));
+      if (with_preview)
+        assert(catalogue.append(preview));
+      assert(catalogue.publish());
+    }
+  };
+  place(active_scope_path, scope);
+  place(inactive_scope_path, OfflineScope{2}, true, true, true);
+  place(foreign_scope_path, OfflineScope{3}, true, false);
+  place(incompatible_path, OfflineScope{8});
+  place(former_path, OfflineScope{5}, true, false);
+  // A restart after retirement can see empty manifests and orphan previews.
+  OfflineCatalog retired{former_path.string()};
+  retired.open(OfflineScope{5});
+  assert(retired.begin(OfflineScope{5}) && retired.publish());
+  retired.close();
+  place(mixed_path, OfflineScope{6});
+  std::ofstream(mixed_path / "CATALOG.B") << "Foreign file at a reserved filename";
+  place(unconfirmed_path, OfflineScope{7});
+  fs::rename(unconfirmed_path / "03", unconfirmed_path / "moved");
+  fs::create_directory_symlink(active_scope_path / "03", unconfirmed_path / "03");
+  fs::create_directory_symlink(active_scope_path, scope_path('9'));
+  place(partial_path, OfflineScope{8});
+  fs::resize_file(partial_path / "CATALOG.A", OfflineCatalog::snapshot_bytes(0));
+  const auto bystander = inactive_scope_path / "03/keep.jpg";
+  std::ofstream(bystander) << "User file";
+
+  const auto reclaim = [&] { return reclaim_inactive_offline_previews(cache_root.string(), scope, interrupted); };
+  interrupted = true;
+  assert(!reclaim().complete && OfflinePreviewFiles(inactive_scope_path.string()).size(preview) == bytes.size());
+  interrupted = false;
+  const auto first_eviction = reclaim();
+  const auto next_eviction = reclaim();
+  const auto final_eviction = reclaim();
+  assert(first_eviction.complete && first_eviction.removed == 1 && first_eviction.reclaimed_bytes == bytes.size());
+  assert(next_eviction.complete && next_eviction.removed == 1 && next_eviction.reclaimed_bytes == bytes.size());
+  assert(final_eviction.complete && final_eviction.removed == 1 && final_eviction.reclaimed_bytes == bytes.size());
+  const auto finished = reclaim();
+  assert(finished.complete && finished.removed == 0);
+
+  OfflineCatalog recent_evicted{(inactive_scope_path / "RECENT").string()};
+  recent_evicted.open(OfflineScope{2});
+  assert(recent_evicted.has_snapshot() && recent_evicted.count() == 0);
+  assert(fs::exists(bystander) && fs::exists(mixed_path / "CATALOG.B"));
+  for (const auto &path : {active_scope_path, foreign_scope_path, incompatible_path, mixed_path})
+    assert(OfflinePreviewFiles(path.string()).size(preview) == bytes.size());
+  assert(fs::is_symlink(unconfirmed_path / "03") && fs::exists(unconfirmed_path / "moved"));
+  recent_evicted.close();
   fs::remove_all(directory);
 }

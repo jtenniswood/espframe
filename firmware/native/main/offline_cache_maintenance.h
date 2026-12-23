@@ -23,4 +23,9 @@ OfflineCleanupResult prune_offline_previews(const std::string &directory, Offlin
                                             OfflineCatalog *recent = nullptr,
                                             OfflineCleanupMode mode = OfflineCleanupMode::PreserveBackups);
 
+// Reclaim one inactive scope only after establishing ownership from its
+// catalogue and retiring both its synchronized and recent selections.
+OfflineCleanupResult reclaim_inactive_offline_previews(const std::string &root, const OfflineScope &current,
+                                                       const std::atomic<bool> &interrupted);
+
 }  // namespace espframe::native

@@ -42,6 +42,9 @@ class OfflineCatalog {
   uint64_t bytes() const;
   uint32_t completed_minute() const;
   bool limited() const;
+  // Validate the ownership header of each slot before replacing it. A
+  // complete header is enough to recognize an interrupted first sync.
+  bool files_match_scope(bool &found_header) const;
   std::optional<OfflinePhoto> photo(uint32_t index);
 
   // Visit both published generations so cleanup can preserve the previous

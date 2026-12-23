@@ -88,6 +88,7 @@ class OfflineAlbumCache {
   bool clear_pending_{};
   OfflineSyncScheduler::Moment retry_cleanup_at_{};
   OfflineSyncScheduler::Moment retry_space_reclaim_at_{};
+  OfflineSyncScheduler::Moment retry_inactive_reclaim_at_{};
   OfflineSyncScheduler::Moment retry_mount_at_{};
   OfflineSyncScheduler::Moment next_card_check_at_{};
   OfflineSyncScheduler::Moment next_space_check_at_{};

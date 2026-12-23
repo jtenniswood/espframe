@@ -64,6 +64,10 @@ template<size_t N> bool sealed(const std::array<uint8_t, N> &data) {
   return checksum(bytes.template first<N - 4>()) == number(bytes.template last<4>());
 }
 
+bool read_header(std::FILE *file, std::array<uint8_t, header_size> &header) {
+  return read(file, header) && sealed(header) && std::equal(magic.begin(), magic.end(), header.begin());
+}
+
 bool valid_photo(const OfflinePhoto &photo) {
   return photo.id.back() == '\0' && is_immich_id({photo.id.data(), photo.id.size() - 1}) &&
          photo.bytes > 0 && photo.bytes <= OfflineCatalog::max_preview_bytes &&
@@ -125,8 +129,7 @@ std::string OfflineCatalog::path_(int slot) const {
 
 std::optional<OfflineCatalog::Snapshot> OfflineCatalog::inspect_(std::FILE *file) {
   std::array<uint8_t, header_size> header;
-  if (!read(file, header) || !sealed(header) ||
-      !std::equal(magic.begin(), magic.end(), header.begin()))
+  if (!read_header(file, header))
     return {};
 
   std::array<uint8_t, footer_size> footer;
@@ -198,6 +201,27 @@ uint32_t OfflineCatalog::completed_minute() const {
 
 bool OfflineCatalog::limited() const {
   return this->has_snapshot() && this->published_.limited;
+}
+
+bool OfflineCatalog::files_match_scope(bool &found_header) const {
+  for (int slot = 0; slot < 2; ++slot) {
+    auto *file = std::fopen(this->path_(slot).c_str(), "rb");
+    if (!file) {
+      if (errno != ENOENT)
+        return false;
+      continue;
+    }
+    std::array<uint8_t, header_size> header;
+    // A zero-length staging slot can be left by an interrupted write.
+    const auto first = std::fgetc(file);
+    const bool empty = first == EOF && std::feof(file) && !std::ferror(file);
+    const bool matches = first != EOF && std::fseek(file, 0, SEEK_SET) == 0 && read_header(file, header) &&
+                         std::equal(this->scope_.begin(), this->scope_.end(), header.begin() + magic.size());
+    if (std::fclose(file) != 0 || (!empty && !matches))
+      return false;
+    found_header |= matches;
+  }
+  return true;
 }
 
 std::optional<OfflinePhoto> OfflineCatalog::photo(uint32_t index) {
