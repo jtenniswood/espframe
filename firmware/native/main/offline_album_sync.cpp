@@ -1,6 +1,6 @@
 #include "offline_album_sync.h"
-#include "immich_memories.h"
 
+#include "esp_heap_caps.h"
 #include "esp_random.h"
 #include "esp_timer.h"
 
@@ -50,6 +50,7 @@ bool OfflineAlbumSync::start(const OfflineScope &scope, const PhotoSource &sourc
       (source.mode == PhotoSourceMode::Memories && !memory_day) ||
       url.empty() || key.empty() || byte_limit == 0 || !this->catalog_.begin(scope))
     return false;
+  this->scope_ = scope;
   this->source_ = source;
   this->filters_ = std::move(filters);
   this->dates_ = dates;
@@ -141,14 +142,8 @@ OfflineAlbumSync::Estimate OfflineAlbumSync::estimate() const {
 }
 
 Result OfflineAlbumSync::list_(std::span<uint8_t> work, uint64_t writable) {
-  if (this->legacy_branches_.size() > 1 && !this->seen_.is_open()) {
-    if (writable < OfflineUnionIndex::initial_bytes)
-      return Result::Limited;
-    const auto created = this->seen_.begin(this->interrupted_);
-    if (created == OfflineUnionIndex::Result::Interrupted)
-      return Result::Paused;
-    return created == OfflineUnionIndex::Result::Added ? Result::Progress : Result::CardError;
-  }
+  if (this->legacy_branches_.size() > 1 && !this->seen_.is_open())
+    return this->start_seen_(writable);
   if (this->pages_ >= OfflineCatalog::max_photos)
     return Result::Retry;
   const auto page = this->listing_started_ ? this->listing_.next_page : 1;
@@ -163,9 +158,11 @@ Result OfflineAlbumSync::list_(std::span<uint8_t> work, uint64_t writable) {
     return Result::Retry;
   size_t received{};
   const auto status = this->http_.read(this->url_ + std::string{request.path}, this->key_.c_str(), request.body, work, received);
-  if (status == 413 && !this->listing_started_ && this->page_size_ > min_page_size) {
-    this->page_size_ = min_page_size;
-    return Result::Progress;
+  if (status == 413 && this->page_size_ > 1) {
+    this->page_size_ = this->page_size_ > min_page_size ? min_page_size : this->page_size_ / 2;
+    // Changing the size changes the meaning of a numeric page. Start a
+    // fresh replacement and reuse its staged previews at the smaller size.
+    return this->listing_started_ && !this->rolling_target_ ? this->restart_listing_() : Result::Progress;
   }
   if (status != 200)
     return request_failed(status);
@@ -182,27 +179,81 @@ Result OfflineAlbumSync::list_(std::span<uint8_t> work, uint64_t writable) {
   return Result::Progress;
 }
 
-Result OfflineAlbumSync::list_memories_(std::span<uint8_t> work) {
+Result OfflineAlbumSync::restart_listing_() {
+  this->catalog_.cancel();
+  if (!this->catalog_.begin(this->scope_))
+    return Result::CardError;
+  this->seen_.close();
+  this->legacy_branch_ = 0;
+  this->asset_seen_ = false;
+  this->listing_ = {};
+  this->next_asset_ = 0;
+  this->pages_ = 0;
+  this->photos_ = 0;
+  this->skipped_ = 0;
+  this->bytes_ = 0;
+  this->listing_started_ = false;
+  if (this->observer_.started)
+    this->observer_.started(this->observer_.context);
+  return Result::Progress;
+}
+
+Result OfflineAlbumSync::start_seen_(uint64_t writable) {
+  if (writable < OfflineUnionIndex::initial_bytes)
+    return Result::Limited;
+  const auto created = this->seen_.begin(this->interrupted_);
+  if (created == OfflineUnionIndex::Result::Interrupted)
+    return Result::Paused;
+  return created == OfflineUnionIndex::Result::Added ? Result::Progress : Result::CardError;
+}
+
+Result OfflineAlbumSync::list_memories_(std::span<uint8_t> work, uint64_t writable) {
+  if (this->memory_reader_) {
+    this->listing_.photos.clear();
+    this->next_asset_ = 0;
+    while (this->listing_.photos.size() < photo_search_batch && !this->interrupted_) {
+      const auto asset = this->memory_reader_->next();
+      if (!asset) {
+        if (!this->memory_reader_->valid())
+          return Result::Retry;
+        this->memory_reader_.reset();
+        this->memory_json_.reset();
+        ++this->next_memory_date_;
+        break;
+      }
+      if (const auto photo = parse_memory_asset(*asset))
+        this->listing_.photos.push_back(*photo);
+    }
+    return Result::Progress;
+  }
+
   const unsigned date_count = 1 + 2 * memory_window_days[this->source_.memory_window];
   if (this->next_memory_date_ >= date_count) {
     if (this->photos_ || !this->source_.memory_fallback)
       return Result::Complete;
     this->memory_fallback_ = true;
+    this->seen_.close();
     this->listing_ = {};
     this->listing_started_ = false;
     return Result::Progress;
   }
+  if (!this->seen_.is_open())
+    return this->start_seen_(writable);
+
   size_t received{};
   const auto path = memory_request_path(*this->memory_day_, this->next_memory_date_);
   const auto status = this->http_.read(this->url_ + path, this->key_.c_str(), {}, work, received);
   if (status != 200)
     return request_failed(status);
-  auto photos = parse_memories({reinterpret_cast<const char *>(work.data()), received}, photo_search_batch);
-  if (!photos)
+  if (!received)
     return Result::Retry;
-  ++this->next_memory_date_;
-  this->listing_.photos = std::move(*photos);
-  this->next_asset_ = 0;
+  // Foreground playback and preview downloads can overwrite the work
+  // buffer before this date is finished. Keep just this response in PSRAM.
+  this->memory_json_.reset(static_cast<char *>(heap_caps_malloc(received, MALLOC_CAP_SPIRAM)));
+  if (!this->memory_json_)
+    return Result::Retry;
+  std::memcpy(this->memory_json_.get(), work.data(), received);
+  this->memory_reader_.emplace(std::string_view{this->memory_json_.get(), received});
   return Result::Progress;
 }
 
@@ -328,14 +379,17 @@ Result OfflineAlbumSync::preview_(const ImmichPhoto &asset, std::span<uint8_t> w
   if (!photo.revision)
     photo.revision = (static_cast<uint64_t>(esp_random()) << 32) | esp_random();
   photo.bytes = this->files_.size(photo);
-  if (this->rolling_target_ &&
-      (photo.bytes || std::ranges::find(this->rolling_added_, asset.id) != this->rolling_added_.end()))
+  if (this->rolling_target_ && std::ranges::find(this->rolling_added_, asset.id) != this->rolling_added_.end())
     return Result::Progress;
 
   const auto limit_bytes = this->rolling_target_ ? this->rolling_byte_limit_ : this->byte_limit_;
   const auto remaining = limit_bytes - this->bytes_;
-  if (photo.bytes > remaining)
-    return Result::Limited;
+  if (photo.bytes > remaining) {
+    if (!this->rolling_target_)
+      return Result::Limited;
+    ++this->skipped_;
+    return Result::Progress;
+  }
   if (!photo.bytes) {
     const auto limit = std::min({remaining, writable, static_cast<uint64_t>(OfflineCatalog::max_preview_bytes)});
     if (limit == 0)
@@ -424,7 +478,7 @@ Result OfflineAlbumSync::step(std::span<uint8_t> work, uint32_t completed_minute
   } else if (this->rolling_target_) {
     result = this->pages_ < rolling_page_limit ? this->list_(work, writable) : Result::Limited;
   } else if (this->memory_day_ && !this->memory_fallback_) {
-    result = this->list_memories_(work);
+    result = this->list_memories_(work, writable);
   } else if (!this->listing_started_ || this->listing_.next_page || !this->listing_.next_cursor.empty()) {
     result = this->list_(work, writable);
   } else if (this->legacy_branch_ + 1 < this->legacy_branches_.size()) {
@@ -457,7 +511,7 @@ Result OfflineAlbumSync::step(std::span<uint8_t> work, uint32_t completed_minute
   }
   const bool confirmed_empty = this->retaining_ && this->excluded_ == this->rolling_target_;
   const bool empty_failure = this->photos_ == 0 && !confirmed_empty && (result == Result::Limited || this->skipped_ != 0);
-  if ((result == Result::Complete || (result == Result::Limited && this->retaining_)) && empty_failure)
+  if ((result == Result::Complete || result == Result::Limited) && empty_failure)
     result = Result::Retry;
   if ((result == Result::Complete || result == Result::Limited) && !empty_failure &&
       !this->catalog_.publish(completed_minute, result == Result::Limited))
@@ -473,6 +527,8 @@ void OfflineAlbumSync::abort() {
   this->files_.cancel();
   this->catalog_.cancel();
   this->seen_.close();
+  this->memory_reader_.reset();
+  this->memory_json_.reset();
   this->legacy_branches_.clear();
   this->listing_ = {};
   this->key_.clear();

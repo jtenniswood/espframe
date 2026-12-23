@@ -1108,6 +1108,25 @@ ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *pa
   const bool new_position = slide == this->history_.next();
   auto *existing = this->history_.find(slide);
   const bool remembered = existing != nullptr && existing->primary[0] != '\0';
+  const auto &captions = this->feed_().metadata;
+  const bool caption_only = preparation == Preparation::CaptionOnly;
+  if (caption_only) {
+    if (!remembered || !this->needs_caption_details_(existing->metadata))
+      return PrepareResult::NextCandidate;
+    auto updated = *existing;
+    this->complete_caption_details_(updated);
+    if (this->cancelled_)
+      return PrepareResult::Retry;
+    if (!updated.metadata.location_known)
+      return PrepareResult::NextCandidate;
+    const auto &previous = existing->metadata;
+    const bool changed_location = captions.show_location &&
+                                  (updated.metadata.city != previous.city || updated.metadata.country != previous.country);
+    const bool changed_date = captions.show_date && updated.metadata.capture_day != previous.capture_day;
+    existing->metadata = updated.metadata;
+    if (!changed_location && !changed_date)
+      return PrepareResult::NextCandidate;
+  }
 #if NATIVE_OFFLINE_PHOTOS
   const bool offline_history = remembered && existing->offline_bytes;
   if (this->has_offline_photos() && !this->offline_rejected_ && offline_history) {
@@ -1149,7 +1168,6 @@ ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *pa
   const bool allows_pairing = !portrait_screen(rotation) && this->feed_().pairs_portraits();
   const bool reframing_pair = replacement && allows_pairing && existing->companion[0] != '\0';
   const bool pairs_only = allows_pairing && this->feed_().requires_portrait_pair();
-  const bool caption_only = preparation == Preparation::CaptionOnly;
   const bool refining = preparation == Preparation::RefineThumbnail;
   const bool preserve_pair = pairs_only || (reframing_pair && (caption_only || refining));
   ImmichPhoto seed;
@@ -1191,21 +1209,6 @@ ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *pa
 #endif
   }
 
-  const auto &captions = this->feed_().metadata;
-  if (caption_only && this->needs_caption_details_(frame.metadata)) {
-    this->complete_caption_details_(frame);
-    if (this->cancelled_)
-      return PrepareResult::Retry;
-    if (!frame.metadata.location_known)
-      return PrepareResult::NextCandidate;
-    const auto &previous = existing->metadata;
-    const bool changed_location = captions.show_location &&
-                                  (frame.metadata.city != previous.city || frame.metadata.country != previous.country);
-    const bool changed_date = captions.show_date && frame.metadata.capture_day != previous.capture_day;
-    existing->metadata = frame.metadata;
-    if (!changed_location && !changed_date)
-      return PrepareResult::NextCandidate;
-  }
 
   const auto reject_candidate = [&](const AssetId &id) {
     this->prefetch_.cancel();

@@ -385,6 +385,18 @@ int main(int argc, char **argv) {
   assert(catalog.count() == 2 && files.read(*catalog.photo(0), work) == image.size());
   assert(requests[requests.size() - 2].body.find(R"("cursor":"second")") != std::string::npos);
 
+  // A later page can overflow even after earlier pages fit. Restart the
+  // replacement at a smaller batch size and reuse the prior previews.
+  const auto adaptive_request = requests.size();
+  responses = {{version}, {first}, {"oversized page", true, false, 413}, {first}, {second}};
+  assert(start() && run() == OfflineAlbumSync::Result::Complete && responses.empty());
+  assert(appended.size() == 2 && catalog.count() == 2 && sync.downloaded() == 0);
+  assert(requests[adaptive_request + 1].body.find(R"("size":16)") != std::string::npos);
+  assert(requests[adaptive_request + 2].body.find(R"("cursor":"second")") != std::string::npos);
+  assert(requests[adaptive_request + 3].body.find(R"("size":4)") != std::string::npos);
+  assert(requests[adaptive_request + 3].body.find(R"("cursor")") == std::string::npos);
+  assert(requests[adaptive_request + 4].body.find(R"("cursor":"second")") != std::string::npos);
+
   const auto damaged = *catalog.photo(0);
   assert(files.discard(damaged));
   responses = {{image, true, false, 200, Fault::CancelDuringBody}};
@@ -423,7 +435,7 @@ int main(int argc, char **argv) {
          appended[0].revision == catalog.photo(0)->revision);
 
   responses = {{version}, {first}};
-  assert(start(3) && run() == OfflineAlbumSync::Result::Limited && responses.empty());
+  assert(start(3) && run() == OfflineAlbumSync::Result::Retry && responses.empty());
   assert(catalog.count() == 1 && files.read(*catalog.photo(0), work) == image.size());
 
   responses = {{version}, {R"({"assets":{"items":[],"nextCursor":null}})"}};
@@ -441,7 +453,8 @@ int main(int argc, char **argv) {
   assert(responses.empty());
   catalog.open(library_scope);
   assert(catalog.limited());
-  const auto retained = catalog.photo(0)->id;
+  const auto retained_photo = *catalog.photo(0);
+  const auto retained = retained_photo.id;
   const auto rotated_out = catalog.photo(1)->id;
   const std::string random = R"([
     {"id":"8ca0c462-173c-4e99-aaf5-62160f630aeb","updatedAt":"2026-12-23T07:00:00Z"}
@@ -466,7 +479,8 @@ int main(int argc, char **argv) {
   assert(requests.back().url.ends_with("/search/metadata"));
   assert(requests.back().body == R"({"size":3,"filter":{"type":{"eq":"IMAGE"},"visibility":{"eq":"timeline"},"or":[{"id":{"eq":")" +
                                  std::string(retained.data()) + R"("}},{"id":{"eq":")" + rotated_out.data() + R"("}}]}})");
-  const auto added = catalog.photo(0)->id;
+  const auto added_photo = *catalog.photo(0);
+  const auto added = added_photo.id;
 
   queue_empty_rotation();
   responses.push_back({"response too large", true, false, 413});
@@ -505,6 +519,17 @@ int main(int argc, char **argv) {
   assert(sync.start(library_scope, library, std::string{expected_base}, expected_api_key, image.size(), {}, dates));
   assert(run() == OfflineAlbumSync::Result::Limited && responses.empty() && catalog.count() == 0);
   assert(requests.back().body.find(R"("withExif":true)") != std::string::npos);
+
+  // A preview outside the current catalogue can still be on disk. It
+  // should rotate back into the selection without another preview request.
+  assert(catalog.begin(library_scope) && catalog.append(added_photo) && catalog.append(retained_photo));
+  assert(catalog.publish(5, true));
+  const auto previous_random = R"([{"id":")" + std::string(rotated_out.data()) +
+                               R"(","updatedAt":"2026-12-23T04:15:00Z"}])";
+  responses = {{version}, {previous_random}, {metadata(matched(added) + ',' + matched(retained))}};
+  assert(start_library() && run() == OfflineAlbumSync::Result::Limited && responses.empty());
+  assert(catalog.count() == 2 && catalog.photo(0)->id == rotated_out && catalog.photo(1)->id == added);
+  assert(sync.downloaded() == 0 && files.read(*catalog.photo(0), work) == image.size());
 
   // A short random result cannot shrink a large cache by the entire planned
   // replacement batch. The next snapshot retains every photo it still fits.
@@ -605,6 +630,34 @@ int main(int argc, char **argv) {
                     sys_days{year{2026}/12/23}));
   assert(run() == OfflineAlbumSync::Result::Complete && responses.empty() && catalog.count() == 1);
   assert(requests[requests.size() - 2].url.ends_with("/memories?type=on_this_day&for=2026-12-23"));
+  // The Memories endpoint supplies an entire date in one response. Drain
+  // successive batches and deduplicate a photo repeated across the boundary.
+  std::string large_memory = R"([{"type":"on_this_day","assets":[)";
+  constexpr unsigned memory_count = 19;
+  for (unsigned i = 0; i <= memory_count; ++i) {
+    char id[37];
+    std::snprintf(id, sizeof(id), "68000000-0000-4000-a000-%012x", i % memory_count);
+    if (i)
+      large_memory += ',';
+    large_memory += R"({"type":"IMAGE","id":")" + std::string{id} +
+                    R"(","updatedAt":"2026-12-23T07:00:00Z"})";
+  }
+  large_memory += "]}]";
+  responses = {{version}, {large_memory}};
+  for (unsigned i = 0; i < memory_count; ++i)
+    responses.push_back({image});
+  std::array<uint8_t, 4096> memory_work{};
+  assert(sync.start(memories_scope, memory, std::string{expected_base}, expected_api_key, memory_count * image.size(), {}, {},
+                    sys_days{year{2026}/12/23}));
+  auto memory_result = OfflineAlbumSync::Result::Progress;
+  for (unsigned i = 0; i < 40 && memory_result == OfflineAlbumSync::Result::Progress; ++i) {
+    memory_work.fill(0);
+    memory_result = sync.step(memory_work);
+  }
+  assert(memory_result == OfflineAlbumSync::Result::Complete && responses.empty());
+  assert(catalog.count() == memory_count && sync.downloaded() == memory_count);
+  assert(std::string_view{catalog.photo(memory_count - 1)->id.data()}.ends_with("000000000012"));
+
   // A key can list assets even when it lacks statistics permission.
   const auto fallback_directory = directory / "no-statistics";
   assert(fs::create_directory(fallback_directory));
