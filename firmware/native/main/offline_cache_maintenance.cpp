@@ -11,7 +11,10 @@
 namespace espframe::native {
 namespace {
 
-using Directory = std::unique_ptr<DIR, decltype(&closedir)>;
+struct CloseDirectory {
+  void operator()(DIR *directory) const { closedir(directory); }
+};
+using Directory = std::unique_ptr<DIR, CloseDirectory>;
 
 bool is_bucket(std::string_view name) {
   return name.size() == 2 && name.find_first_not_of("0123456789abcdefABCDEF") == name.npos;
@@ -82,7 +85,7 @@ OfflineCleanupResult prune_offline_previews(const std::string &directory, Offlin
   References references{scratch, interrupted};
   if (!catalog.visit_references(&references, References::mark))
     return result;
-  Directory root(opendir(directory.c_str()), closedir);
+  Directory root(opendir(directory.c_str()));
   if (!root)
     return result;
   bool failed = false;
@@ -95,7 +98,7 @@ OfflineCleanupResult prune_offline_previews(const std::string &directory, Offlin
       if (digit >= 'A' && digit <= 'F')
         digit += 'a' - 'A';
     }
-    Directory files(opendir(path.c_str()), closedir);
+    Directory files(opendir(path.c_str()));
     if (!files) {
       failed = true;
       continue;
