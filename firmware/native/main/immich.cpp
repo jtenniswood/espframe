@@ -957,6 +957,12 @@ void ImmichSource::apply_offline_catalogue_change_() {
 }
 
 void ImmichSource::service_offline(bool may_sync) {
+  if (may_sync && this->offline_.service_card_format(active_offline_developer_features.load())) {
+    this->offline_available_ = false;
+    this->pending_offline_photo_.reset();
+    this->apply_offline_catalogue_change_();
+    return;
+  }
   this->apply_offline_catalogue_change_();
   const auto preferences = OfflineCachePreferences::unpack(active_offline_preferences.load());
   if (!active_offline_developer_features.load() || !preferences.enabled) {

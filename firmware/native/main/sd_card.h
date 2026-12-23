@@ -18,9 +18,12 @@ class SdCard {
 
   esp_err_t mount();
   esp_err_t unmount();
+  esp_err_t format();
   esp_err_t status() const;
 
  private:
+  esp_err_t prepare_host_(sdmmc_host_t &host);
+
   sd_pwr_ctrl_handle_t power_{};
   sdmmc_card_t *card_{};
 };

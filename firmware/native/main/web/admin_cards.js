@@ -539,7 +539,12 @@ window.espframeOfflineControls = function (container) {
   clear.className = "btn";
   clear.type = "button";
   bindText(clear, "clear", "Clear offline cache");
+  const formatCard = document.createElement("button");
+  formatCard.className = "btn btn-danger";
+  formatCard.type = "button";
+  bindText(formatCard, "format", "Format SD card");
   let syncing = false;
+  let formatting = false;
   let busy = false;
   let dirty = false;
 
@@ -556,7 +561,7 @@ window.espframeOfflineControls = function (container) {
       section.dir = language === "he" ? "rtl" : "ltr";
       for (const update of translations) update();
     }
-    if (!heading.isConnected) section.append(heading, form, status, progress, action, clear);
+    if (!heading.isConnected) section.append(heading, form, status, progress, action, clear, formatCard);
     if (!dirty) {
       enabled.checked = state.enabled;
       source.value = state.album_id ? "album" : "current";
@@ -568,7 +573,10 @@ window.espframeOfflineControls = function (container) {
       preferScreenOff.checked = state.prefer_screen_off;
     }
     syncing = state.syncing;
-    progress.hidden = !syncing;
+    formatting = state.format_status === "queued" || state.format_status === "formatting";
+    formatCard.hidden = !state.format_status;
+    formatCard.disabled = busy || formatting;
+    progress.hidden = !syncing || formatting;
     if (syncing && state.estimated_photos > 0) {
       progress.max = state.estimated_photos;
       progress.value = Math.min(state.processed_photos || 0, progress.max);
@@ -576,11 +584,13 @@ window.espframeOfflineControls = function (container) {
       progress.removeAttribute("value");
     }
     action.textContent = syncing ? text("cancel", "Cancel sync") : text("start", "Sync now");
-    action.disabled = busy || !state.enabled || !state.source_selected || !state.card_mounted;
+    action.disabled = busy || formatting || !state.enabled || !state.source_selected || !state.card_mounted;
     clear.disabled = action.disabled || !state.cached_photos;
-    save.disabled = busy || !dirty;
+    save.disabled = busy || formatting || !dirty;
     const messages = [];
-    if (!state.enabled) {
+    if (formatting) {
+      messages.push(text("formatting", "Formatting the SD card…"));
+    } else if (!state.enabled) {
       messages.push(text("disabled", "Offline caching is off."));
     } else if (!state.source_selected) {
       messages.push(text("no_source", "Set up a photo source."));
@@ -610,6 +620,11 @@ window.espframeOfflineControls = function (container) {
         free: formatSpace(state.card_free_mib), total: formatSpace(state.card_total_mib),
       }));
     }
+    if (state.format_status === "complete") {
+      messages.unshift(text("format_complete", "SD card formatted."));
+    } else if (state.format_status === "failed") {
+      messages.unshift(text("format_failed", "Could not format the SD card. Check that it is inserted and try again."));
+    }
     status.textContent = messages.join(" ");
   }, 2000, () => {
     if (heading.isConnected) status.textContent = text("unavailable", "Offline cache status is unavailable.");
@@ -619,6 +634,7 @@ window.espframeOfflineControls = function (container) {
     busy = true;
     action.disabled = true;
     clear.disabled = true;
+    formatCard.disabled = true;
     save.disabled = true;
     try {
       const response = await fetch(path, { method: "POST", body });
@@ -637,11 +653,11 @@ window.espframeOfflineControls = function (container) {
     album.setCustomValidity("");
     updateAlbum();
     dirty = true;
-    save.disabled = busy;
+    save.disabled = busy || formatting;
   });
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    if (busy || !form.reportValidity()) return;
+    if (busy || formatting || !form.reportValidity()) return;
     const [hours, minutes] = time.value.split(":").map(Number);
     let albumId = "";
     if (source.value === "album") {
@@ -663,10 +679,15 @@ window.espframeOfflineControls = function (container) {
       offline_sync_screen_off: preferScreenOff.checked,
     }))) dirty = false;
   });
-  action.addEventListener("click", () => { if (!busy) post(syncing ? "cancel" : "sync"); });
+  action.addEventListener("click", () => { if (!busy && !formatting) post(syncing ? "cancel" : "sync"); });
   clear.addEventListener("click", () => {
-    if (!busy && window.confirm(text("confirm", "Remove the offline copies for this photo source from the SD card?"))) {
+    if (!busy && !formatting && window.confirm(text("confirm", "Remove the offline copies for this photo source from the SD card?"))) {
       post("clear");
+    }
+  });
+  formatCard.addEventListener("click", () => {
+    if (!busy && !formatting && window.confirm(text("format_confirm", "This erases every file on the SD card. Format it now?"))) {
+      post("format");
     }
   });
 };

@@ -8,6 +8,21 @@ namespace espframe::native {
 
 enum class OfflinePhotoCommand : uint8_t { None, Sync, Cancel, Clear };
 inline std::atomic<OfflinePhotoCommand> offline_photo_command{};
+enum class OfflineCardFormat : uint8_t { Idle, Queued, Formatting, Complete, Failed };
+inline std::atomic<OfflineCardFormat> offline_card_format{};
+
+inline bool offline_card_format_busy(OfflineCardFormat state) {
+  return state == OfflineCardFormat::Queued || state == OfflineCardFormat::Formatting;
+}
+
+inline bool request_offline_card_format() {
+  auto state = offline_card_format.load();
+  while (!offline_card_format_busy(state)) {
+    if (offline_card_format.compare_exchange_weak(state, OfflineCardFormat::Queued))
+      return true;
+  }
+  return false;
+}
 inline std::atomic<bool> offline_photo_source_selected{};
 inline std::atomic<bool> offline_photo_card_mounted{};
 inline std::atomic<bool> offline_photo_sync_running{};
@@ -35,6 +50,7 @@ class OfflineAlbumCache {
   void configure(const PhotoSource &source, const PhotoFilters &filters, const CaptureDateSettings &dates,
                  std::string_view url, std::string_view key, uint32_t reset_epoch, uint32_t access_epoch = 0);
   void disable();
+  bool service_card_format(bool allowed);
   void service(std::optional<OfflineSyncSlot> local, bool connected, bool screen_off, bool background,
                std::span<uint8_t> scratch, const OfflineCachePreferences &preferences);
   std::optional<CaptureDateRange> playback_dates(std::optional<std::chrono::sys_days> today) const;
@@ -63,7 +79,7 @@ class OfflineAlbumCache {
   void repair_(OfflineSyncScheduler::Moment now, std::span<uint8_t> scratch, std::optional<uint64_t> free);
 
   bool mount_(const OfflineCachePreferences &preferences);
-  void close_();
+  esp_err_t close_();
   void cleanup_(OfflineSyncScheduler::Moment now, bool reclaim_backups = false);
   bool check_card_(OfflineSyncScheduler::Moment now);
   void card_lost_(OfflineSyncScheduler::Moment now);

@@ -151,7 +151,7 @@ bool OfflineAlbumCache::mount_(const OfflineCachePreferences &preferences) {
   return true;
 }
 
-void OfflineAlbumCache::close_() {
+esp_err_t OfflineAlbumCache::close_() {
   if (this->catalog_)
     this->catalogue_change_ = CatalogueChange::Withdrawn;
   if (this->sync_)
@@ -160,7 +160,7 @@ void OfflineAlbumCache::close_() {
   this->files_.reset();
   this->catalog_.reset();
   this->recent_.reset();
-  this->card_.unmount();
+  const auto unmounted = this->card_.unmount();
   this->syncing_ = false;
   this->repairs_ = {};
   this->next_repair_at_ = {};
@@ -174,6 +174,31 @@ void OfflineAlbumCache::close_() {
   offline_photo_card_total_mib = 0;
   offline_photo_card_free_mib = 0;
   offline_photo_last_sync_minute = 0;
+  return unmounted;
+}
+
+bool OfflineAlbumCache::service_card_format(bool allowed) {
+  if (this->interrupted_)
+    return false;
+  auto queued = OfflineCardFormat::Queued;
+  if (!offline_card_format.compare_exchange_strong(queued, OfflineCardFormat::Formatting))
+    return false;
+  if (!allowed) {
+    offline_card_format = OfflineCardFormat::Failed;
+    return true;
+  }
+
+  offline_photo_command = OfflinePhotoCommand::None;
+  this->scheduler_ = {};
+  this->next_photo_ = 0;
+  this->retry_mount_at_ = {};
+  auto result = this->close_();
+  if (result == ESP_OK)
+    result = this->card_.format();
+  if (result != ESP_OK)
+    ESP_LOGW(tag, "Could not format the SD card (%s)", esp_err_to_name(result));
+  offline_card_format = result == ESP_OK ? OfflineCardFormat::Complete : OfflineCardFormat::Failed;
+  return true;
 }
 
 std::optional<uint64_t> OfflineAlbumCache::read_space_(OfflineSyncScheduler::Moment now) {

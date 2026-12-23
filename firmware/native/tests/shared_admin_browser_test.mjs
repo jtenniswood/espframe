@@ -28,6 +28,9 @@ const offlineLabels = Object.fromEntries(await Promise.all(['fr', 'he'].map(asyn
   return [language, labels]
 })))
 let offlineLanguage = 'fr'
+let offlineFormatStatus = 'idle'
+let needsOfflineFormat = false
+let offlineFormatRequests = 0
 // Drive the timers directly so stale responses can arrive after an install POST.
 {
   const window = {}
@@ -609,6 +612,38 @@ const browserTest = String.raw`
         !frenchProgress.previousElementSibling.textContent.includes('Téléchargées : 2')) {
       throw new Error('The offline progress and status did not use the selected language')
     }
+    await fetch('/test/offline-format/setup', { method: 'POST' })
+    const offlinePanel = frenchProgress.parentElement
+    const format = button(offlinePanel, 'Formater la carte SD')
+    await until(() => offlinePanel.querySelector('input[type=checkbox]').checked === false && !format.disabled,
+      'formatting to be available for an unmounted card with caching off')
+    const originalConfirm = window.confirm
+    let confirmed = false
+    let prompt = ''
+    window.confirm = (message) => { prompt = message; return confirmed }
+    try {
+      format.click()
+      if (!prompt.includes('efface tous les fichiers') || await (await fetch('/test/offline-format/requests')).json() !== 0)
+        throw new Error('SD formatting must explain the data loss and respect cancellation')
+      confirmed = true
+      format.click()
+      await until(() => format.disabled && offlinePanel.querySelector('[role=status]').textContent.includes('Formatage'),
+        'the format request to be pending')
+      format.click()
+      if (await (await fetch('/test/offline-format/requests')).json() !== 1)
+        throw new Error('SD formatting allowed a second request while one was running')
+      await fetch('/test/offline-format/complete', { method: 'POST' })
+      await until(() => !format.disabled && offlinePanel.querySelector('[role=status]').textContent.includes('Carte SD formatée.'),
+        'SD format success')
+      format.click()
+      await until(() => format.disabled && offlinePanel.querySelector('[role=status]').textContent.includes('Formatage'),
+        'another format to be in progress')
+      await fetch('/test/offline-format/failed', { method: 'POST' })
+      await until(() => !format.disabled && offlinePanel.querySelector('[role=status]').textContent.includes('Impossible de formater'),
+        'SD format failure')
+    } finally {
+      window.confirm = originalConfirm
+    }
     await fetch('/test/offline-language', { method: 'POST' })
     await until(() => document.querySelector('[lang="he"][dir="rtl"] progress'), 'the right-to-left offline controls')
     change(rotation(), '90')
@@ -749,15 +784,36 @@ const server = createServer(async (req, res) => {
     case '/espframe/api/v1/status':
       return json({ api_version: 1, immich: immichStatus })
     case '/espframe/api/v1/offline-photos':
+      if (req.method === 'POST') {
+        const chunks = []
+        for await (const chunk of req) chunks.push(chunk)
+        assert.equal(req.headers.origin, 'http://' + req.headers.host)
+        assert.equal(Buffer.concat(chunks).toString(), 'format')
+        ++offlineFormatRequests
+        offlineFormatStatus = 'formatting'
+        return res.writeHead(202).end()
+      }
       assert.equal(req.method, 'GET')
       return json({
-        language: offlineLanguage, labels: offlineLabels[offlineLanguage],
-        enabled: true, source_selected: true, card_mounted: true, syncing: true,
+        language: offlineLanguage, labels: offlineLabels[offlineLanguage], format_status: offlineFormatStatus,
+        enabled: !needsOfflineFormat, source_selected: !needsOfflineFormat,
+        card_mounted: !needsOfflineFormat, syncing: !needsOfflineFormat,
         album_id: '', limit_gib: 4, frequency: 2, minute: 120, prefer_screen_off: true,
         cached_photos: 6, cached_mib: 2, downloaded_photos: 2, skipped_photos: 1,
         processed_photos: 3, estimated_photos: 40, estimated_download_kib: 5120,
         card_total_mib: 32768, card_free_mib: 16384,
       })
+    case '/test/offline-format/setup':
+      assert.equal(req.method, 'POST')
+      needsOfflineFormat = true
+      return res.writeHead(204).end()
+    case '/test/offline-format/requests':
+      return json(offlineFormatRequests)
+    case '/test/offline-format/complete':
+    case '/test/offline-format/failed':
+      assert.equal(req.method, 'POST')
+      offlineFormatStatus = req.url.endsWith('/complete') ? 'complete' : 'failed'
+      return res.writeHead(204).end()
     case '/test/offline-language':
       assert.equal(req.method, 'POST')
       offlineLanguage = 'he'

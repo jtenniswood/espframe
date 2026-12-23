@@ -467,6 +467,9 @@ class SlideLoader {
     jpeg_decoder_handle_t decoder{};
     uint32_t source_revision{};
     constexpr int64_t tone_check_interval_us = 60'000'000;
+#if NATIVE_OFFLINE_PHOTOS
+    constexpr int64_t offline_period_ms = 200;
+#endif
     int64_t next_tone_check = esp_timer_get_time() + tone_check_interval_us;
     const bool maintain_tone = !esphome_trial && loader.live_;
     Daylight tone_daylight{nullptr};
@@ -474,7 +477,6 @@ class SlideLoader {
       if (maintain_tone) {
         const auto remaining_ms = (next_tone_check - esp_timer_get_time() + 999) / 1000;
 #if NATIVE_OFFLINE_PHOTOS
-        constexpr int64_t offline_period_ms = 200;
         const auto wait = std::min(remaining_ms, offline_period_ms);
 #else
         const auto wait = remaining_ms;
@@ -496,7 +498,11 @@ class SlideLoader {
           }
         }
       } else {
+#if NATIVE_OFFLINE_PHOTOS
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(offline_period_ms));
+#else
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+#endif
       }
       if constexpr (!trace_enabled) {
         GestureTiming timing;
@@ -507,7 +513,7 @@ class SlideLoader {
       Request request{};
       if (xQueueReceive(loader.requests_, &request, 0) != pdPASS) {
 #if NATIVE_OFFLINE_PHOTOS
-        if (maintain_tone) {
+        if (maintain_tone || offline_card_format.load() == OfflineCardFormat::Queued) {
           loader.source_.allow_offline_work();
           if (uxQueueMessagesWaiting(loader.requests_) == 0 &&
               !loader.pixel_work_deferred_.load(std::memory_order_acquire))

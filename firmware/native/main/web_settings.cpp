@@ -731,11 +731,23 @@ esp_err_t configuration_reply(httpd_req_t *request, const ConfigurationUpdate &r
 #if NATIVE_OFFLINE_PHOTOS
 constexpr char offline_photo_path[] = "/espframe/api/v1/offline-photos";
 
+const char *offline_card_format_status(OfflineCardFormat state) {
+  switch (state) {
+    case OfflineCardFormat::Queued: return "queued";
+    case OfflineCardFormat::Formatting: return "formatting";
+    case OfflineCardFormat::Complete: return "complete";
+    case OfflineCardFormat::Failed: return "failed";
+    case OfflineCardFormat::Idle: return "idle";
+  }
+  return "idle";
+}
+
 esp_err_t offline_photos(httpd_req_t *request) {
   if (!authorize(request))
     return ESP_OK;
   if (!active_offline_developer_features.load())
     return httpd_resp_send_err(request, HTTPD_404_NOT_FOUND, nullptr);
+  const char *response_status = "200 OK";
   if (request->method == HTTP_POST) {
     if (!same_origin(request))
       return httpd_resp_send_err(request, HTTPD_403_FORBIDDEN, nullptr);
@@ -750,7 +762,16 @@ esp_err_t offline_photos(httpd_req_t *request) {
       received += bytes;
     }
     const std::string_view body{command.data(), received};
-    if (body == "sync" || body == "cancel" || body == "clear") {
+    if (body == "format") {
+      if (!request_offline_card_format()) {
+        httpd_resp_set_status(request, "409 Conflict");
+        return httpd_resp_sendstr(request, "The SD card is already being formatted.");
+      }
+      response_status = "202 Accepted";
+    } else if (offline_card_format_busy(offline_card_format.load())) {
+      httpd_resp_set_status(request, "409 Conflict");
+      return httpd_resp_sendstr(request, "Wait for SD card formatting to finish.");
+    } else if (body == "sync" || body == "cancel" || body == "clear") {
       if (!offline_photo_source_selected.load() || !offline_photo_card_mounted.load())
         return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Set up a photo source and insert an SD card.");
       offline_photo_command = body == "sync" ? OfflinePhotoCommand::Sync :
@@ -790,6 +811,7 @@ esp_err_t offline_photos(httpd_req_t *request) {
       !cJSON_AddBoolToObject(result.get(), "prefer_screen_off", preferences.schedule.prefer_screen_off) ||
       !cJSON_AddBoolToObject(result.get(), "source_selected", offline_photo_source_selected.load()) ||
       !cJSON_AddBoolToObject(result.get(), "card_mounted", offline_photo_card_mounted.load()) ||
+      !cJSON_AddStringToObject(result.get(), "format_status", offline_card_format_status(offline_card_format.load())) ||
       !cJSON_AddBoolToObject(result.get(), "syncing", offline_photo_sync_running.load()) ||
       !cJSON_AddBoolToObject(result.get(), "playing_offline", offline_photo_playing.load()) ||
       !cJSON_AddNumberToObject(result.get(), "last_sync_minute", offline_photo_last_sync_minute.load()) ||
@@ -811,7 +833,7 @@ esp_err_t offline_photos(httpd_req_t *request) {
     if (!cJSON_AddStringToObject(labels, entry.key, entry.values[language]))
       return send_configuration(request, nullptr);
   }
-  return send_configuration(request, result.get());
+  return send_configuration(request, result.get(), response_status);
 }
 #endif
 
