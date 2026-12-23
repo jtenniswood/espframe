@@ -4,6 +4,7 @@
 #include "esp_log.h"
 #include "esp_vfs_fat.h"
 #include "sd_pwr_ctrl_by_on_chip_ldo.h"
+#include "sdmmc_cmd.h"
 
 namespace espframe::native {
 
@@ -37,6 +38,10 @@ esp_err_t SdCard::mount() {
   if (result != ESP_OK)
     this->unmount();
   return result;
+}
+
+esp_err_t SdCard::status() const {
+  return this->card_ ? sdmmc_get_status(this->card_) : ESP_ERR_INVALID_STATE;
 }
 
 esp_err_t SdCard::unmount() {

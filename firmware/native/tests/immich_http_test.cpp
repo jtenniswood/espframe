@@ -352,6 +352,11 @@ int main(int argc, char **argv) {
   catalog.open(scope);
   assert(catalog.count() == 2 && files.read(*catalog.photo(1), work) == image.size());
 
+  responses = {{version}, {first}, {"denied", true, false, 403}};
+  assert(start() && run() == OfflineAlbumSync::Result::Unauthorized && responses.empty());
+  catalog.open(scope);
+  assert(catalog.count() == 2 && files.read(*catalog.photo(0), work) == image.size());
+
   // The album was edited. Reuse the unchanged image without another GET.
   responses = {{version}, {second}};
   assert(start() && run() == OfflineAlbumSync::Result::Complete && responses.empty());

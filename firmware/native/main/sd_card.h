@@ -18,6 +18,7 @@ class SdCard {
 
   esp_err_t mount();
   esp_err_t unmount();
+  esp_err_t status() const;
 
  private:
   sd_pwr_ctrl_handle_t power_{};

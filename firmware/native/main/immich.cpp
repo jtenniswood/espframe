@@ -1046,10 +1046,12 @@ ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *pa
                                                             .revision = existing->offline_companion_revision,
                                                             .bytes = existing->offline_companion_bytes}}
                                : std::nullopt;
-    return this->prepare_offline_(slide, panel,
-                                  {.id = existing->primary, .metadata = existing->metadata,
-                                   .revision = existing->offline_revision, .bytes = existing->offline_bytes},
-                                  companion, true, presentation, rotation);
+    const auto result = this->prepare_offline_(slide, panel,
+                                               {.id = existing->primary, .metadata = existing->metadata,
+                                                .revision = existing->offline_revision, .bytes = existing->offline_bytes},
+                                               companion, true, presentation, rotation);
+    if (result != PrepareResult::NextCandidate)
+      return result;
   }
   const auto try_offline = [&] {
     const auto &feed = this->feed_();

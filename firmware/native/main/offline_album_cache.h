@@ -30,7 +30,7 @@ class OfflineAlbumCache {
                std::span<uint8_t> scratch, const OfflineCachePreferences &preferences);
   std::optional<OfflinePhoto> next(PhotoOrientation orientation, CaptureDateRange dates);
   std::optional<OfflinePhoto> companion(const OfflinePhoto &primary, int pairing_days, CaptureDateRange dates);
-  size_t read(const OfflinePhoto &photo, std::span<uint8_t> output) const;
+  size_t read(const OfflinePhoto &photo, std::span<uint8_t> output);
   bool remember(OfflinePhoto photo, std::span<const uint8_t> data, const OfflineCachePreferences &preferences);
   uint32_t count() const;
 
@@ -40,6 +40,8 @@ class OfflineAlbumCache {
 
   bool mount_(const OfflineCachePreferences &preferences);
   void close_();
+  bool check_card_(OfflineSyncScheduler::Moment now);
+  void card_lost_(OfflineSyncScheduler::Moment now);
 
   const std::atomic<bool> &interrupted_;
   SdCard card_;
@@ -61,6 +63,7 @@ class OfflineAlbumCache {
   bool clear_pending_{};
   OfflineSyncScheduler::Moment retry_cleanup_at_{};
   OfflineSyncScheduler::Moment retry_mount_at_{};
+  OfflineSyncScheduler::Moment next_card_check_at_{};
 };
 
 }  // namespace espframe::native

@@ -19,6 +19,8 @@ constexpr char tag[] = "offline-album";
 constexpr char root[] = "/sdcard/ESPFRAME";
 constexpr uint64_t free_reserve = 32ull * 1024 * 1024;
 constexpr uint32_t recent_limit = 128;
+constexpr auto mount_retry = std::chrono::seconds{15};
+constexpr auto card_check_interval = std::chrono::seconds{30};
 
 bool make_directory(const std::string &path) {
   if (mkdir(path.c_str(), 0700) == 0)
@@ -107,6 +109,22 @@ void OfflineAlbumCache::disable() {
   this->next_photo_ = 0;
 }
 
+bool OfflineAlbumCache::check_card_(OfflineSyncScheduler::Moment now) {
+  if (this->card_.status() == ESP_OK) {
+    this->next_card_check_at_ = now + card_check_interval;
+    return true;
+  }
+  this->card_lost_(now);
+  return false;
+}
+
+void OfflineAlbumCache::card_lost_(OfflineSyncScheduler::Moment now) {
+  ESP_LOGW(tag, "Offline photo card unavailable; will retry mount");
+  this->scheduler_.finish(OfflineSyncScheduler::Result::Retry, now);
+  this->close_();
+  this->retry_mount_at_ = now + mount_retry;
+}
+
 bool OfflineAlbumCache::mount_(const OfflineCachePreferences &preferences) {
   if (this->card_.mount() != ESP_OK)
     return false;
@@ -127,6 +145,7 @@ bool OfflineAlbumCache::mount_(const OfflineCachePreferences &preferences) {
   }
   if (!this->catalog_->has_snapshot() && preferences.schedule.frequency != OfflineSyncFrequency::Manual)
     this->scheduler_.request_manual();
+  this->next_card_check_at_ = std::chrono::steady_clock::now() + card_check_interval;
   offline_photo_card_mounted = true;
   this->publish_cache_status_();
   ESP_LOGI(tag, "Card ready with %" PRIu32 " cached photos", this->catalog_->count());
@@ -157,11 +176,16 @@ void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool conne
   if (!this->configured_ || this->interrupted_)
     return;
   const auto now = std::chrono::steady_clock::now();
-  if (!this->catalog_ && (now < this->retry_mount_at_ || !this->mount_(preferences))) {
-    if (now >= this->retry_mount_at_)
-      this->retry_mount_at_ = now + std::chrono::seconds{15};
-    return;
+  if (!this->catalog_) {
+    if (now < this->retry_mount_at_)
+      return;
+    if (!this->mount_(preferences)) {
+      this->retry_mount_at_ = now + mount_retry;
+      return;
+    }
   }
+  if (now >= this->next_card_check_at_ && !this->check_card_(now))
+    return;
   using Finish = OfflineSyncScheduler::Result;
   switch (offline_photo_command.exchange(OfflinePhotoCommand::None)) {
     case OfflinePhotoCommand::Sync:
@@ -222,11 +246,15 @@ void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool conne
   }
   if (!connected || scratch.empty())
     return;
+  if (!this->syncing_ && !this->scheduler_.start(preferences.schedule, local, now, connected, screen_off))
+    return;
+  uint64_t free{};
+  if (esp_vfs_fat_info(SdCard::mount_path, nullptr, &free) != ESP_OK) {
+    this->card_lost_(now);
+    return;
+  }
   if (!this->syncing_) {
-    if (!this->scheduler_.start(preferences.schedule, local, now, connected, screen_off))
-      return;
-    uint64_t total{}, free{};
-    if (esp_vfs_fat_info(SdCard::mount_path, &total, &free) != ESP_OK || free <= free_reserve) {
+    if (free <= free_reserve) {
       this->scheduler_.finish(Finish::Retry, now);
       return;
     }
@@ -248,9 +276,7 @@ void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool conne
 
   using Step = OfflineAlbumSync::Result;
   const auto completed_minute = local ? static_cast<uint32_t>(local->time_since_epoch().count()) : 0;
-  uint64_t total{}, free{};
-  const auto free_status = esp_vfs_fat_info(SdCard::mount_path, &total, &free);
-  const auto writable = free_status == ESP_OK && free > free_reserve ? free - free_reserve : 0;
+  const auto writable = free > free_reserve ? free - free_reserve : 0;
   const auto result = this->sync_->step(scratch, completed_minute, writable);
   offline_photo_downloaded_count = this->sync_->downloaded();
   if (result == Step::Progress || result == Step::Paused)
@@ -268,13 +294,11 @@ void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool conne
     this->publish_cache_status_();
     ESP_LOGI(tag, "Album synced: %" PRIu32 " photos, %" PRIu32 " downloaded, %" PRIu32 " skipped",
              this->catalog_->count(), this->sync_->downloaded(), this->sync_->skipped());
+  } else if (result == Step::CardError) {
+    this->card_lost_(now);
   } else {
     this->scheduler_.finish(Finish::Retry, now);
     ESP_LOGW(tag, "Album sync stopped (%d)", static_cast<int>(result));
-    if (result == Step::Unauthorized || result == Step::CardError) {
-      this->close_();
-      this->retry_mount_at_ = now + std::chrono::minutes{5};
-    }
   }
 }
 
@@ -312,8 +336,12 @@ bool OfflineAlbumCache::remember(OfflinePhoto photo, std::span<const uint8_t> da
   if (this->catalog_->bytes() + this->recent_->bytes() + data.size() > preferences.byte_limit())
     return false;
   if (!existing) {
-    uint64_t total{}, free{};
-    if (esp_vfs_fat_info(SdCard::mount_path, &total, &free) != ESP_OK || free < free_reserve + data.size())
+    uint64_t free{};
+    if (esp_vfs_fat_info(SdCard::mount_path, nullptr, &free) != ESP_OK) {
+      this->card_lost_(std::chrono::steady_clock::now());
+      return false;
+    }
+    if (free < free_reserve + data.size())
       return false;
     if (!this->files_->begin(photo, photo.bytes))
       return false;
@@ -359,7 +387,12 @@ std::optional<OfflinePhoto> OfflineAlbumCache::next(PhotoOrientation orientation
   const auto count = this->count();
   for (uint32_t i = 0; i < std::min<uint32_t>(count, 32); ++i) {
     const auto photo = this->at_(this->next_photo_++ % count);
-    if (photo && dates.includes(photo->metadata.capture_day) &&
+    if (!photo) {
+      if (!this->check_card_(std::chrono::steady_clock::now()))
+        return {};
+      continue;
+    }
+    if (dates.includes(photo->metadata.capture_day) &&
         (photo->orientation == PhotoOrientation::Any || orientation == PhotoOrientation::Any ||
          photo->orientation == orientation))
       return photo;
@@ -381,8 +414,12 @@ std::optional<OfflinePhoto> OfflineAlbumCache::companion(const OfflinePhoto &pri
   for (uint32_t offset = 1; offset <= std::min<uint32_t>(count - 1, 32); ++offset) {
     for (const auto index : {(start + count - offset) % count, (start + offset) % count}) {
       const auto candidate = this->at_(index);
-      if (!candidate || candidate->orientation != PhotoOrientation::Portrait ||
-          !dates.includes(candidate->metadata.capture_day))
+      if (!candidate) {
+        if (!this->check_card_(std::chrono::steady_clock::now()))
+          return {};
+        continue;
+      }
+      if (candidate->orientation != PhotoOrientation::Portrait || !dates.includes(candidate->metadata.capture_day))
         continue;
       const ImmichPhoto other{.id = candidate->id, .metadata = candidate->metadata, .portrait = true,
                               .orientation_known = true};
@@ -395,8 +432,13 @@ std::optional<OfflinePhoto> OfflineAlbumCache::companion(const OfflinePhoto &pri
   return {};
 }
 
-size_t OfflineAlbumCache::read(const OfflinePhoto &photo, std::span<uint8_t> output) const {
-  return this->files_ ? this->files_->read(photo, output) : 0;
+size_t OfflineAlbumCache::read(const OfflinePhoto &photo, std::span<uint8_t> output) {
+  if (!this->files_)
+    return 0;
+  const auto length = this->files_->read(photo, output);
+  if (!length)
+    this->check_card_(std::chrono::steady_clock::now());
+  return length;
 }
 
 }  // namespace espframe::native

@@ -71,7 +71,8 @@ class ImmichSource {
   void service_offline(bool may_sync = true);
   bool has_offline_photos() const {
     return active_offline_developer_features.load() &&
-           OfflineCachePreferences::unpack(active_offline_preferences.load()).enabled && this->offline_available_.load();
+           OfflineCachePreferences::unpack(active_offline_preferences.load()).enabled &&
+           this->offline_available_.load() && offline_photo_card_mounted.load();
   }
 #endif
 
