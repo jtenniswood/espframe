@@ -70,5 +70,28 @@ int main() {
   assert(files.size(replacement) == 0 && files.size(orphan) == bytes.size() && fs::exists(other));
   recent.close();
   catalog.close();
+
+  // The first refresh can fill the card before it publishes a catalogue.
+  const auto first_path = directory / "first-refresh";
+  assert(fs::create_directory(first_path));
+  OfflineCatalog first{first_path.string()};
+  OfflinePreviewFiles first_files{first_path.string()};
+  first.open(scope);
+  assert(first.begin(scope));
+  assert(first_files.begin(preview) && first_files.write(bytes) && first_files.finish() == bytes.size());
+  assert(first.append(preview));
+  assert(!prune_offline_previews(first_path.string(), first, scratch, interrupted).complete);
+  assert(first_files.size(preview) == bytes.size());
+  first.close();
+  const auto staging = first_path / OfflinePreviewFiles::staging_name;
+  std::ofstream(staging) << "Partial";
+  first.open(scope);
+  assert(!first.has_snapshot());
+  const auto recovered = prune_offline_previews(first_path.string(), first, scratch, interrupted);
+  assert(recovered.complete && recovered.removed == 2 && recovered.reclaimed_bytes == bytes.size() + 7);
+  assert(first_files.size(preview) == 0 && !fs::exists(staging));
+  assert(first.begin(scope) && first_files.begin(preview) && first_files.write(bytes));
+  assert(first_files.finish() == bytes.size() && first.append(preview) && first.publish());
+  first.close();
   fs::remove_all(directory);
 }

@@ -956,7 +956,7 @@ void ImmichSource::service_offline(bool may_sync) {
                                                                                                feed.photo_source.mode == PhotoSourceMode::Memories
                                                                                                    ? memory_capacity : search_capacity}
                                                                         : std::span<uint8_t>{};
-  this->offline_.service(slot, connected, frame_status.read().screen == ScreenState::Asleep, work, preferences);
+  this->offline_.service(slot, connected, frame_status.read().screen == ScreenState::Asleep, may_sync, work, preferences);
   this->offline_available_ = this->offline_.count() != 0;
 }
 

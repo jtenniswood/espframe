@@ -1,9 +1,11 @@
 #include "offline_cache_maintenance.h"
+#include "offline_preview_files.h"
 
 #include "photo_source.h"
 
 #include <algorithm>
 #include <charconv>
+#include <cerrno>
 #include <dirent.h>
 #include <memory>
 #include <sys/stat.h>
@@ -84,15 +86,34 @@ OfflineCleanupResult prune_offline_previews(const std::string &directory, Offlin
     return result;
   std::fill(scratch.begin(), scratch.end(), 0);
   References references{scratch, interrupted};
-  if ((!catalog.has_snapshot() && (!recent || !recent->has_snapshot())) ||
-      (catalog.has_snapshot() && !catalog.visit_references(&references, References::mark)) ||
-      (recent && recent->has_snapshot() && !recent->visit_references(&references, References::mark)))
+  if (!catalog.visit_references(&references, References::mark) ||
+      (recent && !recent->visit_references(&references, References::mark)) || interrupted)
     return result;
   Directory root(opendir(directory.c_str()));
   if (!root)
     return result;
   bool failed = false;
-  for (auto *entry = readdir(root.get()); entry && !interrupted; entry = readdir(root.get())) {
+  const auto remove_preview = [&](const std::string &filename) {
+    struct stat info{};
+    if (stat(filename.c_str(), &info) != 0) {
+      failed |= errno != ENOENT;
+    } else if (!S_ISREG(info.st_mode) || std::remove(filename.c_str()) != 0) {
+      failed = true;
+    } else {
+      ++result.removed;
+      result.reclaimed_bytes += info.st_size;
+    }
+  };
+  // A power cut can leave the last download in the fixed staging file.
+  if (!interrupted)
+    remove_preview(directory + "/" + OfflinePreviewFiles::staging_name);
+  const auto next_entry = [&](DIR *directory) {
+    errno = 0;
+    auto *entry = readdir(directory);
+    failed |= !entry && errno != 0;
+    return entry;
+  };
+  for (auto *entry = next_entry(root.get()); entry && !interrupted; entry = next_entry(root.get())) {
     if (!is_bucket(entry->d_name))
       continue;
     std::string bucket(entry->d_name);
@@ -106,18 +127,11 @@ OfflineCleanupResult prune_offline_previews(const std::string &directory, Offlin
       failed = true;
       continue;
     }
-    for (auto *file = readdir(files.get()); file && !interrupted; file = readdir(files.get())) {
+    for (auto *file = next_entry(files.get()); file && !interrupted; file = next_entry(files.get())) {
       const auto name = preview_name(file->d_name, bucket);
       if (!name || references.may_contain(*name))
         continue;
-      const auto filename = path + "/" + file->d_name;
-      struct stat info{};
-      if (stat(filename.c_str(), &info) != 0 || !S_ISREG(info.st_mode) || std::remove(filename.c_str()) != 0) {
-        failed = true;
-        continue;
-      }
-      ++result.removed;
-      result.reclaimed_bytes += info.st_size;
+      remove_preview(path + "/" + file->d_name);
     }
   }
   result.complete = !interrupted && !failed;

@@ -145,6 +145,8 @@ bool OfflineAlbumCache::mount_(const OfflineCachePreferences &preferences) {
   }
   if (!this->catalog_->has_snapshot() && preferences.schedule.frequency != OfflineSyncFrequency::Manual)
     this->scheduler_.request_manual();
+  this->cleanup_pending_ = true;
+  this->retry_cleanup_at_ = {};
   this->next_card_check_at_ = std::chrono::steady_clock::now() + card_check_interval;
   offline_photo_card_mounted = true;
   this->publish_cache_status_();
@@ -171,7 +173,21 @@ void OfflineAlbumCache::close_() {
   offline_photo_last_sync_minute = 0;
 }
 
-void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool connected, bool screen_off,
+void OfflineAlbumCache::cleanup_(OfflineSyncScheduler::Moment now) {
+  constexpr size_t bitmap_size = 512 * 1024;
+  std::unique_ptr<uint8_t, decltype(&heap_caps_free)> bitmap(
+      static_cast<uint8_t *>(heap_caps_malloc(bitmap_size, MALLOC_CAP_SPIRAM)), heap_caps_free);
+  if (bitmap) {
+    const auto cleanup = prune_offline_previews(scope_path(this->scope_), *this->catalog_,
+                                               {bitmap.get(), bitmap_size}, this->interrupted_, &*this->recent_);
+    this->cleanup_pending_ = !cleanup.complete;
+    if (cleanup.removed)
+      ESP_LOGI(tag, "Removed %" PRIu32 " unused previews (%" PRIu64 " bytes)", cleanup.removed, cleanup.reclaimed_bytes);
+  }
+  this->retry_cleanup_at_ = now + std::chrono::seconds{30};
+}
+
+void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool connected, bool screen_off, bool background,
                                 std::span<uint8_t> scratch, const OfflineCachePreferences &preferences) {
   if (!this->configured_ || this->interrupted_)
     return;
@@ -195,6 +211,8 @@ void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool conne
       if (this->syncing_) {
         this->sync_->abort();
         this->syncing_ = false;
+        this->cleanup_pending_ = true;
+        this->retry_cleanup_at_ = now;
         offline_photo_sync_running = false;
       }
       this->scheduler_.cancel(now);
@@ -230,21 +248,12 @@ void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool conne
       return;
     }
   }
-  if (!scratch.empty() && (screen_off || this->catalog_->count() == 0) && !this->syncing_ && this->cleanup_pending_ && now >= this->retry_cleanup_at_) {
-    constexpr size_t bitmap_size = 512 * 1024;
-    std::unique_ptr<uint8_t, decltype(&heap_caps_free)> bitmap(
-        static_cast<uint8_t *>(heap_caps_malloc(bitmap_size, MALLOC_CAP_SPIRAM)), heap_caps_free);
-    if (bitmap) {
-      const auto cleanup = prune_offline_previews(scope_path(this->scope_), *this->catalog_,
-                                                  {bitmap.get(), bitmap_size}, this->interrupted_, &*this->recent_);
-      this->cleanup_pending_ = !cleanup.complete;
-      if (cleanup.removed)
-        ESP_LOGI(tag, "Removed %" PRIu32 " unused previews (%" PRIu64 " bytes)", cleanup.removed, cleanup.reclaimed_bytes);
-    }
-    this->retry_cleanup_at_ = now + std::chrono::seconds{30};
+  const bool can_cleanup = background && !this->syncing_ && this->cleanup_pending_ && now >= this->retry_cleanup_at_;
+  if (can_cleanup && (screen_off || this->count() == 0)) {
+    this->cleanup_(now);
     return;
   }
-  if (!connected || scratch.empty())
+  if (!background || !connected || scratch.empty())
     return;
   if (!this->syncing_ && !this->scheduler_.start(preferences.schedule, local, now, connected, screen_off))
     return;
@@ -254,7 +263,14 @@ void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool conne
     return;
   }
   if (!this->syncing_) {
-    if (free <= free_reserve) {
+    if (free <= free_reserve && can_cleanup) {
+      this->cleanup_(now);
+      if (esp_vfs_fat_info(SdCard::mount_path, nullptr, &free) != ESP_OK) {
+        this->card_lost_(now);
+        return;
+      }
+    }
+    if (free <= free_reserve || this->interrupted_) {
       this->scheduler_.finish(Finish::Retry, now);
       return;
     }
@@ -283,10 +299,10 @@ void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool conne
     return;
   this->syncing_ = false;
   offline_photo_sync_running = false;
+  this->cleanup_pending_ = true;
   if (result == Step::Complete || result == Step::Limited) {
     this->scheduler_.finish(Finish::Completed, now);
     offline_photo_last_sync_minute = this->catalog_->completed_minute();
-    this->cleanup_pending_ = this->catalog_->has_snapshot();
     // A full sync establishes album membership. Retire recent-only entries
     // so a photo removed upstream cannot remain in the offline selection.
     if (result == Step::Complete && this->recent_->count() && this->recent_->begin(this->scope_))

@@ -43,7 +43,8 @@ class OfflineCatalog {
   std::optional<OfflinePhoto> photo(uint32_t index);
 
   // Visit both published generations so cleanup can preserve the previous
-  // catalogue as a recovery point. A failed visit must stop deletion.
+  // catalogue as a recovery point. An empty or interrupted first sync has
+  // no published references. A failed visit must stop deletion.
   using Visitor = bool (*)(void *, const OfflinePhoto &);
   bool visit_references(void *context, Visitor visitor);
 

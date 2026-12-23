@@ -22,7 +22,7 @@ uint32_t file_size(const std::string &path) {
 }  // namespace
 
 OfflinePreviewFiles::OfflinePreviewFiles(std::string directory)
-    : directory_(std::move(directory)), temporary_(directory_ + "/STAGING.TMP") {}
+    : directory_(std::move(directory)), temporary_(directory_ + "/" + staging_name) {}
 
 OfflinePreviewFiles::~OfflinePreviewFiles() { this->cancel(); }
 

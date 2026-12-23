@@ -10,6 +10,8 @@ namespace espframe::native {
 // one temporary file, which is only published after the entire preview arrives.
 class OfflinePreviewFiles {
  public:
+  static constexpr char staging_name[] = "STAGING.TMP";
+
   explicit OfflinePreviewFiles(std::string directory);
   ~OfflinePreviewFiles();
   OfflinePreviewFiles(const OfflinePreviewFiles &) = delete;

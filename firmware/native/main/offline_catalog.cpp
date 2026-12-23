@@ -207,7 +207,7 @@ std::optional<OfflinePhoto> OfflineCatalog::photo(uint32_t index) {
 }
 
 bool OfflineCatalog::visit_references(void *context, Visitor visitor) {
-  if (!this->has_snapshot() || this->writing_)
+  if (this->writing_)
     return false;
   const auto close_file = [](std::FILE *file) { std::fclose(file); };
   for (int slot = 0; slot < 2; ++slot) {
@@ -217,14 +217,15 @@ bool OfflineCatalog::visit_references(void *context, Visitor visitor) {
         return false;
       continue;
     }
+    errno = 0;
     const auto snapshot = inspect_(file.get());
     if (!snapshot) {
-      if (slot == this->active_slot_ || std::ferror(file.get()))
+      if (slot == this->active_slot_ || std::ferror(file.get()) || errno != 0)
         return false;
       continue;
     }
     if (snapshot->scope != this->scope_)
-      continue;
+      return false;
     if (std::fseek(file.get(), header_size, SEEK_SET) != 0)
       return false;
     std::array<uint8_t, entry_size> record;

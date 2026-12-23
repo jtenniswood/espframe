@@ -26,7 +26,7 @@ class OfflineAlbumCache {
   void configure(const PhotoSource &source, const PhotoFilters &filters, const CaptureDateSettings &dates,
                  std::string_view url, std::string_view key, uint32_t reset_epoch);
   void disable();
-  void service(std::optional<OfflineSyncSlot> local, bool connected, bool screen_off,
+  void service(std::optional<OfflineSyncSlot> local, bool connected, bool screen_off, bool background,
                std::span<uint8_t> scratch, const OfflineCachePreferences &preferences);
   std::optional<OfflinePhoto> next(PhotoOrientation orientation, CaptureDateRange dates);
   std::optional<OfflinePhoto> companion(const OfflinePhoto &primary, int pairing_days, CaptureDateRange dates);
@@ -40,6 +40,7 @@ class OfflineAlbumCache {
 
   bool mount_(const OfflineCachePreferences &preferences);
   void close_();
+  void cleanup_(OfflineSyncScheduler::Moment now);
   bool check_card_(OfflineSyncScheduler::Moment now);
   void card_lost_(OfflineSyncScheduler::Moment now);
 
