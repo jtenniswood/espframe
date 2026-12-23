@@ -202,8 +202,9 @@ std::optional<OfflinePhoto> OfflineCatalog::photo(uint32_t index) {
 bool OfflineCatalog::visit_references(void *context, Visitor visitor) {
   if (!this->has_snapshot() || this->writing_)
     return false;
+  const auto close_file = [](std::FILE *file) { std::fclose(file); };
   for (int slot = 0; slot < 2; ++slot) {
-    std::unique_ptr<std::FILE, decltype(&std::fclose)> file(std::fopen(this->path_(slot).c_str(), "rb"), std::fclose);
+    std::unique_ptr<std::FILE, decltype(close_file)> file(std::fopen(this->path_(slot).c_str(), "rb"), close_file);
     if (!file) {
       if (slot == this->active_slot_ || errno != ENOENT)
         return false;
