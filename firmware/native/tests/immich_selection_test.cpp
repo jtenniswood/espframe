@@ -9,13 +9,16 @@ using namespace std::chrono;
 void test_unavailable_previews(const AssetId &first, const AssetId &second) {
   UnavailablePreviews unavailable;
   assert(!unavailable.contains(first, 0));
-  for (const int status : {0, 400, 401, 403, 408, 429, 500, 503})
+  for (const int status : {0, 401, 403, 408, 429, 500, 503})
     assert(!unavailable.remember_failure(first, status, 1));
   assert(!unavailable.contains(first, 1));
-  assert(unavailable.remember_failure(first, 404, 1));
-  assert(unavailable.contains(first, 30'000'000));
-  assert(!unavailable.contains(first, 30'000'001));
-  assert(!unavailable.contains(second, 1));
+  for (const int status : {400, 404}) {
+    assert(unavailable.remember_failure(first, status, 1));
+    assert(unavailable.contains(first, 30'000'000));
+    assert(!unavailable.contains(second, 1));
+    assert(!unavailable.contains(first, 30'000'001));
+    unavailable.clear();
+  }
   assert(unavailable.remember_failure(first, 410, 2));
   assert(unavailable.remember_failure(second, 413, 3));
   for (char suffix : std::string_view{"0123456789abcdefghijklmnopqrst"}) {
