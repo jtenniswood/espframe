@@ -1,4 +1,4 @@
-# Static physical-display text only. Keep keys unchanged.\n escapes a line break.
+# Static display and offline admin text. Keep keys and placeholders unchanged.
 booting=Başlatılıyor
 initializing_display=Ekran hazırlanıyor
 connecting_to_wifi=Wi-Fi ağına bağlanılıyor
@@ -78,3 +78,39 @@ memories_unavailable=Bugün özelliği yüklenemedi
 check_photo_filters=Fotoğraf filtrelerini kontrol edin
 no_photos=Fotoğraf bulunamadı
 waiting_for_photo_pair=Fotoğraf çifti bekleniyor
+
+# Offline photo controls in the native web admin
+offline_admin_title=Çevrimdışı fotoğraflar
+offline_admin_enable=Çevrimdışı önbelleği etkinleştir
+offline_admin_source=Çevrimdışı fotoğraf kaynağı
+offline_admin_current=Geçerli fotoğraf seçimi
+offline_admin_album=Seçili albüm
+offline_admin_album_input=Immich albüm bağlantısı veya kimliği
+offline_admin_limit=Önbellek sınırı
+offline_admin_available=Kullanılabilir alan
+offline_admin_frequency=Yenileme sıklığı
+offline_admin_manual=Elle
+offline_admin_hourly=Saatte bir
+offline_admin_daily=Her gün
+offline_admin_weekly=Her pazartesi
+offline_admin_monthly=Her ayın ilk günü
+offline_admin_time=Çerçevedeki yenileme saati
+offline_admin_sleep=Ekran kapalıyken eşitlemeyi tercih et
+offline_admin_save=Çevrimdışı ayarları kaydet
+offline_admin_progress=Çevrimdışı eşitleme durumu
+offline_admin_clear=Çevrimdışı önbelleği temizle
+offline_admin_start=Şimdi eşitle
+offline_admin_cancel=Eşitlemeyi iptal et
+offline_admin_disabled=Çevrimdışı önbellek kapalı.
+offline_admin_no_source=Bir fotoğraf kaynağı ayarlayın.
+offline_admin_insert=FAT32 biçimli bir microSD kart takın.
+offline_admin_syncing=Eşitleniyor. İndirilen: {downloaded}. Atlanan: {skipped}.
+offline_admin_estimate=Tahmini indirme boyutu: {size}.
+offline_admin_cached=Önbellekteki fotoğraflar: {count} · {size}
+offline_admin_playing=Çevrimdışı gösteriliyor.
+offline_admin_last=Son eşitleme: {date} (çerçeve saati).
+offline_admin_space=Kartta {total} alanın {free} kadarı boş.
+offline_admin_unavailable=Çevrimdışı önbellek durumu kullanılamıyor.
+offline_admin_failed=Çevrimdışı fotoğraflar güncellenemedi.
+offline_admin_invalid_album=Bir Immich albüm bağlantısı veya kimliği girin.
+offline_admin_confirm=Bu fotoğraf kaynağının çevrimdışı kopyaları SD karttan silinsin mi?

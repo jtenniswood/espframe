@@ -2,7 +2,8 @@
 
 Help translate the built-in text shown on the physical EspFrame display: setup
 instructions, loading and error messages, photo-source labels, month names, and
-relative photo ages. The web interface stays in English. Keep Immich-provided
+relative photo ages. Keys starting with `offline_admin_` translate the offline
+photo controls in the experimental native web interface. Keep Immich-provided
 photo content, entity names, configuration values, and logs unchanged.
 
 The catalogues currently cover English (`en`, the default), Czech (`cs`), Danish
@@ -42,7 +43,7 @@ cp product/translations/strings.en.txt product/translations/strings.sv.txt
    letters, with optional lowercase region suffixes such as `pt-br`.
 3. Add its English display name to `makeLanguageCard()` in
    [`docs/webserver/src/settings_screen_cards.ts`](https://github.com/jtenniswood/espframe/blob/main/docs/webserver/src/settings_screen_cards.ts).
-   The language chooser is part of the English web interface.
+   The language chooser uses English language names.
 4. Update the supported-language list in this guide, the setting's
    `docs_description`, and `docs/screen-settings.md`.
 5. Add representative date and age cases in `tests/espframe_helper_tests.cpp`

@@ -1,4 +1,4 @@
-# Static physical-display text only. Keep keys unchanged.\n escapes a line break.
+# Static display and offline admin text. Keep keys and placeholders unchanged.
 booting=Spouštění
 initializing_display=Inicializace displeje
 connecting_to_wifi=Připojování k Wi-Fi
@@ -78,3 +78,39 @@ memories_unavailable=Dnešní vzpomínky se nepodařilo načíst
 check_photo_filters=Zkontrolujte filtry fotografií
 no_photos=Nebyly nalezeny žádné fotografie
 waiting_for_photo_pair=Čekání na dvojici fotografií
+
+# Offline photo controls in the native web admin
+offline_admin_title=Fotky offline
+offline_admin_enable=Povolit ukládání fotek offline
+offline_admin_source=Zdroj fotek offline
+offline_admin_current=Aktuální výběr fotek
+offline_admin_album=Vybrané album
+offline_admin_album_input=Odkaz nebo ID alba Immich
+offline_admin_limit=Limit mezipaměti
+offline_admin_available=Dostupné místo
+offline_admin_frequency=Četnost aktualizace
+offline_admin_manual=Ručně
+offline_admin_hourly=Každou hodinu
+offline_admin_daily=Denně
+offline_admin_weekly=Každé pondělí
+offline_admin_monthly=Prvního dne v měsíci
+offline_admin_time=Čas aktualizace na rámečku
+offline_admin_sleep=Upřednostnit synchronizaci při vypnutém displeji
+offline_admin_save=Uložit nastavení offline
+offline_admin_progress=Průběh synchronizace offline
+offline_admin_clear=Vymazat mezipaměť offline
+offline_admin_start=Synchronizovat nyní
+offline_admin_cancel=Zrušit synchronizaci
+offline_admin_disabled=Ukládání fotek offline je vypnuté.
+offline_admin_no_source=Nastavte zdroj fotek.
+offline_admin_insert=Vložte kartu microSD ve formátu FAT32.
+offline_admin_syncing=Probíhá synchronizace. Staženo: {downloaded}. Přeskočeno: {skipped}.
+offline_admin_estimate=Odhadovaná velikost stahování: {size}.
+offline_admin_cached=Fotky v mezipaměti: {count} · {size}
+offline_admin_playing=Přehrávání offline.
+offline_admin_last=Poslední synchronizace: {date} (čas rámečku).
+offline_admin_space=Na kartě je volných {free} z {total}.
+offline_admin_unavailable=Stav mezipaměti offline není dostupný.
+offline_admin_failed=Fotky offline se nepodařilo aktualizovat.
+offline_admin_invalid_album=Zadejte odkaz nebo ID alba Immich.
+offline_admin_confirm=Odstranit offline kopie tohoto zdroje fotek z karty SD?

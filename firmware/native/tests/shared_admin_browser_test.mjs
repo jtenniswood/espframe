@@ -18,6 +18,16 @@ const configuration = '/espframe/api/v1/configuration'
 const resetPath = '/espframe/api/v1/reset'
 const releasePath = '/api/firmware/releases'
 const wifiPath = '/api/firmware/wifi'
+const offlineLabels = Object.fromEntries(await Promise.all(['fr', 'he'].map(async language => {
+  const catalogue = await load('../../../product/translations/strings.' + language + '.txt')
+  const prefix = 'offline_admin_'
+  const labels = Object.fromEntries(catalogue.split('\n').filter(line => line.startsWith(prefix)).map(line => {
+    const equals = line.indexOf('=')
+    return [line.slice(prefix.length, equals), line.slice(equals + 1)]
+  }))
+  return [language, labels]
+})))
+let offlineLanguage = 'fr'
 // Drive the timers directly so stale responses can arrive after an install POST.
 {
   const window = {}
@@ -590,6 +600,17 @@ const browserTest = String.raw`
     setting(openCard('Developer'), 'Enable in-development features').click()
     await until(async () => await savedValue('developer_features_enabled', true) && angles() === '0,180,270,90',
       'the developer portrait orientations')
+    openCard('Developer')
+    await until(() => Array.from(document.querySelectorAll('h4')).some(heading =>
+      heading.textContent === 'Photos hors ligne' && heading.parentElement.lang === 'fr'),
+      'the translated offline photo controls')
+    const frenchProgress = document.querySelector('[lang="fr"] progress')
+    if (frenchProgress.value !== 3 || frenchProgress.max !== 40 ||
+        !frenchProgress.previousElementSibling.textContent.includes('Téléchargées : 2')) {
+      throw new Error('The offline progress and status did not use the selected language')
+    }
+    await fetch('/test/offline-language', { method: 'POST' })
+    await until(() => document.querySelector('[lang="he"][dir="rtl"] progress'), 'the right-to-left offline controls')
     change(rotation(), '90')
     await until(async () => await savedValue('screen_rotation', '90') && await savedValue('portrait_pairing', false),
       'portrait rotation to turn portrait pairing off')
@@ -727,6 +748,20 @@ const server = createServer(async (req, res) => {
       return json({ status: 'accepted', restart_required: true })
     case '/espframe/api/v1/status':
       return json({ api_version: 1, immich: immichStatus })
+    case '/espframe/api/v1/offline-photos':
+      assert.equal(req.method, 'GET')
+      return json({
+        language: offlineLanguage, labels: offlineLabels[offlineLanguage],
+        enabled: true, source_selected: true, card_mounted: true, syncing: true,
+        album_id: '', limit_gib: 4, frequency: 2, minute: 120, prefer_screen_off: true,
+        cached_photos: 6, cached_mib: 2, downloaded_photos: 2, skipped_photos: 1,
+        processed_photos: 3, estimated_photos: 40, estimated_download_kib: 5120,
+        card_total_mib: 32768, card_free_mib: 16384,
+      })
+    case '/test/offline-language':
+      assert.equal(req.method, 'POST')
+      offlineLanguage = 'he'
+      return res.writeHead(204).end()
     case '/test/immich-unreachable':
       immichStatus = 'unreachable'
       return res.writeHead(204).end()

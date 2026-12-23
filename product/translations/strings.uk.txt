@@ -1,4 +1,4 @@
-# Static physical-display text only. Keep keys unchanged.\n escapes a line break.
+# Static display and offline admin text. Keep keys and placeholders unchanged.
 booting=Запуск
 initializing_display=Підготовка екрана
 connecting_to_wifi=Підключення до Wi-Fi
@@ -78,3 +78,39 @@ memories_unavailable=Не вдалося завантажити фото за ц
 check_photo_filters=Перевірте фільтри фотографій
 no_photos=Фотографій не знайдено
 waiting_for_photo_pair=Очікування пари фотографій
+
+# Offline photo controls in the native web admin
+offline_admin_title=Фото офлайн
+offline_admin_enable=Увімкнути офлайн-кеш
+offline_admin_source=Джерело фото для офлайн-перегляду
+offline_admin_current=Поточна добірка фото
+offline_admin_album=Вибраний альбом
+offline_admin_album_input=Посилання або ID альбому Immich
+offline_admin_limit=Ліміт кешу
+offline_admin_available=Доступний простір
+offline_admin_frequency=Частота оновлення
+offline_admin_manual=Вручну
+offline_admin_hourly=Щогодини
+offline_admin_daily=Щодня
+offline_admin_weekly=Щопонеділка
+offline_admin_monthly=Першого числа кожного місяця
+offline_admin_time=Час оновлення на фоторамці
+offline_admin_sleep=Надавати перевагу синхронізації з вимкненим екраном
+offline_admin_save=Зберегти налаштування офлайн
+offline_admin_progress=Перебіг офлайн-синхронізації
+offline_admin_clear=Очистити офлайн-кеш
+offline_admin_start=Синхронізувати зараз
+offline_admin_cancel=Скасувати синхронізацію
+offline_admin_disabled=Офлайн-кеш вимкнено.
+offline_admin_no_source=Налаштуйте джерело фото.
+offline_admin_insert=Вставте картку microSD у форматі FAT32.
+offline_admin_syncing=Синхронізація. Завантажено: {downloaded}. Пропущено: {skipped}.
+offline_admin_estimate=Орієнтовний обсяг завантаження: {size}.
+offline_admin_cached=Фото в кеші: {count} · {size}
+offline_admin_playing=Показ фото офлайн.
+offline_admin_last=Остання синхронізація: {date} (час фоторамки).
+offline_admin_space=На картці вільно {free} з {total}.
+offline_admin_unavailable=Стан офлайн-кешу недоступний.
+offline_admin_failed=Не вдалося оновити фото офлайн.
+offline_admin_invalid_album=Введіть посилання або ID альбому Immich.
+offline_admin_confirm=Видалити офлайн-копії фото з цього джерела з картки SD?

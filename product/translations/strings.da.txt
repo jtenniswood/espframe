@@ -1,4 +1,4 @@
-# Static physical-display text only. Keep keys unchanged.\n escapes a line break.
+# Static display and offline admin text. Keep keys and placeholders unchanged.
 booting=Starter op
 initializing_display=Klargør skærmen
 connecting_to_wifi=Opretter forbindelse til Wi-Fi
@@ -78,3 +78,39 @@ memories_unavailable=Kunne ikke indlæse På denne dag
 check_photo_filters=Kontrollér fotofiltrene
 no_photos=Ingen fotos fundet
 waiting_for_photo_pair=Venter på et fotopar
+
+# Offline photo controls in the native web admin
+offline_admin_title=Offlinebilleder
+offline_admin_enable=Aktivér offlinecache
+offline_admin_source=Billedkilde til offlinevisning
+offline_admin_current=Aktuelt billedvalg
+offline_admin_album=Valgt album
+offline_admin_album_input=Link eller id til Immich-albummet
+offline_admin_limit=Cachegrænse
+offline_admin_available=Ledig plads
+offline_admin_frequency=Opdateringsinterval
+offline_admin_manual=Manuelt
+offline_admin_hourly=Hver time
+offline_admin_daily=Dagligt
+offline_admin_weekly=Hver mandag
+offline_admin_monthly=Den 1. i hver måned
+offline_admin_time=Opdateringstid på rammen
+offline_admin_sleep=Foretræk synkronisering, når skærmen er slukket
+offline_admin_save=Gem offlineindstillinger
+offline_admin_progress=Status for offlinesynkronisering
+offline_admin_clear=Ryd offlinecache
+offline_admin_start=Synkronisér nu
+offline_admin_cancel=Annullér synkronisering
+offline_admin_disabled=Offlinecachen er slået fra.
+offline_admin_no_source=Vælg en billedkilde.
+offline_admin_insert=Isæt et FAT32-formateret microSD-kort.
+offline_admin_syncing=Synkroniserer. Hentet: {downloaded}. Sprunget over: {skipped}.
+offline_admin_estimate=Forventet download: {size}.
+offline_admin_cached=Billeder i cachen: {count} · {size}
+offline_admin_playing=Viser billeder offline.
+offline_admin_last=Seneste synkronisering: {date} (rammens tid).
+offline_admin_space=Kort: {free} ledig af {total}.
+offline_admin_unavailable=Status for offlinecachen er ikke tilgængelig.
+offline_admin_failed=Offlinebillederne kunne ikke opdateres.
+offline_admin_invalid_album=Indtast et link eller id til et Immich-album.
+offline_admin_confirm=Vil du fjerne denne billedkildes offlinekopier fra SD-kortet?

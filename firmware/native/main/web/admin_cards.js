@@ -464,69 +464,98 @@ window.espframeOfflineControls = function (container) {
   const section = document.createElement("div");
   container.append(section);
 
+  let language;
+  let strings = {};
+  const translations = [];
+  const text = (key, english, values = {}) => (strings[key] || english)
+    .replace(/\{([a-z_]+)\}/g, (match, name) => values[name] ?? match);
+  const bindText = (node, key, english) => {
+    const update = () => { node.textContent = text(key, english); };
+    translations.push(update);
+    update();
+  };
+
   const heading = document.createElement("h4");
-  heading.textContent = "Offline photos";
+  bindText(heading, "title", "Offline photos");
   const form = document.createElement("form");
-  const field = (label, type, options) => {
+  const field = (key, label, type, options) => {
     const row = document.createElement("label");
     row.className = "field";
     const control = document.createElement(options ? "select" : "input");
     if (options) {
-      for (const [value, name] of options) {
+      for (const [value, optionKey, name] of options) {
         const option = document.createElement("option");
         option.value = value;
-        option.textContent = name;
+        if (optionKey) bindText(option, optionKey, name);
+        else option.textContent = name;
         control.append(option);
       }
     } else {
       control.type = type;
     }
-    row.append(label, control);
+    const caption = document.createTextNode("");
+    bindText(caption, key, label);
+    row.append(caption, control);
     form.append(row);
     return control;
   };
-  const enabled = field("Enable offline caching", "checkbox");
-  const source = field("Offline photo source", "", [["current", "Current photo selection"], ["album", "Selected album"]]);
-  const album = field("Immich album link or ID", "text");
+  const enabled = field("enable", "Enable offline caching", "checkbox");
+  const source = field("source", "Offline photo source", "", [
+    ["current", "current", "Current photo selection"], ["album", "album", "Selected album"],
+  ]);
+  const album = field("album_input", "Immich album link or ID", "text");
   album.autocomplete = "off";
   const updateAlbum = () => {
     album.parentElement.hidden = source.value !== "album";
     album.required = source.value === "album";
   };
-  const storage = field("Cache limit", "", [[1, "1 GiB"], [2, "2 GiB"], [4, "4 GiB"], [8, "8 GiB"],
-    [16, "16 GiB"], [0, "Available space"]]);
-  const frequency = field("Refresh frequency", "", [[0, "Manual"], [1, "Hourly"], [2, "Daily"], [3, "Weekly on Monday"],
-    [4, "Monthly on the 1st"]]);
-  const time = field("Refresh time on the frame", "time");
+  const storage = field("limit", "Cache limit", "", [
+    ...[1, 2, 4, 8, 16].map((gib) => [gib, null, gib + " GiB"]),
+    [0, "available", "Available space"],
+  ]);
+  const frequency = field("frequency", "Refresh frequency", "", [
+    [0, "manual", "Manual"], [1, "hourly", "Hourly"], [2, "daily", "Daily"],
+    [3, "weekly", "Weekly on Monday"], [4, "monthly", "Monthly on the 1st"],
+  ]);
+  const time = field("time", "Refresh time on the frame", "time");
   time.required = true;
-  const preferScreenOff = field("Prefer syncing while screen is off", "checkbox");
+  const preferScreenOff = field("sleep", "Prefer syncing while screen is off", "checkbox");
   const save = document.createElement("button");
   save.className = "btn";
   save.type = "submit";
-  save.textContent = "Save offline settings";
+  bindText(save, "save", "Save offline settings");
   save.disabled = true;
   form.append(save);
 
   const status = document.createElement("p");
   status.setAttribute("role", "status");
   const progress = document.createElement("progress");
-  progress.setAttribute("aria-label", "Offline sync progress");
+  translations.push(() => progress.setAttribute("aria-label", text("progress", "Offline sync progress")));
+  progress.setAttribute("aria-label", text("progress", "Offline sync progress"));
   const action = document.createElement("button");
   action.className = "btn";
   action.type = "button";
   const clear = document.createElement("button");
   clear.className = "btn";
   clear.type = "button";
-  clear.textContent = "Clear offline cache";
+  bindText(clear, "clear", "Clear offline cache");
   let syncing = false;
   let busy = false;
   let dirty = false;
 
+  const number = (value, options) => value.toLocaleString(language, options);
   const formatSpace = (mib) => mib >= 1024
-    ? (mib / 1024).toLocaleString(undefined, { maximumFractionDigits: 1 }) + " GiB"
-    : mib.toLocaleString(undefined, { maximumFractionDigits: 1 }) + " MiB";
+    ? number(mib / 1024, { maximumFractionDigits: 1 }) + " GiB"
+    : number(mib, { maximumFractionDigits: 1 }) + " MiB";
 
   const refresh = watchAdminStatus(section, path, (state) => {
+    if (state.language && state.language !== language) {
+      language = state.language;
+      strings = state.labels || {};
+      section.lang = language;
+      section.dir = language === "he" ? "rtl" : "ltr";
+      for (const update of translations) update();
+    }
     if (!heading.isConnected) section.append(heading, form, status, progress, action, clear);
     if (!dirty) {
       enabled.checked = state.enabled;
@@ -546,37 +575,45 @@ window.espframeOfflineControls = function (container) {
     } else {
       progress.removeAttribute("value");
     }
-    action.textContent = syncing ? "Cancel sync" : "Sync now";
+    action.textContent = syncing ? text("cancel", "Cancel sync") : text("start", "Sync now");
     action.disabled = busy || !state.enabled || !state.source_selected || !state.card_mounted;
     clear.disabled = action.disabled || !state.cached_photos;
     save.disabled = busy || !dirty;
+    const messages = [];
     if (!state.enabled) {
-      status.textContent = "Offline caching is off.";
+      messages.push(text("disabled", "Offline caching is off."));
     } else if (!state.source_selected) {
-      status.textContent = "Set up a photo source.";
+      messages.push(text("no_source", "Set up a photo source."));
     } else if (!state.card_mounted) {
-      status.textContent = "Insert a FAT32 microSD card.";
+      messages.push(text("insert", "Insert a FAT32 microSD card."));
     } else if (syncing) {
-      let text = "Syncing. " + state.downloaded_photos.toLocaleString() + " downloaded, " +
-        (state.skipped_photos || 0).toLocaleString() + " skipped.";
+      messages.push(text("syncing", "Syncing. Downloaded: {downloaded}. Skipped: {skipped}.", {
+        downloaded: number(state.downloaded_photos), skipped: number(state.skipped_photos || 0),
+      }));
       if (state.estimated_download_kib > 0) {
-        text += " Estimated download " + formatSpace(state.estimated_download_kib / 1024) + ".";
+        messages.push(text("estimate", "Estimated download: {size}.", {
+          size: formatSpace(state.estimated_download_kib / 1024),
+        }));
       }
-      status.textContent = text;
     } else {
-      const count = state.cached_photos.toLocaleString() + " cached photos · " + state.cached_mib.toLocaleString() + " MiB";
-      let text = state.playing_offline ? "Playing offline. " + count : count;
+      if (state.playing_offline) messages.push(text("playing", "Playing offline."));
+      messages.push(text("cached", "Cached photos: {count} · {size}", {
+        count: number(state.cached_photos), size: formatSpace(state.cached_mib),
+      }));
       if (state.last_sync_minute) {
-        const date = new Date(state.last_sync_minute * 60000);
-        text += ". Last sync " + date.toLocaleString(undefined, { timeZone: "UTC" }) + " (frame time).";
+        const date = new Date(state.last_sync_minute * 60000).toLocaleString(language, { timeZone: "UTC" });
+        messages.push(text("last", "Last sync: {date} (frame time).", { date }));
       }
-      status.textContent = text;
     }
     if (state.enabled && state.card_mounted && state.card_total_mib > 0) {
-      status.textContent += " Card has " + formatSpace(state.card_free_mib) + " free of " +
-        formatSpace(state.card_total_mib) + ".";
+      messages.push(text("space", "Card space: {free} free of {total}.", {
+        free: formatSpace(state.card_free_mib), total: formatSpace(state.card_total_mib),
+      }));
     }
-  }, 2000, () => { if (heading.isConnected) status.textContent = "Offline cache status is unavailable."; });
+    status.textContent = messages.join(" ");
+  }, 2000, () => {
+    if (heading.isConnected) status.textContent = text("unavailable", "Offline cache status is unavailable.");
+  });
 
   async function post(body) {
     busy = true;
@@ -588,7 +625,7 @@ window.espframeOfflineControls = function (container) {
       if (!response.ok) throw new Error("Offline album request failed");
       return true;
     } catch (_) {
-      status.textContent = "Could not update offline photos.";
+      status.textContent = text("failed", "Could not update offline photos.");
       return false;
     } finally {
       busy = false;
@@ -611,7 +648,7 @@ window.espframeOfflineControls = function (container) {
       const entered = album.value.trim().toLowerCase();
       const match = entered.match(/(?:^|\/albums\/)([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?=$|[/?#])/);
       if (!match) {
-        album.setCustomValidity("Enter an Immich album link or its ID.");
+        album.setCustomValidity(text("invalid_album", "Enter an Immich album link or ID."));
         album.reportValidity();
         return;
       }
@@ -628,6 +665,8 @@ window.espframeOfflineControls = function (container) {
   });
   action.addEventListener("click", () => { if (!busy) post(syncing ? "cancel" : "sync"); });
   clear.addEventListener("click", () => {
-    if (!busy && window.confirm("Remove the offline copies for this photo source from the SD card?")) post("clear");
+    if (!busy && window.confirm(text("confirm", "Remove the offline copies for this photo source from the SD card?"))) {
+      post("clear");
+    }
   });
 };

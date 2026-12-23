@@ -1,4 +1,4 @@
-# Static physical-display text. Keep keys and placeholders unchanged.
+# Static display and offline admin text. Keep keys and placeholders unchanged.
 booting=Démarrage
 initializing_display=Initialisation de l'écran
 connecting_to_wifi=Connexion au WiFi
@@ -78,3 +78,39 @@ memories_unavailable=Impossible de charger Ce jour-là
 check_photo_filters=Vérifiez les filtres photo
 no_photos=Aucune photo trouvée
 waiting_for_photo_pair=En attente d'une paire de photos
+
+# Offline photo controls in the native web admin
+offline_admin_title=Photos hors ligne
+offline_admin_enable=Activer le cache hors ligne
+offline_admin_source=Source des photos hors ligne
+offline_admin_current=Sélection de photos actuelle
+offline_admin_album=Album sélectionné
+offline_admin_album_input=Lien ou identifiant de l’album Immich
+offline_admin_limit=Limite du cache
+offline_admin_available=Espace disponible
+offline_admin_frequency=Fréquence d’actualisation
+offline_admin_manual=Manuelle
+offline_admin_hourly=Toutes les heures
+offline_admin_daily=Tous les jours
+offline_admin_weekly=Le lundi
+offline_admin_monthly=Le 1er du mois
+offline_admin_time=Heure d’actualisation du cadre
+offline_admin_sleep=Privilégier la synchronisation lorsque l’écran est éteint
+offline_admin_save=Enregistrer les paramètres hors ligne
+offline_admin_progress=Progression de la synchronisation hors ligne
+offline_admin_clear=Vider le cache hors ligne
+offline_admin_start=Synchroniser maintenant
+offline_admin_cancel=Annuler la synchronisation
+offline_admin_disabled=Le cache hors ligne est désactivé.
+offline_admin_no_source=Configurez une source de photos.
+offline_admin_insert=Insérez une carte microSD au format FAT32.
+offline_admin_syncing=Synchronisation en cours. Téléchargées : {downloaded}. Ignorées : {skipped}.
+offline_admin_estimate=Téléchargement estimé : {size}.
+offline_admin_cached=Photos en cache : {count} · {size}
+offline_admin_playing=Lecture hors ligne.
+offline_admin_last=Dernière synchronisation : {date} (heure du cadre).
+offline_admin_space=Carte : {free} libres sur {total}.
+offline_admin_unavailable=L’état du cache hors ligne est indisponible.
+offline_admin_failed=Impossible d’actualiser les photos hors ligne.
+offline_admin_invalid_album=Saisissez le lien ou l’identifiant d’un album Immich.
+offline_admin_confirm=Supprimer de la carte SD les copies hors ligne de cette source de photos ?

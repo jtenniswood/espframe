@@ -1,4 +1,4 @@
-# Static physical-display text. Keep keys and placeholders unchanged.
+# Static display and offline admin text. Keep keys and placeholders unchanged.
 booting=Iniciando
 initializing_display=Inicializando la pantalla
 connecting_to_wifi=Conectando al WiFi
@@ -78,3 +78,39 @@ memories_unavailable=No se pudo cargar En este día
 check_photo_filters=Revisa los filtros de fotos
 no_photos=No se encontraron fotos
 waiting_for_photo_pair=Esperando un par de fotos
+
+# Offline photo controls in the native web admin
+offline_admin_title=Fotos sin conexión
+offline_admin_enable=Activar la caché sin conexión
+offline_admin_source=Fuente de fotos sin conexión
+offline_admin_current=Selección actual de fotos
+offline_admin_album=Álbum seleccionado
+offline_admin_album_input=Enlace o ID del álbum de Immich
+offline_admin_limit=Límite de la caché
+offline_admin_available=Espacio disponible
+offline_admin_frequency=Frecuencia de actualización
+offline_admin_manual=Manual
+offline_admin_hourly=Cada hora
+offline_admin_daily=Diaria
+offline_admin_weekly=Los lunes
+offline_admin_monthly=El día 1 de cada mes
+offline_admin_time=Hora de actualización del marco
+offline_admin_sleep=Priorizar la sincronización con la pantalla apagada
+offline_admin_save=Guardar ajustes sin conexión
+offline_admin_progress=Progreso de la sincronización sin conexión
+offline_admin_clear=Vaciar la caché sin conexión
+offline_admin_start=Sincronizar ahora
+offline_admin_cancel=Cancelar la sincronización
+offline_admin_disabled=La caché sin conexión está desactivada.
+offline_admin_no_source=Configura una fuente de fotos.
+offline_admin_insert=Inserta una tarjeta microSD FAT32.
+offline_admin_syncing=Sincronizando. Descargadas: {downloaded}. Omitidas: {skipped}.
+offline_admin_estimate=Descarga estimada: {size}.
+offline_admin_cached=Fotos en caché: {count} · {size}
+offline_admin_playing=Reproducción sin conexión.
+offline_admin_last=Última sincronización: {date} (hora del marco).
+offline_admin_space=Tarjeta: {free} libres de {total}.
+offline_admin_unavailable=El estado de la caché sin conexión no está disponible.
+offline_admin_failed=No se pudieron actualizar las fotos sin conexión.
+offline_admin_invalid_album=Introduce el enlace o ID de un álbum de Immich.
+offline_admin_confirm=¿Eliminar de la tarjeta SD las copias sin conexión de esta fuente de fotos?

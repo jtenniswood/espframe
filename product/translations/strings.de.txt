@@ -1,4 +1,4 @@
-# Static physical-display text only. Keep keys unchanged.\n escapes a line break.
+# Static display and offline admin text. Keep keys and placeholders unchanged.
 booting=Startet
 initializing_display=Display wird initialisiert
 connecting_to_wifi=Verbindung mit WLAN
@@ -78,3 +78,39 @@ memories_unavailable=An diesem Tag konnte nicht geladen werden
 check_photo_filters=Fotofilter prüfen
 no_photos=Keine Fotos gefunden
 waiting_for_photo_pair=Warten auf ein Fotopaar
+
+# Offline photo controls in the native web admin
+offline_admin_title=Offline-Fotos
+offline_admin_enable=Offline-Cache aktivieren
+offline_admin_source=Fotoquelle für Offline-Wiedergabe
+offline_admin_current=Aktuelle Fotoauswahl
+offline_admin_album=Ausgewähltes Album
+offline_admin_album_input=Link oder ID des Immich-Albums
+offline_admin_limit=Cache-Limit
+offline_admin_available=Verfügbarer Speicherplatz
+offline_admin_frequency=Aktualisierungshäufigkeit
+offline_admin_manual=Manuell
+offline_admin_hourly=Stündlich
+offline_admin_daily=Täglich
+offline_admin_weekly=Montags
+offline_admin_monthly=Monatlich am Ersten
+offline_admin_time=Aktualisierungszeit am Rahmen
+offline_admin_sleep=Bei ausgeschaltetem Bildschirm bevorzugt synchronisieren
+offline_admin_save=Offline-Einstellungen speichern
+offline_admin_progress=Fortschritt der Offline-Synchronisierung
+offline_admin_clear=Offline-Cache leeren
+offline_admin_start=Jetzt synchronisieren
+offline_admin_cancel=Synchronisierung abbrechen
+offline_admin_disabled=Der Offline-Cache ist deaktiviert.
+offline_admin_no_source=Richte eine Fotoquelle ein.
+offline_admin_insert=Setze eine FAT32-microSD-Karte ein.
+offline_admin_syncing=Synchronisierung läuft. Heruntergeladen: {downloaded}. Übersprungen: {skipped}.
+offline_admin_estimate=Geschätzter Download: {size}.
+offline_admin_cached=Fotos im Cache: {count} · {size}
+offline_admin_playing=Offline-Wiedergabe.
+offline_admin_last=Letzte Synchronisierung: {date} (Rahmenzeit).
+offline_admin_space=Karte: {free} von {total} frei.
+offline_admin_unavailable=Der Offline-Cache-Status ist nicht verfügbar.
+offline_admin_failed=Offline-Fotos konnten nicht aktualisiert werden.
+offline_admin_invalid_album=Gib einen Link oder die ID eines Immich-Albums ein.
+offline_admin_confirm=Offline-Kopien dieser Fotoquelle von der SD-Karte entfernen?

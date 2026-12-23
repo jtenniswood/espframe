@@ -1,4 +1,4 @@
-# Static physical-display text only. Keep keys unchanged.\n escapes a line break.
+# Static display and offline admin text. Keep keys and placeholders unchanged.
 booting=מפעיל
 initializing_display=מאתחל את התצוגה
 connecting_to_wifi=מתחבר לרשת Wi-Fi
@@ -78,3 +78,39 @@ memories_unavailable=לא ניתן לטעון תמונות מהיום הזה
 check_photo_filters=בדקו את מסנני התמונות
 no_photos=לא נמצאו תמונות
 waiting_for_photo_pair=ממתין לזוג תמונות
+
+# Offline photo controls in the native web admin
+offline_admin_title=תמונות במצב לא מקוון
+offline_admin_enable=הפעלת מטמון לא מקוון
+offline_admin_source=מקור התמונות למצב לא מקוון
+offline_admin_current=בחירת התמונות הנוכחית
+offline_admin_album=אלבום שנבחר
+offline_admin_album_input=קישור או מזהה של אלבום Immich
+offline_admin_limit=מגבלת נפח המטמון
+offline_admin_available=שטח פנוי
+offline_admin_frequency=תדירות העדכון
+offline_admin_manual=ידני
+offline_admin_hourly=מדי שעה
+offline_admin_daily=מדי יום
+offline_admin_weekly=בכל יום שני
+offline_admin_monthly=בראשון בכל חודש
+offline_admin_time=שעת העדכון במסגרת
+offline_admin_sleep=להעדיף סנכרון כשהמסך כבוי
+offline_admin_save=שמירת ההגדרות למצב לא מקוון
+offline_admin_progress=התקדמות הסנכרון
+offline_admin_clear=ניקוי המטמון הלא מקוון
+offline_admin_start=סנכרון עכשיו
+offline_admin_cancel=ביטול הסנכרון
+offline_admin_disabled=המטמון למצב לא מקוון כבוי.
+offline_admin_no_source=יש להגדיר מקור תמונות.
+offline_admin_insert=יש להכניס כרטיס microSD בפורמט FAT32.
+offline_admin_syncing=מתבצע סנכרון. הורדו: {downloaded}. דולגו: {skipped}.
+offline_admin_estimate=נפח ההורדה המשוער: {size}.
+offline_admin_cached=תמונות במטמון: {count} · {size}
+offline_admin_playing=מוצגות תמונות במצב לא מקוון.
+offline_admin_last=סנכרון אחרון: {date} (לפי שעון המסגרת).
+offline_admin_space=כרטיס: {free} פנויים מתוך {total}.
+offline_admin_unavailable=מצב המטמון הלא מקוון אינו זמין.
+offline_admin_failed=לא היה אפשר לעדכן את התמונות למצב לא מקוון.
+offline_admin_invalid_album=יש להזין קישור או מזהה של אלבום Immich.
+offline_admin_confirm=להסיר מכרטיס ה־SD את העותקים הלא מקוונים של מקור תמונות זה?

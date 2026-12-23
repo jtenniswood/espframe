@@ -1,4 +1,4 @@
-# Static physical-display text only. Keep keys unchanged.\n escapes a line break.
+# Static display and offline admin text. Keep keys and placeholders unchanged.
 booting=Booting
 initializing_display=Initializing display
 connecting_to_wifi=Connecting to WiFi
@@ -78,3 +78,39 @@ memories_unavailable=Couldn't load On This Day
 check_photo_filters=Check photo filters
 no_photos=No photos found
 waiting_for_photo_pair=Waiting for a photo pair
+
+# Offline photo controls in the native web admin
+offline_admin_title=Offline photos
+offline_admin_enable=Enable offline caching
+offline_admin_source=Offline photo source
+offline_admin_current=Current photo selection
+offline_admin_album=Selected album
+offline_admin_album_input=Immich album link or ID
+offline_admin_limit=Cache limit
+offline_admin_available=Available space
+offline_admin_frequency=Refresh frequency
+offline_admin_manual=Manual
+offline_admin_hourly=Hourly
+offline_admin_daily=Daily
+offline_admin_weekly=Weekly on Monday
+offline_admin_monthly=Monthly on the 1st
+offline_admin_time=Refresh time on the frame
+offline_admin_sleep=Prefer syncing while screen is off
+offline_admin_save=Save offline settings
+offline_admin_progress=Offline sync progress
+offline_admin_clear=Clear offline cache
+offline_admin_start=Sync now
+offline_admin_cancel=Cancel sync
+offline_admin_disabled=Offline caching is off.
+offline_admin_no_source=Set up a photo source.
+offline_admin_insert=Insert a FAT32 microSD card.
+offline_admin_syncing=Syncing. Downloaded: {downloaded}. Skipped: {skipped}.
+offline_admin_estimate=Estimated download: {size}.
+offline_admin_cached=Cached photos: {count} · {size}
+offline_admin_playing=Playing offline.
+offline_admin_last=Last sync: {date} (frame time).
+offline_admin_space=Card space: {free} free of {total}.
+offline_admin_unavailable=Offline cache status is unavailable.
+offline_admin_failed=Could not update offline photos.
+offline_admin_invalid_album=Enter an Immich album link or ID.
+offline_admin_confirm=Remove the offline copies for this photo source from the SD card?

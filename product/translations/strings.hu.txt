@@ -1,4 +1,4 @@
-# Static physical-display text only. Keep keys unchanged.\n escapes a line break.
+# Static display and offline admin text. Keep keys and placeholders unchanged.
 booting=Indítás
 initializing_display=Kijelző előkészítése
 connecting_to_wifi=Csatlakozás a Wi-Fi-hálózathoz
@@ -78,3 +78,39 @@ memories_unavailable=Az Ezen a napon nézet nem tölthető be
 check_photo_filters=Ellenőrizze a fényképszűrőket
 no_photos=Nem találhatók fényképek
 waiting_for_photo_pair=Várakozás egy fényképpárra
+
+# Offline photo controls in the native web admin
+offline_admin_title=Offline fényképek
+offline_admin_enable=Offline gyorsítótár engedélyezése
+offline_admin_source=Offline fényképek forrása
+offline_admin_current=Jelenlegi fényképválogatás
+offline_admin_album=Kiválasztott album
+offline_admin_album_input=Immich-album hivatkozása vagy azonosítója
+offline_admin_limit=Gyorsítótár méretkorlátja
+offline_admin_available=Szabad hely
+offline_admin_frequency=Frissítés gyakorisága
+offline_admin_manual=Kézi
+offline_admin_hourly=Óránként
+offline_admin_daily=Naponta
+offline_admin_weekly=Hétfőnként
+offline_admin_monthly=Minden hónap első napján
+offline_admin_time=Frissítési idő a képkereten
+offline_admin_sleep=Szinkronizálás lehetőleg kikapcsolt kijelzőnél
+offline_admin_save=Offline beállítások mentése
+offline_admin_progress=Offline szinkronizálás állapota
+offline_admin_clear=Offline gyorsítótár törlése
+offline_admin_start=Szinkronizálás most
+offline_admin_cancel=Szinkronizálás megszakítása
+offline_admin_disabled=Az offline gyorsítótár ki van kapcsolva.
+offline_admin_no_source=Állítson be egy fényképforrást.
+offline_admin_insert=Helyezzen be egy FAT32 formátumú microSD-kártyát.
+offline_admin_syncing=Szinkronizálás. Letöltve: {downloaded}. Kihagyva: {skipped}.
+offline_admin_estimate=Becsült letöltési méret: {size}.
+offline_admin_cached=Fényképek a gyorsítótárban: {count} · {size}
+offline_admin_playing=Megjelenítés offline módban.
+offline_admin_last=Utolsó szinkronizálás: {date} (a képkeret ideje).
+offline_admin_space=A kártyán {free} szabad, összesen {total}.
+offline_admin_unavailable=Az offline gyorsítótár állapota nem érhető el.
+offline_admin_failed=Az offline fényképeket nem sikerült frissíteni.
+offline_admin_invalid_album=Adja meg egy Immich-album hivatkozását vagy azonosítóját.
+offline_admin_confirm=Törli e fényképforrás offline másolatait az SD-kártyáról?

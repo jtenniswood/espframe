@@ -1,4 +1,4 @@
-# Static physical-display text only. Keep keys unchanged.\n escapes a line break.
+# Static display and offline admin text. Keep keys and placeholders unchanged.
 booting=Zagon
 initializing_display=Priprava zaslona
 connecting_to_wifi=Povezovanje z omrežjem Wi-Fi
@@ -78,3 +78,39 @@ memories_unavailable=Fotografij Na ta dan ni bilo mogoče naložiti
 check_photo_filters=Preverite filtre fotografij
 no_photos=Ni najdenih fotografij
 waiting_for_photo_pair=Čakanje na par fotografij
+
+# Offline photo controls in the native web admin
+offline_admin_title=Fotografije brez povezave
+offline_admin_enable=Omogoči predpomnjenje brez povezave
+offline_admin_source=Vir fotografij brez povezave
+offline_admin_current=Trenutni izbor fotografij
+offline_admin_album=Izbrani album
+offline_admin_album_input=Povezava ali ID albuma Immich
+offline_admin_limit=Omejitev predpomnilnika
+offline_admin_available=Razpoložljivi prostor
+offline_admin_frequency=Pogostost osveževanja
+offline_admin_manual=Ročno
+offline_admin_hourly=Vsako uro
+offline_admin_daily=Dnevno
+offline_admin_weekly=Vsak ponedeljek
+offline_admin_monthly=Prvega v mesecu
+offline_admin_time=Čas osveževanja na okvirju
+offline_admin_sleep=Prednostno sinhroniziraj pri izklopljenem zaslonu
+offline_admin_save=Shrani nastavitve za uporabo brez povezave
+offline_admin_progress=Napredek sinhronizacije
+offline_admin_clear=Počisti predpomnilnik za uporabo brez povezave
+offline_admin_start=Sinhroniziraj zdaj
+offline_admin_cancel=Prekliči sinhronizacijo
+offline_admin_disabled=Predpomnjenje brez povezave je izklopljeno.
+offline_admin_no_source=Nastavite vir fotografij.
+offline_admin_insert=Vstavite kartico microSD, oblikovano v FAT32.
+offline_admin_syncing=Sinhronizacija poteka. Preneseno: {downloaded}. Preskočeno: {skipped}.
+offline_admin_estimate=Ocenjena velikost prenosa: {size}.
+offline_admin_cached=Fotografije v predpomnilniku: {count} · {size}
+offline_admin_playing=Predvajanje brez povezave.
+offline_admin_last=Zadnja sinhronizacija: {date} (čas okvirja).
+offline_admin_space=Na kartici je prosto {free} od {total}.
+offline_admin_unavailable=Stanje predpomnilnika brez povezave ni na voljo.
+offline_admin_failed=Fotografij za uporabo brez povezave ni bilo mogoče posodobiti.
+offline_admin_invalid_album=Vnesite povezavo ali ID albuma Immich.
+offline_admin_confirm=Odstranim kopije fotografij iz tega vira s kartice SD?
