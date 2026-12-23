@@ -99,6 +99,10 @@ void OfflineAlbumCache::disable() {
 
 bool OfflineAlbumCache::take_key_revocation() { return std::exchange(this->key_revoked_, false); }
 
+OfflineAlbumCache::CatalogueChange OfflineAlbumCache::take_catalogue_change() {
+  return std::exchange(this->catalogue_change_, CatalogueChange::None);
+}
+
 bool OfflineAlbumCache::check_card_(OfflineSyncScheduler::Moment now) {
   if (this->card_.status() == ESP_OK) {
     this->next_card_check_at_ = now + card_check_interval;
@@ -128,7 +132,7 @@ bool OfflineAlbumCache::mount_(const OfflineCachePreferences &preferences) {
   this->recent_.emplace(path + "/RECENT");
   this->recent_->open(this->scope_);
   this->files_.emplace(path);
-  this->sync_.emplace(*this->catalog_, *this->files_, this->interrupted_);
+  this->sync_.emplace(*this->catalog_, *this->files_, this->interrupted_, this->observer_);
   if (const auto minute = this->catalog_->completed_minute(); minute != 0) {
     this->scheduler_.restore_completed_slot(OfflineSyncSlot{std::chrono::minutes{minute}});
     offline_photo_last_sync_minute = this->catalog_->count() ? minute : 0;
@@ -148,6 +152,8 @@ bool OfflineAlbumCache::mount_(const OfflineCachePreferences &preferences) {
 }
 
 void OfflineAlbumCache::close_() {
+  if (this->catalog_)
+    this->catalogue_change_ = CatalogueChange::Withdrawn;
   if (this->sync_)
     this->sync_->abort();
   this->sync_.reset();
@@ -238,6 +244,8 @@ void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool conne
       const auto slot = local ? offline_sync_slot(*local, preferences.schedule) : std::nullopt;
       const auto minute = slot ? static_cast<uint32_t>(slot->time_since_epoch().count()) : 0;
       const bool recent_cleared = this->recent_->begin(this->scope_) && this->recent_->publish(minute);
+      if (recent_cleared)
+        this->catalogue_change_ = CatalogueChange::Withdrawn;
       if (recent_cleared && this->catalog_->begin(this->scope_) && this->catalog_->publish(minute)) {
         this->scheduler_.restore_completed_slot(slot);
         this->clear_pending_ = !(this->catalog_->remove_backup() && this->recent_->remove_backup());
@@ -357,6 +365,8 @@ void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool conne
     if ((result == Step::Complete || this->sync_->rolling_refresh()) && this->recent_->count() &&
         this->recent_->begin(this->scope_))
       this->recent_->publish();
+    if (this->catalogue_change_ != CatalogueChange::Withdrawn)
+      this->catalogue_change_ = this->recent_->count() ? CatalogueChange::RefreshedWithRecent : CatalogueChange::Refreshed;
     this->publish_cache_status_();
     ESP_LOGI(tag, "Album synced: %" PRIu32 " photos, %" PRIu32 " downloaded, %" PRIu32 " skipped",
              this->catalog_->count(), this->sync_->downloaded(), this->sync_->skipped());
@@ -513,7 +523,12 @@ std::optional<CaptureDateRange> OfflineAlbumCache::playback_dates(std::optional<
 
 std::optional<OfflinePhoto> OfflineAlbumCache::at_(uint32_t index) {
   const auto synced = this->catalog_->count();
-  return index < synced ? this->catalog_->photo(index) : this->recent_->photo(index - synced);
+  if (index < synced)
+    return this->catalog_->photo(index);
+  auto photo = this->recent_->photo(index - synced);
+  if (photo)
+    photo->recent = true;
+  return photo;
 }
 
 std::optional<OfflinePhoto> OfflineAlbumCache::next(PhotoOrientation orientation, CaptureDateRange dates) {

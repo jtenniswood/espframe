@@ -27,7 +27,10 @@ inline std::atomic<uint32_t> offline_photo_card_free_mib{};
 // interrupt a transfer through the load queue's shared atomic flag.
 class OfflineAlbumCache {
  public:
-  explicit OfflineAlbumCache(const std::atomic<bool> &interrupted) : interrupted_(interrupted) {}
+  enum class CatalogueChange { None, Refreshed, RefreshedWithRecent, Withdrawn };
+
+  explicit OfflineAlbumCache(const std::atomic<bool> &interrupted, OfflineSyncObserver observer = {})
+      : interrupted_(interrupted), observer_(observer) {}
 
   void configure(const PhotoSource &source, const PhotoFilters &filters, const CaptureDateSettings &dates,
                  std::string_view url, std::string_view key, uint32_t reset_epoch, uint32_t access_epoch = 0);
@@ -43,6 +46,7 @@ class OfflineAlbumCache {
                 std::optional<OfflineSyncSlot> local = {});
   uint32_t count() const;
   bool take_key_revocation();
+  CatalogueChange take_catalogue_change();
 
  private:
   void publish_cache_status_() const;
@@ -65,6 +69,8 @@ class OfflineAlbumCache {
   void card_lost_(OfflineSyncScheduler::Moment now);
 
   const std::atomic<bool> &interrupted_;
+  OfflineSyncObserver observer_;
+  CatalogueChange catalogue_change_{};
   SdCard card_;
   std::optional<OfflineCatalog> catalog_;
   std::optional<OfflineCatalog> recent_;

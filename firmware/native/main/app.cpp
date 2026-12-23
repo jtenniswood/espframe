@@ -396,6 +396,7 @@ class SlideLoader {
   bool yield_requested() const { return this->cancelled_.load(); }
 #if NATIVE_OFFLINE_PHOTOS
   bool has_offline_photos() const { return this->source_.has_offline_photos(); }
+  uint32_t offline_generation() const { return this->source_.offline_generation(); }
   void interrupt_offline_work() { this->source_.defer_offline_work(); }
 #endif
   bool promote_preview() {
@@ -676,7 +677,7 @@ void run(void *) {
   static std::array<PhotoCaption, SlideCache::capacity> captions;
   std::array<bool, SlideCache::capacity> paired_slots{};
 #if NATIVE_OFFLINE_PHOTOS
-  std::array<bool, SlideCache::capacity> offline_slots{};
+  std::array<uint32_t, SlideCache::capacity> offline_slots{};
 #endif
   const std::span<const uint8_t> caption_glyphs{caption_atlas, static_cast<size_t>(caption_atlas_end - caption_atlas)};
   const std::span<const uint8_t> date_glyphs{date_atlas, static_cast<size_t>(date_atlas_end - date_atlas)};
@@ -1037,6 +1038,17 @@ void run(void *) {
                                    !controls.target_open() && last_control_progress == 0 &&
                                    !blend.pending() && !display.borrowing() &&
                                    display.presented_position() == center * viewport.width;
+#if NATIVE_OFFLINE_PHOTOS
+    const auto offline_generation = loader.offline_generation();
+    const auto retired_offline = [offline_generation](uint32_t generation) {
+      return generation && generation != offline_generation;
+    };
+    if (at_source_handoff) {
+      // Retain the current pixels until the next transition. Removed photos
+      // must not remain ready as neighbours after the catalogue is published.
+      cache.discard_ready_slots(center, [&](size_t slot) { return retired_offline(offline_slots[slot]); });
+    }
+#endif
     const bool discard_refresh = preparing_refresh &&
         (loader.yield_requested() || (preparing_rotation ? (*preparing_rotation != wanted_rotation || preparing != center)
                                                         : requested_revision != source_revision));
@@ -1046,7 +1058,16 @@ void run(void *) {
     // Leave a completed replacement in the queue while a gesture can still
     // see the old crop. A superseded replacement can be released immediately.
     if ((!preparing_refresh || can_accept_refresh || discard_refresh) && loader.poll(completion)) {
-      const bool ready = completion.result == SlideLoader::Result::Ready && !discard_refresh;
+      bool discard_result = discard_refresh;
+#if NATIVE_OFFLINE_PHOTOS
+      auto slot_generation = completion.presentation.offline_generation;
+      discard_result |= slot_generation && slot_generation != loader.offline_generation();
+      if (completion.rotation_fallback) {
+        if (const auto previous = cache.ready_slot(completion.lease.slide))
+          slot_generation = offline_slots[*previous];
+      }
+#endif
+      const bool ready = completion.result == SlideLoader::Result::Ready && !discard_result;
       const bool next_candidate = completion.result == SlideLoader::Result::NextCandidate;
       const bool caption_only = completion.preparation == Preparation::CaptionOnly;
       const bool refining = completion.preparation == Preparation::RefineThumbnail;
@@ -1058,12 +1079,12 @@ void run(void *) {
       if constexpr (trace_enabled) {
         if (!caption_only) {
           const auto outcome = ready ? RefillOutcome::Ready
-                               : completion.cancelled || discard_refresh ? RefillOutcome::Cancelled : RefillOutcome::Retry;
+                               : completion.cancelled || discard_result ? RefillOutcome::Cancelled : RefillOutcome::Retry;
           trace.refill(esp_timer_get_time(), refill_started_us, slide, outcome);
         }
       }
       const bool time_available = local_time_ready && completion.source_status == PhotoSourceStatus::WaitingForTime;
-      retries[slide % retries.size()] = ready || completion.cancelled || discard_refresh || time_available
+      retries[slide % retries.size()] = ready || completion.cancelled || discard_result || time_available
                                            ? SlideRetry{}
                                            : SlideRetry::after(slide, now, completion.connection, next_candidate && !refining);
       if constexpr (trial_immich) {
@@ -1074,7 +1095,7 @@ void run(void *) {
         captions[completion.lease.slot] = completion.presentation.caption;
         paired_slots[completion.lease.slot] = completion.presentation.paired;
 #if NATIVE_OFFLINE_PHOTOS
-        offline_slots[completion.lease.slot] = completion.presentation.offline;
+        offline_slots[completion.lease.slot] = slot_generation;
 #endif
         if constexpr (trial_detail_metrics) {
           if (completion.presentation.thumbnail)
@@ -1090,7 +1111,7 @@ void run(void *) {
             record_live_trial_photo(static_cast<uint32_t>(esp_timer_get_time() / 1000));
         }
       }
-      const bool completed_source_work = completion.source_ready && !discard_refresh && !caption_only && !refining;
+      const bool completed_source_work = completion.source_ready && !discard_result && !caption_only && !refining;
       if (completed_source_work) {
         first_photo = completion.first_photo;
         next_photo = completion.next_photo;
@@ -1120,7 +1141,7 @@ void run(void *) {
           if (!showed_photo || source_anchor >= 0)
             initial_photo_timeout.observe(now, ready, completion.response);
         }
-        if (completion.lease.replacement && !discard_refresh) {
+        if (completion.lease.replacement && !discard_result) {
           if (next_candidate && !refining) {
             if (caption_only)
               cache.stop_caption_details(slide);

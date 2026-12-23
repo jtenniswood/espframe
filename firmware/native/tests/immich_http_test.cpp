@@ -342,7 +342,13 @@ int main(int argc, char **argv) {
   assert(fs::create_directory(directory));
   OfflineCatalog catalog{directory.string()};
   OfflinePreviewFiles files{directory.string()};
-  OfflineAlbumSync sync{catalog, files, cancelled};
+  std::vector<OfflinePhoto> appended;
+  const OfflineSyncObserver observer{
+      &appended,
+      [](void *context) { static_cast<std::vector<OfflinePhoto> *>(context)->clear(); },
+      [](void *context, const OfflinePhoto &photo) { static_cast<std::vector<OfflinePhoto> *>(context)->push_back(photo); },
+  };
+  OfflineAlbumSync sync{catalog, files, cancelled, observer};
   const OfflineScope scope{1};
   catalog.open(scope);
   const PhotoSource album{PhotoSourceMode::Album, "c48e2980-18ac-4d7d-876a-a636759a1aec"};
@@ -413,6 +419,8 @@ int main(int argc, char **argv) {
   assert(start() && run() == OfflineAlbumSync::Result::Complete && responses.empty());
   assert(catalog.count() == 1 && sync.downloaded() == 0);
   assert(std::string_view{catalog.photo(0)->id.data()}.starts_with("b3b3"));
+  assert(appended.size() == 1 && appended[0].id == catalog.photo(0)->id &&
+         appended[0].revision == catalog.photo(0)->revision);
 
   responses = {{version}, {first}};
   assert(start(3) && run() == OfflineAlbumSync::Result::Limited && responses.empty());
@@ -504,7 +512,7 @@ int main(int argc, char **argv) {
   assert(fs::create_directory(roll_directory));
   OfflineCatalog roll_catalog{roll_directory.string()};
   OfflinePreviewFiles roll_files{roll_directory.string()};
-  OfflineAlbumSync roll_sync{roll_catalog, roll_files, cancelled};
+  OfflineAlbumSync roll_sync{roll_catalog, roll_files, cancelled, observer};
   roll_catalog.open(library_scope);
   assert(roll_catalog.begin(library_scope));
   constexpr uint32_t original = 40;
@@ -555,6 +563,9 @@ int main(int argc, char **argv) {
   assert(roll_catalog.completed_minute() == 6 && roll_catalog.count() == original);
   assert(roll_sync.downloaded() == 1 && roll_sync.skipped() == 1);
   assert(roll_catalog.photo(1)->id == first_old && roll_catalog.photo(original - 1)->id == penultimate);
+  assert(appended.size() == roll_catalog.count());
+  for (uint32_t i = 0; i < roll_catalog.count(); ++i)
+    assert(appended[i].id == roll_catalog.photo(i)->id && appended[i].revision == roll_catalog.photo(i)->revision);
 
   const auto updated = "[{\"id\":\"" + std::string(first_old.data()) +
                        R"(","updatedAt":"2026-12-25T07:00:00Z"}])";

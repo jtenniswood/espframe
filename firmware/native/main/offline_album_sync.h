@@ -8,15 +8,22 @@
 
 namespace espframe::native {
 
+struct OfflineSyncObserver {
+  void *context{};
+  void (*started)(void *){};
+  void (*appended)(void *, const OfflinePhoto &){};
+};
+
 // One call advances one request, one preview, or the catalogue commit.
 // The worker can give playback priority between calls.
 class OfflineAlbumSync {
  public:
   enum class Result { Progress, Paused, Complete, Limited, Retry, Unauthorized, KeyRevoked, CardError, Cancelled };
 
-  OfflineAlbumSync(OfflineCatalog &catalog, OfflinePreviewFiles &files, const std::atomic<bool> &interrupted)
+  OfflineAlbumSync(OfflineCatalog &catalog, OfflinePreviewFiles &files, const std::atomic<bool> &interrupted,
+                   OfflineSyncObserver observer = {})
       : catalog_(catalog), files_(files), interrupted_(interrupted), http_(interrupted, "x-api-key", true),
-        seen_(catalog.directory()) {}
+        seen_(catalog.directory()), observer_(observer) {}
 
   bool start(const OfflineScope &scope, const PhotoSource &source, std::string url, std::string key,
              uint64_t byte_limit, PhotoFilters filters = {}, CaptureDateRange dates = {},
@@ -53,6 +60,7 @@ class OfflineAlbumSync {
   const std::atomic<bool> &interrupted_;
   ImmichHttp http_;
   OfflineUnionIndex seen_;
+  OfflineSyncObserver observer_;
   PhotoSource source_;
   PhotoFilters filters_;
   CaptureDateRange dates_;

@@ -44,7 +44,7 @@ class ImmichSource {
     bool thumbnail_pair{};
     bool paired{};
 #if NATIVE_OFFLINE_PHOTOS
-    bool offline{};
+    uint32_t offline_generation{};
 #endif
   };
 
@@ -71,6 +71,7 @@ class ImmichSource {
   void defer_offline_work() { this->offline_interrupted_ = true; }
   void allow_offline_work() { this->offline_interrupted_ = false; }
   void service_offline(bool may_sync = true);
+  uint32_t offline_generation() const { return this->offline_generation_.load(); }
   bool has_offline_photos() const {
     return active_offline_developer_features.load() &&
            OfflineCachePreferences::unpack(active_offline_preferences.load()).enabled &&
@@ -88,6 +89,7 @@ class ImmichSource {
   };
 
 #if NATIVE_OFFLINE_PHOTOS
+  void apply_offline_catalogue_change_();
   bool load_offline_access_();
   void observe_offline_access_(bool revoked);
   PrepareResult prepare_offline_(SlideIndex slide, uint16_t *panel, const OfflinePhoto &photo,
@@ -169,7 +171,14 @@ class ImmichSource {
 #if NATIVE_OFFLINE_PHOTOS
   std::atomic<bool> offline_interrupted_{};
   std::atomic<bool> offline_available_{};
-  OfflineAlbumCache offline_{offline_interrupted_};
+  std::atomic<uint32_t> offline_generation_{1};
+  OfflineAlbumCache offline_{offline_interrupted_, {
+      &history_,
+      [](void *context) { static_cast<PhotoHistory *>(context)->begin_offline_refresh(); },
+      [](void *context, const OfflinePhoto &photo) {
+        static_cast<PhotoHistory *>(context)->confirm_offline_preview(photo.id, photo.revision);
+      },
+  }};
   OfflineAccess offline_access_;
   int64_t next_online_attempt_{};
   bool offline_rejected_{};

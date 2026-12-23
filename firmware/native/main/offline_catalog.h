@@ -16,6 +16,7 @@ struct OfflinePhoto {
   // The file name combines the asset ID and this content revision.
   uint64_t revision{};
   uint32_t bytes{};
+  bool recent{};  // Runtime provenance; catalogue records do not store it.
 };
 
 using OfflineScope = std::array<uint8_t, 32>;

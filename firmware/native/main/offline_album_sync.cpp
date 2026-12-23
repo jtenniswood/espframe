@@ -88,6 +88,8 @@ bool OfflineAlbumSync::start(const OfflineScope &scope, const PhotoSource &sourc
   this->estimate_pending_ = !this->catalog_.has_snapshot() && source.mode != PhotoSourceMode::Memories;
   this->listing_started_ = false;
   this->running_ = true;
+  if (this->observer_.started)
+    this->observer_.started(this->observer_.context);
   return true;
 }
 
@@ -262,6 +264,8 @@ Result OfflineAlbumSync::keep_previous_(std::span<uint8_t> work) {
       photo->metadata.capture_day = match.capture_day;
     if (!this->catalog_.append(*photo))
       return Result::CardError;
+    if (this->observer_.appended)
+      this->observer_.appended(this->observer_.context, *photo);
     ++this->photos_;
     this->bytes_ += photo->bytes;
   }
@@ -356,6 +360,8 @@ Result OfflineAlbumSync::preview_(const ImmichPhoto &asset, std::span<uint8_t> w
 
   if (!this->catalog_.append(photo))
     return Result::CardError;
+  if (this->observer_.appended)
+    this->observer_.appended(this->observer_.context, photo);
   if (this->rolling_target_)
     this->rolling_added_.push_back(photo.id);
   ++this->photos_;

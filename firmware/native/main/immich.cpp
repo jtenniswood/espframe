@@ -942,7 +942,22 @@ void ImmichSource::observe_offline_access_(bool revoked) {
   }
 }
 
+void ImmichSource::apply_offline_catalogue_change_() {
+  using Change = OfflineAlbumCache::CatalogueChange;
+  const auto change = this->offline_.take_catalogue_change();
+  if (change == Change::None)
+    return;
+  if (change == Change::Withdrawn) {
+    this->pending_offline_photo_.reset();
+    this->history_.revoke_offline_previews();
+  } else {
+    this->history_.finish_offline_refresh(change == Change::RefreshedWithRecent, this->feed_().requires_portrait_pair());
+  }
+  ++this->offline_generation_;
+}
+
 void ImmichSource::service_offline(bool may_sync) {
+  this->apply_offline_catalogue_change_();
   const auto preferences = OfflineCachePreferences::unpack(active_offline_preferences.load());
   if (!active_offline_developer_features.load() || !preferences.enabled) {
     this->offline_available_ = false;
@@ -950,6 +965,7 @@ void ImmichSource::service_offline(bool may_sync) {
     if (this->offline_configured_)
       this->offline_.disable();
     this->offline_configured_ = false;
+    this->apply_offline_catalogue_change_();
     return;
   }
   if (this->offline_rejected_ || !this->load_offline_access_() || this->offline_access_.blocked()) {
@@ -972,6 +988,7 @@ void ImmichSource::service_offline(bool may_sync) {
                              override_album ? CaptureDateSettings{} : feed.capture_dates,
                              connection.immich_url, connection.immich_key, this->settings_.reset_epoch,
                              this->offline_access_.epoch());
+    this->apply_offline_catalogue_change_();
     this->offline_configured_ = true;
     this->offline_available_ = this->offline_.count() != 0;
     if (override_album)
@@ -998,11 +1015,10 @@ void ImmichSource::service_offline(bool may_sync) {
                                                                                                    ? memory_capacity : search_capacity}
                                                                         : std::span<uint8_t>{};
   this->offline_.service(slot, connected, frame_status.read().screen == ScreenState::Asleep, may_sync, work, preferences);
-  if (this->offline_.take_key_revocation()) {
+  if (this->offline_.take_key_revocation())
     this->observe_offline_access_(true);
-    return;
-  }
-  this->offline_available_ = this->offline_.count() != 0;
+  this->apply_offline_catalogue_change_();
+  this->offline_available_ = !this->offline_rejected_ && this->offline_.count() != 0;
 }
 
 ImmichSource::PrepareResult ImmichSource::prepare_offline_(SlideIndex slide, uint16_t *panel,
@@ -1058,14 +1074,19 @@ ImmichSource::PrepareResult ImmichSource::prepare_offline_(SlideIndex slide, uin
 
   this->describe_slide_(presentation, photo.metadata, rotation, clock.time);
   presentation.paired = paired;
-  presentation.offline = true;
+  presentation.offline_generation = this->offline_generation();
   this->response_ = ImmichResponse::Unreachable;
   this->source_status_ = PhotoSourceStatus::None;
-  if (!replacement && slide == this->history_.next()) {
-    this->history_.append({.primary = photo.id, .companion = paired ? companion->id : AssetId{},
+  if (!replacement) {
+    const PhotoSlide frame{.primary = photo.id, .companion = paired ? companion->id : AssetId{},
                            .metadata = photo.metadata, .offline_revision = photo.revision, .offline_bytes = photo.bytes,
                            .offline_companion_revision = paired ? companion->revision : 0,
-                           .offline_companion_bytes = paired ? companion->bytes : 0});
+                           .offline_companion_bytes = paired ? companion->bytes : 0,
+                           .offline_recent = photo.recent, .offline_companion_recent = paired && companion->recent};
+    if (slide == this->history_.next())
+      this->history_.append(frame);
+    else if (auto *existing = this->history_.find(slide))
+      *existing = frame;
   }
   return PrepareResult::Ready;
 }
@@ -1088,7 +1109,8 @@ ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *pa
   auto *existing = this->history_.find(slide);
   const bool remembered = existing != nullptr && existing->primary[0] != '\0';
 #if NATIVE_OFFLINE_PHOTOS
-  if (this->has_offline_photos() && !this->offline_rejected_ && remembered && existing->offline_bytes) {
+  const bool offline_history = remembered && existing->offline_bytes;
+  if (this->has_offline_photos() && !this->offline_rejected_ && offline_history) {
     const auto companion = existing->offline_companion_bytes
                                ? std::optional{OfflinePhoto{.id = existing->companion,
                                                             .revision = existing->offline_companion_revision,
@@ -1113,7 +1135,7 @@ ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *pa
                                ? this->offline_.companion(*photo, feed.portrait_pairing_days(), *dates) : std::nullopt;
     return this->prepare_offline_(slide, panel, *photo, companion, replacement, presentation, rotation);
   };
-  if (!remembered && !replacement && this->has_offline_photos() &&
+  if ((!remembered || offline_history) && !replacement && this->has_offline_photos() &&
       (this->network_.photo_connection() == 0 || esp_timer_get_time() < this->next_online_attempt_)) {
     const auto result = try_offline();
     if (result != PrepareResult::NextCandidate)
@@ -1165,6 +1187,7 @@ ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *pa
     frame.metadata = seed.metadata;
 #if NATIVE_OFFLINE_PHOTOS
     frame.offline_revision = seed.preview_revision;
+    frame.online_selection_generation = this->offline_generation();
 #endif
   }
 
@@ -1301,7 +1324,10 @@ ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *pa
       this->preview_promotable_.store(true, std::memory_order_release);
     uint64_t cache_revision = 0;
 #if NATIVE_OFFLINE_PHOTOS
-    cache_revision = frame.offline_revision;
+    // Reuse exact previews for server selections made since the last
+    // publication. Offline playback history is checked at publication time.
+    if (frame.online_selection_generation == this->offline_generation())
+      cache_revision = frame.offline_revision;
 #endif
     const auto status = this->load_preview_(frame.primary, primary, primary_target, 0, !rotating, lookahead, rotating,
                                             cache_revision);
@@ -1416,7 +1442,8 @@ ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *pa
   if (!remembered && frame.companion[0] != '\0')
     std::erase_if(this->pending_, [&](const ImmichPhoto &photo) { return photo.id == frame.companion; });
 #if NATIVE_OFFLINE_PHOTOS
-  if (!prepared && !thumbnail && this->offline_album_override_.empty() && active_offline_developer_features.load() &&
+  if (frame.online_selection_generation == this->offline_generation() && !prepared && !thumbnail &&
+      this->offline_album_override_.empty() && active_offline_developer_features.load() &&
       OfflineCachePreferences::unpack(active_offline_preferences.load()).enabled &&
       !this->previews_.find(frame.primary).empty())
     this->pending_offline_photo_ = OfflinePhoto{.id = frame.primary, .metadata = frame.metadata,

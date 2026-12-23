@@ -105,6 +105,25 @@ int main() {
   assert(replacement && cache.complete(*replacement, true));
   assert(cache.find(4) == anchor && cache.find(5) == replacement->pixels);
 
+  // An offline catalogue refresh releases only obsolete ready neighbours.
+  SlideCache offline{buffers};
+  const auto offline_left = offline.reserve(3, 3, 6);
+  const auto offline_center = offline.reserve(4, 3, 6);
+  const auto live_right = offline.reserve(5, 3, 6);
+  const auto loading = offline.reserve(6, 3, 6);
+  assert(offline_left && offline_center && live_right && loading);
+  assert(offline.complete(*offline_left, true) && offline.complete(*offline_center, true));
+  assert(offline.complete(*live_right, true));
+  const auto borrowed = offline.pin_ready(3);
+  assert(borrowed);
+  const auto discard = [&](size_t slot) { return slot != live_right->slot; };
+  offline.discard_ready_slots(4, discard);
+  assert(!offline.find(3) && offline.find(4) && offline.find(5));
+  assert(!offline.is_current(3, *borrowed) && offline.release(*borrowed));
+  assert(offline.complete(*loading, true));
+  offline.discard_ready_slots(5, discard);
+  assert(!offline.find(4) && offline.find(5) && !offline.find(6));
+
   uint16_t roomy_pixels[SlideCache::capacity]{};
   for (size_t slot = 0; slot < buffers.size(); ++slot)
     buffers[slot] = &roomy_pixels[slot];
