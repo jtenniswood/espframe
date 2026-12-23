@@ -1,4 +1,4 @@
-#include "offline_sync_schedule.h"
+#include "offline_cache_preferences.h"
 
 #include <cassert>
 
@@ -48,4 +48,15 @@ int main() {
   assert(scheduler.start(manual, {}, now, true, false));
   scheduler.finish(Result::Cancelled, now);
   assert(scheduler.state(manual, {}, now, true, false) == State::Idle);
+
+  CaptureDateSettings relative{.enabled = true, .relative = true, .from = {}, .through = {}, .years = false};
+  const auto cached_day = sys_days{year{2024}/3/31};
+  const auto cached_minute = duration_cast<minutes>(cached_day.time_since_epoch()).count() + 1439;
+  const auto expected_first = sys_days{year{2024}/2/29};
+  assert(resolve_offline_dates(relative, {}, cached_minute) == (CaptureDateRange{expected_first, cached_day}));
+  assert(resolve_offline_dates(relative, cached_day + days{1}, cached_minute) ==
+         (CaptureDateRange{sys_days{year{2024}/3/1}, sys_days{year{2024}/4/1}}));
+  assert(!resolve_offline_dates(relative, {}, 0));
+  const CaptureDateSettings fixed{.enabled = true, .from = "2024-02-29", .through = "2024-03-31"};
+  assert(resolve_offline_dates(fixed, {}, 0) == (CaptureDateRange{expected_first, cached_day}));
 }

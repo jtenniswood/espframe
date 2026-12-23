@@ -419,7 +419,7 @@ void OfflineAlbumCache::publish_sync_status_() const {
 }
 
 bool OfflineAlbumCache::remember(OfflinePhoto photo, std::span<const uint8_t> data,
-                                 const OfflineCachePreferences &preferences) {
+                                 const OfflineCachePreferences &preferences, std::optional<OfflineSyncSlot> local) {
   if (!this->recent_ || !this->files_ || this->interrupted_ || data.empty() ||
       data.size() > OfflineCatalog::max_preview_bytes)
     return false;
@@ -475,10 +475,19 @@ bool OfflineAlbumCache::remember(OfflinePhoto photo, std::span<const uint8_t> da
     this->recent_->cancel();
     return false;
   }
-  const bool published = this->recent_->publish();
+  const auto minute = local ? static_cast<uint32_t>(local->time_since_epoch().count()) : this->recent_->completed_minute();
+  const bool published = this->recent_->publish(minute);
   this->cleanup_pending_ |= count >= recent_limit - 1;
   this->publish_cache_status_();
   return published;
+}
+
+std::optional<CaptureDateRange> OfflineAlbumCache::playback_dates(std::optional<std::chrono::sys_days> today) const {
+  if (this->source_.mode == PhotoSourceMode::Memories)
+    return CaptureDateRange{};
+  const uint32_t synced = this->catalog_ && this->catalog_->count() ? this->catalog_->completed_minute() : 0;
+  const uint32_t recent = this->recent_ && this->recent_->count() ? this->recent_->completed_minute() : 0;
+  return resolve_offline_dates(this->dates_, today, std::max(synced, recent));
 }
 
 std::optional<OfflinePhoto> OfflineAlbumCache::at_(uint32_t index) {

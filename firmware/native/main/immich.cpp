@@ -977,13 +977,6 @@ void ImmichSource::service_offline(bool may_sync) {
     if (override_album)
       this->pending_offline_photo_.reset();
   }
-  if (may_sync && this->pending_offline_photo_ && !this->offline_interrupted_) {
-    const auto photo = *this->pending_offline_photo_;
-    this->pending_offline_photo_.reset();
-    const auto encoded = this->previews_.find(photo.id);
-    if (!encoded.empty())
-      this->offline_.remember(photo, encoded, preferences);
-  }
   const auto local = local_clock_reading(std::time(nullptr));
   std::optional<OfflineSyncSlot> slot;
   if (local.time) {
@@ -991,6 +984,13 @@ void ImmichSource::service_offline(bool may_sync) {
     const auto &t = *local.time;
     slot = local_days{year{t.tm_year + 1900}/month{static_cast<unsigned>(t.tm_mon + 1)}/
                       day{static_cast<unsigned>(t.tm_mday)}} + hours{t.tm_hour} + minutes{t.tm_min};
+  }
+  if (may_sync && this->pending_offline_photo_ && !this->offline_interrupted_) {
+    const auto photo = *this->pending_offline_photo_;
+    this->pending_offline_photo_.reset();
+    const auto encoded = this->previews_.find(photo.id);
+    if (!encoded.empty())
+      this->offline_.remember(photo, encoded, preferences, slot);
   }
   const bool connected = this->network_.photo_connection() != 0;
   const auto work = may_sync && connected && this->allocate_download_() ? std::span{this->encoded_,
@@ -1103,9 +1103,7 @@ ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *pa
   }
   const auto try_offline = [&] {
     const auto &feed = this->feed_();
-    const auto dates = feed.photo_source.mode == PhotoSourceMode::Memories || !this->offline_album_override_.empty()
-                           ? std::optional{CaptureDateRange{}}
-                           : feed.capture_dates.resolve(feed.capture_dates.needs_time() ? local_today() : std::nullopt);
+    const auto dates = this->offline_.playback_dates(feed.capture_dates.needs_time() ? local_today() : std::nullopt);
     if (!dates)
       return PrepareResult::NextCandidate;
     const auto photo = this->offline_.next(feed.photo_orientation, *dates);
@@ -1145,9 +1143,11 @@ ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *pa
     const TrialStageTimer selection{TrialPreparationStage::Selection};
     if (!this->next_asset_(seed)) {
 #if NATIVE_OFFLINE_PHOTOS
+      const bool waiting_for_time = this->source_status_ == PhotoSourceStatus::WaitingForTime;
       if (!this->cancelled_ && this->has_offline_photos() &&
-          (this->response_ == ImmichResponse::Unreachable || this->response_ == ImmichResponse::RequestFailed)) {
-        this->next_online_attempt_ = esp_timer_get_time() + 10'000'000;
+          (waiting_for_time || this->response_ == ImmichResponse::Unreachable || this->response_ == ImmichResponse::RequestFailed)) {
+        if (!waiting_for_time)
+          this->next_online_attempt_ = esp_timer_get_time() + 10'000'000;
         const auto result = try_offline();
         if (result != PrepareResult::NextCandidate)
           return result;

@@ -34,11 +34,13 @@ class OfflineAlbumCache {
   void disable();
   void service(std::optional<OfflineSyncSlot> local, bool connected, bool screen_off, bool background,
                std::span<uint8_t> scratch, const OfflineCachePreferences &preferences);
+  std::optional<CaptureDateRange> playback_dates(std::optional<std::chrono::sys_days> today) const;
   std::optional<OfflinePhoto> next(PhotoOrientation orientation, CaptureDateRange dates);
   std::optional<OfflinePhoto> companion(const OfflinePhoto &primary, int pairing_days, CaptureDateRange dates);
   size_t read(const OfflinePhoto &photo, std::span<uint8_t> output);
   void report_bad_preview(const OfflinePhoto &photo);
-  bool remember(OfflinePhoto photo, std::span<const uint8_t> data, const OfflineCachePreferences &preferences);
+  bool remember(OfflinePhoto photo, std::span<const uint8_t> data, const OfflineCachePreferences &preferences,
+                std::optional<OfflineSyncSlot> local = {});
   uint32_t count() const;
   bool take_key_revocation();
 

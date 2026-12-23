@@ -1,5 +1,6 @@
 #pragma once
 
+#include "capture_date.h"
 #include "offline_sync_schedule.h"
 
 #include <atomic>
@@ -30,5 +31,15 @@ struct OfflineCachePreferences {
 };
 
 inline std::atomic<uint32_t> active_offline_preferences{OfflineCachePreferences{}.packed()};
+
+inline std::optional<CaptureDateRange> resolve_offline_dates(const CaptureDateSettings &settings,
+                                                            std::optional<std::chrono::sys_days> today,
+                                                            uint32_t last_cached_minute) {
+  if (!today && settings.needs_time() && last_cached_minute) {
+    using namespace std::chrono;
+    today = sys_days{floor<days>(minutes{last_cached_minute})};
+  }
+  return settings.resolve(today);
+}
 
 }  // namespace espframe::native
