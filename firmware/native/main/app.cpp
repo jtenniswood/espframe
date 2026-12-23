@@ -728,6 +728,7 @@ void run(void *) {
   bool local_time_ready = false;
   std::optional<uint8_t> setup_language;
   uint32_t setup_ipv4{};
+  auto setup_rotation = rotation;
   int64_t setup_dim_at{};
   PhotoSourceStatus source_status = PhotoSourceStatus::None;
   PhotoSourceStatus painted_source_status = PhotoSourceStatus::None;
@@ -969,15 +970,18 @@ void run(void *) {
         trace.frame(*scanout, submitted_stamp);
     }
 
+    bool preparing_with_setup = false;
     if constexpr (!esphome_trial) {
       const bool hotspot = network.setup_hotspot_active();
       const auto address = hotspot && network.busy() ? 0 : network.address().ipv4;
       const auto page = setup_page(hotspot, live, address);
-      if (page != SetupPage::None
 #if NATIVE_OFFLINE_PHOTOS
-          && !loader.has_offline_photos()
+      const auto setup = setup_display(page, loader.has_offline_photos(), showed_photo || cache.find(1));
+#else
+      const auto setup = setup_display(page, false, false);
 #endif
-      ) {
+      preparing_with_setup = setup == SetupDisplay::WhilePreparing;
+      if (setup != SetupDisplay::Hidden) {
         constexpr int64_t dim_delay_us = 120'000'000;
         if (!setup_language || setup_ipv4 != address) {
           setup_dim_at = now + dim_delay_us;
@@ -996,9 +1000,10 @@ void run(void *) {
             }
           }
         }
-        update_backlight(now, false, now >= setup_dim_at);
+        if (!preparing_with_setup)
+          update_backlight(now, false, now >= setup_dim_at);
         const auto language = active_device_language.load(std::memory_order_relaxed);
-        if (setup_language != language || setup_ipv4 != address) {
+        if (setup_language != language || setup_ipv4 != address || setup_rotation != rotation) {
           if (auto *output = display.writable_buffer()) {
             const StatusText text{{status_masks, static_cast<size_t>(status_masks_end - status_masks)}, language};
             if (page == SetupPage::Immich) {
@@ -1018,13 +1023,15 @@ void run(void *) {
               }
               setup_language = language;
               setup_ipv4 = address;
+              setup_rotation = rotation;
             }
           }
         }
-        display.wait_for_frame_or_tick();
-        continue;
-      }
-      if (setup_language) {
+        if (!preparing_with_setup) {
+          display.wait_for_frame_or_tick();
+          continue;
+        }
+      } else if (setup_language) {
         setup_language.reset();
         last_submitted = -1;
       }
@@ -1316,7 +1323,7 @@ void run(void *) {
     }
 
     now = esp_timer_get_time();
-    update_backlight(now, input.engaged() || !swipe.idle(), false);
+    update_backlight(now, input.engaged() || !swipe.idle(), preparing_with_setup && now >= setup_dim_at);
     if ((controls.target_open() || last_control_progress != 0) &&
         (!input.awake() || network.recovery_status() != NativeNetwork::RecoveryStatus::Off))
       controls.reset();
@@ -1459,6 +1466,12 @@ void run(void *) {
           submit(center, prefetch.nearby_window(), true, Preparation::CaptionOnly);
         }
       }
+    }
+    // A mounted catalogue may have no usable preview yet. Leave recovery
+    // instructions on screen while the usual loader prepares the first photo.
+    if (preparing_with_setup) {
+      display.wait_for_frame_or_tick();
+      continue;
     }
     const bool was_settling = swipe.settling();
     swipe.tick(now);

@@ -39,6 +39,13 @@ int main(int argc, char **argv) {
   static_assert(setup_page(false, true, home_ip) == SetupPage::None);
   static_assert(setup_page(true, true, home_ip) == SetupPage::None);
 
+  static_assert(setup_display(SetupPage::None, true, false) == SetupDisplay::Hidden);
+  static_assert(setup_display(SetupPage::Immich, false, false) == SetupDisplay::Exclusive);
+  static_assert(setup_display(SetupPage::Wifi, false, false) == SetupDisplay::Exclusive);
+  static_assert(setup_display(SetupPage::Wifi, true, false) == SetupDisplay::WhilePreparing);
+  static_assert(setup_display(SetupPage::Wifi, true, true) == SetupDisplay::Hidden);
+  static_assert(setup_display(SetupPage::Wifi, false, true) == SetupDisplay::Exclusive);
+
   RecoveryWindow recovery;
   assert(!recovery.change_at(true, false));
   recovery.update(0, false);
