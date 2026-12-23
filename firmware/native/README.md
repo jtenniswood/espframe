@@ -80,7 +80,7 @@ Repeat on V1, V2 and V3. Test without a card and with an unreadable card.
 Wi-Fi and playback should stay available after a mount failure. If power
 is lost during the write, remove the leftover `EFTEST.TMP` before repeating.
 
-### Test offline album playback
+### Test offline photo playback
 
 Build separately from the SD card diagnostic using ESP-IDF 6.1.1:
 
@@ -103,12 +103,12 @@ minute from the selected time. Weekly refreshes start on Monday and
 monthly refreshes start on the first day of the month.
 
 Wait for the cached photo count, then stop Immich, disconnect Wi-Fi, and
-restart the frame in separate tests. The album should keep playing in
+restart the frame in separate tests. The cached selection should keep playing in
 each case. Restore connectivity and check that online playback resumes.
 Add and remove photos in Immich and verify the refreshed cache. Cancel
 or power off during another refresh and verify that the previous
-playlist still opens. Use **Clear album cache** to remove cached copies
-for the selected album.
+playlist still opens. Use **Clear offline cache** to remove cached copies
+for the selected offline source.
 
 The test build stores readable copies of compressed previews in
 `ESPFRAME` on the card. Playback checks that the catalogue matches the
