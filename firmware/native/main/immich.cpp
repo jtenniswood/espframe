@@ -5,6 +5,7 @@
 #include "native_network.h"
 #include "photo_caption.h"
 #include "preview_decoder.h"
+#include "preview_warning.h"
 #include "trial_replay.h"
 #include "trial_pair_fill.h"
 
@@ -644,8 +645,10 @@ ImmichSource::PreviewStatus ImmichSource::load_preview_(const AssetId &id, Decod
   }
   if (this->cancelled_)
     return PreviewStatus::Retry;
-  if (!optional)
-    ESP_LOGW(tag, "Photo preview was unavailable or could not be decoded (%d)", status);
+  if (!optional) {
+    const auto warning = preview_warning(status, length, preview.info());
+    ESP_LOGW(tag, "%s", warning.data());
+  }
   return this->unavailable_.remember_failure(id, status, esp_timer_get_time()) ? PreviewStatus::Missing
                                                                               : PreviewStatus::Retry;
 }
