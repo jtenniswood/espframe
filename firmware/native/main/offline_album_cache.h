@@ -1,12 +1,12 @@
 #pragma once
 
 #include "offline_album_sync.h"
-#include "offline_sync_schedule.h"
+#include "offline_cache_preferences.h"
 #include "sd_card.h"
 
 namespace espframe::native {
 
-enum class OfflinePhotoCommand : uint8_t { None, Sync, Cancel };
+enum class OfflinePhotoCommand : uint8_t { None, Sync, Cancel, Clear };
 inline std::atomic<OfflinePhotoCommand> offline_photo_command{};
 inline std::atomic<bool> offline_photo_album_selected{};
 inline std::atomic<bool> offline_photo_card_mounted{};
@@ -23,13 +23,13 @@ class OfflineAlbumCache {
 
   void configure(const PhotoSource &source, std::string_view url, std::string_view key, uint32_t reset_epoch);
   void service(std::optional<OfflineSyncSlot> local, bool connected, bool screen_off,
-               std::span<uint8_t> scratch);
+               std::span<uint8_t> scratch, const OfflineCachePreferences &preferences);
   std::optional<OfflinePhoto> next(PhotoOrientation orientation, bool landscapes_only, CaptureDateRange dates);
   size_t read(const OfflinePhoto &photo, std::span<uint8_t> output) const;
   uint32_t count() const { return this->catalog_ ? this->catalog_->count() : 0; }
 
  private:
-  bool mount_();
+  bool mount_(const OfflineCachePreferences &preferences);
   void close_();
 
   const std::atomic<bool> &interrupted_;
@@ -45,6 +45,9 @@ class OfflineAlbumCache {
   uint32_t reset_epoch_{};
   uint32_t next_photo_{};
   bool syncing_{};
+  bool cleanup_pending_{};
+  bool clear_pending_{};
+  OfflineSyncScheduler::Moment retry_cleanup_at_{};
   OfflineSyncScheduler::Moment retry_mount_at_{};
 };
 

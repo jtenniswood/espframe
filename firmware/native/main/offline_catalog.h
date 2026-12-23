@@ -41,11 +41,17 @@ class OfflineCatalog {
   uint32_t completed_minute() const;
   std::optional<OfflinePhoto> photo(uint32_t index);
 
+  // Visit both published generations so cleanup can preserve the previous
+  // catalogue as a recovery point. A failed visit must stop deletion.
+  using Visitor = bool (*)(void *, const OfflinePhoto &);
+  bool visit_references(void *context, Visitor visitor);
+
   // Call only after the directory exists. Each appended preview must have
   // been synced to storage before the catalogue is published.
   bool begin(const OfflineScope &scope);
   bool append(const OfflinePhoto &photo);
   bool publish(uint32_t completed_minute = 0);
+  bool remove_backup();
   void cancel();
 
  private:

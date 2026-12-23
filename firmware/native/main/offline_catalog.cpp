@@ -4,8 +4,10 @@
 
 #include <algorithm>
 #include <bit>
+#include <cerrno>
 #include <cstring>
 #include <limits>
+#include <memory>
 #include <span>
 #include <unistd.h>
 #include <utility>
@@ -197,6 +199,38 @@ std::optional<OfflinePhoto> OfflineCatalog::photo(uint32_t index) {
   return decode(record);
 }
 
+bool OfflineCatalog::visit_references(void *context, Visitor visitor) {
+  if (!this->has_snapshot() || this->writing_)
+    return false;
+  for (int slot = 0; slot < 2; ++slot) {
+    std::unique_ptr<std::FILE, decltype(&std::fclose)> file(std::fopen(this->path_(slot).c_str(), "rb"), std::fclose);
+    if (!file) {
+      if (slot == this->active_slot_ || errno != ENOENT)
+        return false;
+      continue;
+    }
+    const auto snapshot = inspect_(file.get());
+    if (!snapshot) {
+      if (slot == this->active_slot_ || std::ferror(file.get()))
+        return false;
+      continue;
+    }
+    if (snapshot->scope != this->scope_)
+      continue;
+    if (std::fseek(file.get(), header_size, SEEK_SET) != 0)
+      return false;
+    std::array<uint8_t, entry_size> record;
+    for (uint32_t index = 0; index < snapshot->count; ++index) {
+      if (!read(file.get(), record))
+        return false;
+      const auto photo = decode(record);
+      if (!photo || !visitor(context, *photo))
+        return false;
+    }
+  }
+  return true;
+}
+
 bool OfflineCatalog::begin(const OfflineScope &scope) {
   if (this->writing_ || this->published_.generation == std::numeric_limits<uint32_t>::max())
     return false;
@@ -267,6 +301,13 @@ bool OfflineCatalog::publish(uint32_t completed_minute) {
   this->published_ = *verified;
   this->scope_ = scope;
   return true;
+}
+
+bool OfflineCatalog::remove_backup() {
+  if (!this->has_snapshot() || this->writing_)
+    return false;
+  const auto path = this->path_(this->active_slot_ == 0 ? 1 : 0);
+  return std::remove(path.c_str()) == 0 || errno == ENOENT;
 }
 
 void OfflineCatalog::cancel() {

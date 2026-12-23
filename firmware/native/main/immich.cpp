@@ -890,7 +890,8 @@ ImmichSource::PendingPresentation ImmichSource::describe_cached_slide(SlideIndex
 
 #if NATIVE_OFFLINE_PHOTOS
 void ImmichSource::service_offline(bool may_sync) {
-  if (!active_offline_developer_features.load()) {
+  const auto preferences = OfflineCachePreferences::unpack(active_offline_preferences.load());
+  if (!active_offline_developer_features.load() || !preferences.enabled) {
     this->offline_available_ = false;
     this->offline_.configure({}, {}, {}, 0);
     return;
@@ -913,7 +914,7 @@ void ImmichSource::service_offline(bool may_sync) {
   const bool connected = this->network_.photo_connection() != 0;
   const auto work = may_sync && connected && this->allocate_download_() ? std::span{this->encoded_, search_capacity}
                                                            : std::span<uint8_t>{};
-  this->offline_.service(slot, connected, frame_status.read().screen == ScreenState::Asleep, work);
+  this->offline_.service(slot, connected, frame_status.read().screen == ScreenState::Asleep, work, preferences);
   this->offline_available_ = this->offline_.count() != 0;
 }
 
@@ -973,7 +974,7 @@ ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *pa
   auto *existing = this->history_.find(slide);
   const bool remembered = existing != nullptr && existing->primary[0] != '\0';
 #if NATIVE_OFFLINE_PHOTOS
-  if (active_offline_developer_features.load() && !this->offline_rejected_ && remembered && existing->offline_bytes) {
+  if (this->has_offline_photos() && !this->offline_rejected_ && remembered && existing->offline_bytes) {
     return this->prepare_offline_(slide, panel,
                                   {.id = existing->primary, .metadata = existing->metadata,
                                    .revision = existing->offline_revision, .bytes = existing->offline_bytes},

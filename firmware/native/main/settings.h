@@ -5,6 +5,9 @@
 #include "clock_settings.h"
 #include "photo_framing.h"
 #include "photo_filters.h"
+#if NATIVE_OFFLINE_PHOTOS
+#include "offline_cache_preferences.h"
+#endif
 #include "photo_metadata.h"
 #include "photo_orientation.h"
 #include "photo_source.h"
@@ -143,6 +146,9 @@ struct Settings : PhotoFeedSettings, PhotoConnectionSettings {
   ScreenBrightness screen_brightness() const;
   ScreenRotation screen_rotation{ScreenRotation::Normal};
   bool developer_features_enabled{};
+#if NATIVE_OFFLINE_PHOTOS
+  OfflineCachePreferences offline_cache;
+#endif
   ClockSettings clock;
   uint8_t text_shadow_level{default_text_shadow_level};
   ScreenScheduleSettings schedule;

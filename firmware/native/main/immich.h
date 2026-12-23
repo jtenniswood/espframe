@@ -66,7 +66,10 @@ class ImmichSource {
   void defer_offline_work() { this->offline_interrupted_ = true; }
   void allow_offline_work() { this->offline_interrupted_ = false; }
   void service_offline(bool may_sync = true);
-  bool has_offline_photos() const { return this->offline_available_.load(); }
+  bool has_offline_photos() const {
+    return active_offline_developer_features.load() &&
+           OfflineCachePreferences::unpack(active_offline_preferences.load()).enabled && this->offline_available_.load();
+  }
 #endif
 
  private:

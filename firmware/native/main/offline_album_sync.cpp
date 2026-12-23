@@ -98,7 +98,7 @@ Result OfflineAlbumSync::list_(std::span<uint8_t> work) {
   return Result::Progress;
 }
 
-Result OfflineAlbumSync::preview_(const ImmichPhoto &asset, std::span<uint8_t> work) {
+Result OfflineAlbumSync::preview_(const ImmichPhoto &asset, std::span<uint8_t> work, uint64_t writable) {
   OfflinePhoto photo{.id = asset.id, .metadata = asset.metadata, .revision = asset.preview_revision};
   if (asset.orientation_known)
     photo.orientation = asset.portrait ? PhotoOrientation::Portrait : PhotoOrientation::Landscape;
@@ -110,9 +110,9 @@ Result OfflineAlbumSync::preview_(const ImmichPhoto &asset, std::span<uint8_t> w
   if (photo.bytes > remaining)
     return Result::Limited;
   if (!photo.bytes) {
-    if (remaining == 0)
+    const auto limit = std::min({remaining, writable, static_cast<uint64_t>(OfflineCatalog::max_preview_bytes)});
+    if (limit == 0)
       return Result::Limited;
-    const auto limit = std::min<uint64_t>(remaining, OfflineCatalog::max_preview_bytes);
     if (!this->files_.begin(photo, limit))
       return Result::CardError;
     PreviewSink sink{this->files_};
@@ -146,7 +146,7 @@ Result OfflineAlbumSync::preview_(const ImmichPhoto &asset, std::span<uint8_t> w
   return Result::Progress;
 }
 
-Result OfflineAlbumSync::step(std::span<uint8_t> work, uint32_t completed_minute) {
+Result OfflineAlbumSync::step(std::span<uint8_t> work, uint32_t completed_minute, uint64_t writable) {
   if (!this->running_)
     return Result::Cancelled;
   Result result;
@@ -155,7 +155,7 @@ Result OfflineAlbumSync::step(std::span<uint8_t> work, uint32_t completed_minute
   if (this->api_ == ImmichSearchApi::Unknown) {
     result = this->check_api_(work);
   } else if (this->next_asset_ < this->listing_.photos.size()) {
-    result = this->preview_(this->listing_.photos[this->next_asset_], work);
+    result = this->preview_(this->listing_.photos[this->next_asset_], work, writable);
     if (result == Result::Progress)
       ++this->next_asset_;
   } else if (!this->listing_started_ || this->listing_.next_page || !this->listing_.next_cursor.empty()) {

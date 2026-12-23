@@ -92,25 +92,30 @@ idf.py -C firmware/native -B firmware/native/build/offline-v3 \
 On a dedicated test frame, insert a FAT32 card and configure Immich. Set
 the photo source to a single album. Open the frame settings with
 `?developer=experimental`, enable **In-development features**, and open
-**Offline photos** in the **Developer** card. Use **Sync now** or let the
-frame fill its first cache automatically. The build uses a 4 GiB album
-limit and a daily refresh at 02:00 in the frame's local time zone. A
-scheduled refresh can run when the screen sleeps, or after a two-hour
-grace period if it stays awake.
+**Offline photos** in the **Developer** card. Enable offline caching and
+save the settings. The default limit is 4 GiB and the default refresh
+time is 02:00 in the frame's time zone. Choose manual, hourly, daily,
+weekly, or monthly sync. **Sync now** runs a refresh on demand. With
+automatic refresh, the frame can wait for the screen to sleep before
+syncing during a window of up to two hours. Hourly refresh uses the
+minute from the selected time. Weekly refreshes start on Monday and
+monthly refreshes start on the first day of the month.
 
 Wait for the cached photo count, then stop Immich, disconnect Wi-Fi, and
 restart the frame in separate tests. The album should keep playing in
 each case. Restore connectivity and check that online playback resumes.
 Add and remove photos in Immich and verify the refreshed cache. Cancel
 or power off during another refresh and verify that the previous
-playlist still opens.
+playlist still opens. Use **Clear album cache** to remove cached copies
+for the selected album.
 
 The album test build stores readable copies of compressed previews in
 `ESPFRAME` on the card. Playback checks that the catalogue matches the
 current Immich connection and album. The current build shows cached
 portraits individually. With **Portrait pairs only** enabled, it uses
-cached landscapes. Storage cleanup, additional photo sources, and
-configurable scheduling are still in development.
+cached landscapes. While the screen sleeps, the frame removes preview
+files outside the two most recent catalogues for the active album.
+Additional photo sources and offline portrait pairing are still in development.
 
 ### Install and connect in a browser
 

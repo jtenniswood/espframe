@@ -17,7 +17,8 @@ class OfflineAlbumSync {
       : catalog_(catalog), files_(files), interrupted_(interrupted), http_(interrupted) {}
 
   bool start(const OfflineScope &scope, const PhotoSource &album, std::string url, std::string key, uint64_t byte_limit);
-  Result step(std::span<uint8_t> work, uint32_t completed_minute = 0);
+  Result step(std::span<uint8_t> work, uint32_t completed_minute = 0,
+              uint64_t writable = OfflineCatalog::max_preview_bytes);
   void abort();
 
   uint32_t photos() const { return this->photos_; }
@@ -28,7 +29,7 @@ class OfflineAlbumSync {
  private:
   Result check_api_(std::span<uint8_t> work);
   Result list_(std::span<uint8_t> work);
-  Result preview_(const ImmichPhoto &asset, std::span<uint8_t> work);
+  Result preview_(const ImmichPhoto &asset, std::span<uint8_t> work, uint64_t writable);
 
   OfflineCatalog &catalog_;
   OfflinePreviewFiles &files_;
