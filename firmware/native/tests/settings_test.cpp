@@ -494,9 +494,12 @@ int main() {
   assert(current.offline_cache.schedule.frequency == OfflineSyncFrequency::Daily);
   assert(save_offline(R"({"offline_cache_enabled":true,"offline_cache_limit_gib":8,
                                      "offline_sync_frequency":3,"offline_sync_minute":385,
+                                     "offline_album_id":"c48e2980-18ac-4d7d-876a-a636759a1aec",
                                      "offline_sync_screen_off":false})"));
   assert(current.read() && current.offline_cache.enabled);
   assert(current.offline_cache.byte_limit() == 8ull * 1024 * 1024 * 1024);
+  assert(current.offline_album_id == "c48e2980-18ac-4d7d-876a-a636759a1aec");
+  assert(!save_offline(R"({"offline_album_id":"invalid"})"));
   assert(current.offline_cache.schedule.frequency == OfflineSyncFrequency::Weekly);
   assert(current.offline_cache.schedule.minute_of_day == 385 && !current.offline_cache.schedule.prefer_screen_off);
   assert(active_offline_preferences.load() == current.offline_cache.packed());

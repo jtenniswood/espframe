@@ -750,15 +750,15 @@ esp_err_t offline_photos(httpd_req_t *request) {
     }
     const std::string_view body{command.data(), received};
     if (body == "sync" || body == "cancel" || body == "clear") {
-      if (!offline_photo_album_selected.load() || !offline_photo_card_mounted.load())
-        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Select an album and insert an SD card.");
+      if (!offline_photo_source_selected.load() || !offline_photo_card_mounted.load())
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Set up a photo source and insert an SD card.");
       offline_photo_command = body == "sync" ? OfflinePhotoCommand::Sync :
                               body == "cancel" ? OfflinePhotoCommand::Cancel : OfflinePhotoCommand::Clear;
     } else {
       const std::unique_ptr<cJSON, decltype(&cJSON_Delete)> update(cJSON_ParseWithOpts(command.data(), nullptr, true),
                                                                 cJSON_Delete);
       constexpr std::array settings_keys{
-          "offline_cache_enabled", "offline_cache_limit_gib", "offline_sync_frequency",
+          "offline_cache_enabled", "offline_cache_limit_gib", "offline_album_id", "offline_sync_frequency",
           "offline_sync_minute", "offline_sync_screen_off"};
       if (!cJSON_IsObject(update.get()) || !update->child)
         return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, nullptr);
@@ -776,16 +776,22 @@ esp_err_t offline_photos(httpd_req_t *request) {
     }
   }
   const auto preferences = OfflineCachePreferences::unpack(active_offline_preferences.load());
+  Settings saved;
+  if (!saved.read())
+    return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, nullptr);
   const std::unique_ptr<cJSON, decltype(&cJSON_Delete)> result(cJSON_CreateObject(), cJSON_Delete);
   if (!result ||
       !cJSON_AddBoolToObject(result.get(), "enabled", preferences.enabled) ||
+      !cJSON_AddStringToObject(result.get(), "album_id", saved.offline_album_id.c_str()) ||
       !cJSON_AddNumberToObject(result.get(), "limit_gib", preferences.gib_limit) ||
       !cJSON_AddNumberToObject(result.get(), "frequency", static_cast<uint8_t>(preferences.schedule.frequency)) ||
       !cJSON_AddNumberToObject(result.get(), "minute", preferences.schedule.minute_of_day) ||
       !cJSON_AddBoolToObject(result.get(), "prefer_screen_off", preferences.schedule.prefer_screen_off) ||
-      !cJSON_AddBoolToObject(result.get(), "album_selected", offline_photo_album_selected.load()) ||
+      !cJSON_AddBoolToObject(result.get(), "source_selected", offline_photo_source_selected.load()) ||
       !cJSON_AddBoolToObject(result.get(), "card_mounted", offline_photo_card_mounted.load()) ||
       !cJSON_AddBoolToObject(result.get(), "syncing", offline_photo_sync_running.load()) ||
+      !cJSON_AddBoolToObject(result.get(), "playing_offline", offline_photo_playing.load()) ||
+      !cJSON_AddNumberToObject(result.get(), "last_sync_minute", offline_photo_last_sync_minute.load()) ||
       !cJSON_AddNumberToObject(result.get(), "cached_photos", offline_photo_cached_count.load()) ||
       !cJSON_AddNumberToObject(result.get(), "cached_mib", offline_photo_cached_mib.load()) ||
       !cJSON_AddNumberToObject(result.get(), "downloaded_photos", offline_photo_downloaded_count.load()))

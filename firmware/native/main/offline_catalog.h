@@ -39,6 +39,7 @@ class OfflineCatalog {
   uint32_t count() const;
   uint64_t bytes() const;
   uint32_t completed_minute() const;
+  bool limited() const;
   std::optional<OfflinePhoto> photo(uint32_t index);
 
   // Visit both published generations so cleanup can preserve the previous
@@ -50,7 +51,7 @@ class OfflineCatalog {
   // been synced to storage before the catalogue is published.
   bool begin(const OfflineScope &scope);
   bool append(const OfflinePhoto &photo);
-  bool publish(uint32_t completed_minute = 0);
+  bool publish(uint32_t completed_minute = 0, bool limited = false);
   bool remove_backup();
   void cancel();
 
@@ -61,6 +62,7 @@ class OfflineCatalog {
     uint32_t count{};
     uint64_t bytes{};
     uint32_t completed_minute{};
+    bool limited{};
   };
 
   std::string path_(int slot) const;

@@ -42,6 +42,9 @@ class ImmichSource {
     bool thumbnail{};
     bool thumbnail_pair{};
     bool paired{};
+#if NATIVE_OFFLINE_PHOTOS
+    bool offline{};
+#endif
   };
 
   ImmichSource(const Settings &settings, const NativeNetwork &network, const std::atomic<bool> &cancelled,
@@ -164,6 +167,9 @@ class ImmichSource {
   OfflineAlbumCache offline_{offline_interrupted_};
   int64_t next_online_attempt_{};
   bool offline_rejected_{};
+  bool offline_configured_{};
+  uint32_t offline_config_revision_{};
+  std::string offline_album_override_;
   std::optional<OfflinePhoto> pending_offline_photo_;
 #endif
   RecentPreviews previews_;

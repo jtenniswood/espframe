@@ -63,7 +63,7 @@ bool wants_search_exif(const PhotoFeedSettings &feed) {
 }
 
 #if NATIVE_OFFLINE_PHOTOS
-PhotoSource offline_album(const PhotoFeedSettings &feed) {
+PhotoSource offline_source(const PhotoFeedSettings &feed) {
   if (feed.photo_source.mode == PhotoSourceMode::Album)
     return feed.photo_source;
 
@@ -76,7 +76,7 @@ PhotoSource offline_album(const PhotoFeedSettings &feed) {
       criteria.excluded_album_ids.empty() && criteria.excluded_person_ids.empty() &&
       criteria.excluded_tag_ids.empty())
     return {PhotoSourceMode::Album, criteria.album_ids};
-  return {};
+  return feed.photo_source;
 }
 #endif
 
@@ -110,9 +110,7 @@ void ImmichSource::apply_photo_settings(PhotoFeedSettings feed, std::optional<Sl
   this->offline_available_ = false;
   this->pending_offline_photo_.reset();
   this->next_online_attempt_ = 0;
-  const auto &connection = this->connection_settings();
-  this->offline_.configure(offline_album(this->feed_()), connection.immich_url, connection.immich_key,
-                           this->settings_.reset_epoch);
+  this->offline_configured_ = false;
 #endif
   if (!first_slide)
     return;
@@ -911,16 +909,33 @@ void ImmichSource::service_offline(bool may_sync) {
   if (!active_offline_developer_features.load() || !preferences.enabled) {
     this->offline_available_ = false;
     this->pending_offline_photo_.reset();
-    this->offline_.configure({}, {}, {}, 0);
+    if (this->offline_configured_)
+      this->offline_.disable();
+    this->offline_configured_ = false;
     return;
   }
   if (this->offline_rejected_)
     return;
-  const auto album = offline_album(this->feed_());
-  if (album.mode != PhotoSourceMode::Album)
-    return;
-  const auto &connection = this->connection_settings();
-  this->offline_.configure(album, connection.immich_url, connection.immich_key, this->settings_.reset_epoch);
+  const auto &feed = this->feed_();
+  const auto revision = offline_preferences_revision.load();
+  if (!this->offline_configured_ || revision != this->offline_config_revision_) {
+    Settings updated;
+    if (updated.read()) {
+      this->offline_album_override_ = std::move(updated.offline_album_id);
+      this->offline_config_revision_ = revision;
+    }
+    const auto &connection = this->connection_settings();
+    const bool override_album = !this->offline_album_override_.empty();
+    const auto source = override_album ? PhotoSource{PhotoSourceMode::Album, this->offline_album_override_}
+                                       : offline_source(feed);
+    this->offline_.configure(source, override_album ? PhotoFilters{} : feed.photo_filters,
+                             override_album ? CaptureDateSettings{} : feed.capture_dates,
+                             connection.immich_url, connection.immich_key, this->settings_.reset_epoch);
+    this->offline_configured_ = true;
+    this->offline_available_ = this->offline_.count() != 0;
+    if (override_album)
+      this->pending_offline_photo_.reset();
+  }
   if (may_sync && this->pending_offline_photo_ && !this->offline_interrupted_) {
     const auto photo = *this->pending_offline_photo_;
     this->pending_offline_photo_.reset();
@@ -937,8 +952,10 @@ void ImmichSource::service_offline(bool may_sync) {
                       day{static_cast<unsigned>(t.tm_mday)}} + hours{t.tm_hour} + minutes{t.tm_min};
   }
   const bool connected = this->network_.photo_connection() != 0;
-  const auto work = may_sync && connected && this->allocate_download_() ? std::span{this->encoded_, search_capacity}
-                                                           : std::span<uint8_t>{};
+  const auto work = may_sync && connected && this->allocate_download_() ? std::span{this->encoded_,
+                                                                                               feed.photo_source.mode == PhotoSourceMode::Memories
+                                                                                                   ? memory_capacity : search_capacity}
+                                                                        : std::span<uint8_t>{};
   this->offline_.service(slot, connected, frame_status.read().screen == ScreenState::Asleep, work, preferences);
   this->offline_available_ = this->offline_.count() != 0;
 }
@@ -993,6 +1010,7 @@ ImmichSource::PrepareResult ImmichSource::prepare_offline_(SlideIndex slide, uin
 
   this->describe_slide_(presentation, photo.metadata, rotation, clock.time);
   presentation.paired = paired;
+  presentation.offline = true;
   this->response_ = ImmichResponse::Unreachable;
   this->source_status_ = PhotoSourceStatus::None;
   if (!replacement && slide == this->history_.next()) {
@@ -1035,7 +1053,9 @@ ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *pa
   }
   const auto try_offline = [&] {
     const auto &feed = this->feed_();
-    const auto dates = feed.capture_dates.resolve(feed.capture_dates.needs_time() ? local_today() : std::nullopt);
+    const auto dates = feed.photo_source.mode == PhotoSourceMode::Memories || !this->offline_album_override_.empty()
+                           ? std::optional{CaptureDateRange{}}
+                           : feed.capture_dates.resolve(feed.capture_dates.needs_time() ? local_today() : std::nullopt);
     if (!dates)
       return PrepareResult::NextCandidate;
     const auto photo = this->offline_.next(feed.photo_orientation, *dates);
@@ -1346,7 +1366,7 @@ ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *pa
   if (!remembered && frame.companion[0] != '\0')
     std::erase_if(this->pending_, [&](const ImmichPhoto &photo) { return photo.id == frame.companion; });
 #if NATIVE_OFFLINE_PHOTOS
-  if (!prepared && !thumbnail && active_offline_developer_features.load() &&
+  if (!prepared && !thumbnail && this->offline_album_override_.empty() && active_offline_developer_features.load() &&
       OfflineCachePreferences::unpack(active_offline_preferences.load()).enabled &&
       !this->previews_.find(frame.primary).empty())
     this->pending_offline_photo_ = OfflinePhoto{.id = frame.primary, .metadata = frame.metadata,

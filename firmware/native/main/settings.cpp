@@ -631,7 +631,9 @@ bool read_offline_cache(const cJSON *root, OfflineCachePreferences &cache) {
 
 bool read_playback(const cJSON *root, Settings &settings) {
 #if NATIVE_OFFLINE_PHOTOS
-  if (!read_offline_cache(root, settings.offline_cache))
+  if (!read_offline_cache(root, settings.offline_cache) ||
+      !read_field(root, "offline_album_id", settings.offline_album_id, true) ||
+      (!settings.offline_album_id.empty() && !is_immich_id(settings.offline_album_id)))
     return false;
 #endif
   return read_integer(root, "slide_seconds", 2, 86'400, settings.slide_seconds) && read_pairing(root, settings) &&
@@ -895,7 +897,7 @@ bool changes_photo_presentation(std::string_view key) {
 
 bool changes_live_presentation(std::string_view key) {
 #if NATIVE_OFFLINE_PHOTOS
-  if (key.starts_with("offline_cache_") || key.starts_with("offline_sync_"))
+  if (key.starts_with("offline_cache_") || key.starts_with("offline_sync_") || key == "offline_album_id")
     return true;
 #endif
   return key == "slide_seconds" || key == "slideshow_progress_ring_enabled" || key == "clock_format" ||
@@ -944,6 +946,7 @@ Settings::UpdateResult store_settings(Settings &settings, bool clear_legacy = fa
 #if NATIVE_OFFLINE_PHOTOS
   active_offline_developer_features.store(settings.developer_features_enabled);
   active_offline_preferences.store(settings.offline_cache.packed());
+  offline_preferences_revision.fetch_add(1);
 #endif
   return Result::Saved;
 }
@@ -1320,6 +1323,7 @@ bool Settings::expire_warm_tone_override(std::string_view timezone, const PhotoF
 bool Settings::add_playback_fields(cJSON *object, PhotoFilterUpdate filter_update) const {
 #if NATIVE_OFFLINE_PHOTOS
   if (!cJSON_AddBoolToObject(object, "offline_cache_enabled", offline_cache.enabled) ||
+      !cJSON_AddStringToObject(object, "offline_album_id", offline_album_id.c_str()) ||
       !cJSON_AddNumberToObject(object, "offline_cache_limit_gib", offline_cache.gib_limit) ||
       !cJSON_AddNumberToObject(object, "offline_sync_frequency", static_cast<uint8_t>(offline_cache.schedule.frequency)) ||
       !cJSON_AddNumberToObject(object, "offline_sync_minute", offline_cache.schedule.minute_of_day) ||

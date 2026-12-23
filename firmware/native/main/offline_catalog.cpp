@@ -19,6 +19,7 @@ constexpr std::string_view magic = "EFCAT001";
 constexpr size_t header_size = 48;
 constexpr size_t entry_size = 192;
 constexpr size_t footer_size = 24;
+constexpr uint32_t limited_bit = uint32_t{1} << 31;
 constexpr int32_t no_capture_day = std::numeric_limits<int32_t>::min();
 
 void put_number(std::span<uint8_t> field, uint64_t value) {
@@ -133,7 +134,9 @@ std::optional<OfflineCatalog::Snapshot> OfflineCatalog::inspect_(std::FILE *file
   std::copy_n(header.begin() + magic.size(), snapshot.scope.size(), snapshot.scope.begin());
   snapshot.generation = number(std::span{header}.subspan<40, 4>());
   const auto fields = std::span{footer};
-  snapshot.count = number(fields.subspan<4, 4>());
+  const auto count = static_cast<uint32_t>(number(fields.subspan<4, 4>()));
+  snapshot.count = count & ~limited_bit;
+  snapshot.limited = (count & limited_bit) != 0;
   snapshot.bytes = number(fields.subspan<8, 8>());
   snapshot.completed_minute = number(fields.subspan<16, 4>());
   const auto expected_size = header_size + static_cast<uint64_t>(snapshot.count) * entry_size + footer_size;
@@ -189,6 +192,10 @@ uint32_t OfflineCatalog::completed_minute() const {
   return this->has_snapshot() ? this->published_.completed_minute : 0;
 }
 
+bool OfflineCatalog::limited() const {
+  return this->has_snapshot() && this->published_.limited;
+}
+
 std::optional<OfflinePhoto> OfflineCatalog::photo(uint32_t index) {
   if (index >= this->count())
     return {};
@@ -202,8 +209,9 @@ std::optional<OfflinePhoto> OfflineCatalog::photo(uint32_t index) {
 bool OfflineCatalog::visit_references(void *context, Visitor visitor) {
   if (!this->has_snapshot() || this->writing_)
     return false;
+  const auto close_file = [](std::FILE *file) { std::fclose(file); };
   for (int slot = 0; slot < 2; ++slot) {
-    std::unique_ptr<std::FILE, decltype(&std::fclose)> file(std::fopen(this->path_(slot).c_str(), "rb"), std::fclose);
+    std::unique_ptr<std::FILE, decltype(close_file)> file(std::fopen(this->path_(slot).c_str(), "rb"), close_file);
     if (!file) {
       if (slot == this->active_slot_ || errno != ENOENT)
         return false;
@@ -261,13 +269,13 @@ bool OfflineCatalog::append(const OfflinePhoto &photo) {
   return true;
 }
 
-bool OfflineCatalog::publish(uint32_t completed_minute) {
+bool OfflineCatalog::publish(uint32_t completed_minute, bool limited) {
   if (!this->writing_)
     return false;
   std::array<uint8_t, footer_size> footer{};
   const auto bytes = std::span{footer};
   put_number(bytes.first<4>(), this->pending_.generation);
-  put_number(bytes.subspan<4, 4>(), this->pending_.count);
+  put_number(bytes.subspan<4, 4>(), this->pending_.count | (limited ? limited_bit : 0));
   put_number(bytes.subspan<8, 8>(), this->pending_.bytes);
   put_number(bytes.subspan<16, 4>(), completed_minute);
   seal(footer);

@@ -16,7 +16,9 @@ class OfflineAlbumSync {
   OfflineAlbumSync(OfflineCatalog &catalog, OfflinePreviewFiles &files, const std::atomic<bool> &interrupted)
       : catalog_(catalog), files_(files), interrupted_(interrupted), http_(interrupted) {}
 
-  bool start(const OfflineScope &scope, const PhotoSource &album, std::string url, std::string key, uint64_t byte_limit);
+  bool start(const OfflineScope &scope, const PhotoSource &source, std::string url, std::string key,
+             uint64_t byte_limit, PhotoFilters filters = {}, CaptureDateRange dates = {},
+             std::optional<std::chrono::sys_days> memory_day = {});
   Result step(std::span<uint8_t> work, uint32_t completed_minute = 0,
               uint64_t writable = OfflineCatalog::max_preview_bytes);
   void abort();
@@ -29,13 +31,23 @@ class OfflineAlbumSync {
  private:
   Result check_api_(std::span<uint8_t> work);
   Result list_(std::span<uint8_t> work);
+  Result list_memories_(std::span<uint8_t> work);
+  Result keep_previous_();
   Result preview_(const ImmichPhoto &asset, std::span<uint8_t> work, uint64_t writable);
 
   OfflineCatalog &catalog_;
   OfflinePreviewFiles &files_;
   const std::atomic<bool> &interrupted_;
   ImmichHttp http_;
-  PhotoSource album_;
+  PhotoSource source_;
+  PhotoFilters filters_;
+  CaptureDateRange dates_;
+  std::optional<std::chrono::sys_days> memory_day_;
+  uint32_t next_memory_date_{};
+  bool memory_fallback_{};
+  uint32_t rolling_target_{};
+  uint32_t keep_index_{};
+  uint32_t keep_last_{};
   std::string url_;
   std::string key_;
   ImmichSearchApi api_{ImmichSearchApi::Unknown};

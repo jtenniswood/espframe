@@ -198,19 +198,90 @@ PhotoSearchRequest make_photo_search(size_t count, const PhotoSource &source, Im
   return request;
 }
 
-PhotoSearchRequest make_album_sync_search(size_t count, const PhotoSource &source, ImmichSearchApi api,
-                                          uint32_t page, const std::string &cursor, bool with_location) {
-  if (source.mode != PhotoSourceMode::Album || !is_immich_id(source.album_id) ||
-      api == ImmichSearchApi::Unknown || count == 0 || count > 1000)
+PhotoSearchRequest make_offline_source_search(size_t count, const PhotoSource &source, const PhotoFilters &filters,
+                                               ImmichSearchApi api, uint32_t page, const std::string &cursor,
+                                               CaptureDateRange dates) {
+  if (api == ImmichSearchApi::Unknown || count == 0 || count > 1000)
     return {};
+
   ImmichFilterConfig criteria;
-  criteria.albums_enabled = true;
   ImmichFilterBranch branch;
-  branch.album_ids = source.album_id;
-  return {"/search/metadata",
-          build_immich_filter_search_body(criteria, branch, filter_generation(api), count, false, true, page, cursor,
-                                          with_location),
-          true, {}};
+  switch (source.mode) {
+    case PhotoSourceMode::Library:
+      break;
+    case PhotoSourceMode::Album:
+      if (!is_immich_id(source.album_id))
+        return {};
+      criteria.albums_enabled = true;
+      branch.album_ids = source.album_id;
+      break;
+    case PhotoSourceMode::Favorites:
+      criteria.favorites_enabled = true;
+      criteria.favorite_mode = "Favorites only";
+      break;
+    case PhotoSourceMode::Custom:
+      if (photo_filter_status(filters, api) != PhotoFilterStatus::Ready)
+        return {};
+      criteria = filters.criteria;
+      branch.album_ids = criteria.albums_enabled ? valid_uuid_csv(criteria.album_ids) : std::string{};
+      branch.person_ids = criteria.people_enabled ? valid_uuid_csv(criteria.person_ids) : std::string{};
+      branch.tag_ids = criteria.tags_enabled ? valid_uuid_csv(criteria.tag_ids) : std::string{};
+      break;
+    case PhotoSourceMode::Memories:
+      return {};
+  }
+
+  if (dates.from)
+    criteria.taken_after = iso_day(*dates.from - std::chrono::days{1}) + "T00:00:00.000Z";
+  if (dates.through)
+    criteria.taken_before = iso_day(*dates.through + std::chrono::days{1}) + "T23:59:59.999Z";
+
+  const auto generation = filter_generation(api);
+  const auto body = [&](const ImmichFilterBranch &active) {
+    return build_immich_filter_search_body(criteria, active, generation, count, false, true, page, cursor, true);
+  };
+  const auto groups = !branch.album_ids.empty() + !branch.person_ids.empty() + !branch.tag_ids.empty();
+  const bool joined = groups > 1 && criteria.inclusion_matching == "Match any enabled group";
+  if (api == ImmichSearchApi::Legacy &&
+      (joined || (!immich_matching_is_all(criteria.person_matching) && count_valid_uuids_up_to(branch.person_ids, 2) > 1) ||
+       (!immich_matching_is_all(criteria.tag_matching) && count_valid_uuids_up_to(branch.tag_ids, 2) > 1)))
+    return {};
+
+  if (!joined)
+    return {"/search/metadata", body(branch), true, dates};
+
+  // Preserve the full union in one cursor walk. Live playback samples one
+  // inclusion branch per random request, which cannot enumerate the source.
+  const auto root = parse_json(body({}));
+  auto *predicate = cJSON_GetObjectItemCaseSensitive(root.get(), "filter");
+  if (!cJSON_IsObject(predicate))
+    return {};
+  auto *choices = cJSON_AddArrayToObject(predicate, "or");
+  if (!choices)
+    return {};
+  const auto add_choice = [&](const char *name, const ImmichFilterBranch &group) {
+    const auto variant = parse_json(body(group));
+    auto *variant_filter = cJSON_GetObjectItemCaseSensitive(variant.get(), "filter");
+    Json choice{cJSON_CreateObject(), cJSON_Delete};
+    Json value{cJSON_DetachItemFromObjectCaseSensitive(variant_filter, name), cJSON_Delete};
+    if (!choice || !value || !cJSON_AddItemToObject(choice.get(), name, value.get()))
+      return false;
+    value.release();
+    if (!cJSON_AddItemToArray(choices, choice.get()))
+      return false;
+    choice.release();
+    return true;
+  };
+  ImmichFilterBranch album_group, person_group, tag_group;
+  album_group.album_ids = branch.album_ids;
+  person_group.person_ids = branch.person_ids;
+  tag_group.tag_ids = branch.tag_ids;
+  if ((!branch.album_ids.empty() && !add_choice("albumIds", album_group)) ||
+      (!branch.person_ids.empty() && !add_choice("personIds", person_group)) ||
+      (!branch.tag_ids.empty() && !add_choice("tagIds", tag_group)))
+    return {};
+  const std::unique_ptr<char, decltype(&cJSON_free)> result{cJSON_PrintUnformatted(root.get()), cJSON_free};
+  return result ? PhotoSearchRequest{"/search/metadata", result.get(), true, dates} : PhotoSearchRequest{};
 }
 
 PhotoFilterStatus photo_filter_status(const PhotoFilters &filters, ImmichSearchApi api) {

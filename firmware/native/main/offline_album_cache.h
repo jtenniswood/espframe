@@ -8,9 +8,11 @@ namespace espframe::native {
 
 enum class OfflinePhotoCommand : uint8_t { None, Sync, Cancel, Clear };
 inline std::atomic<OfflinePhotoCommand> offline_photo_command{};
-inline std::atomic<bool> offline_photo_album_selected{};
+inline std::atomic<bool> offline_photo_source_selected{};
 inline std::atomic<bool> offline_photo_card_mounted{};
 inline std::atomic<bool> offline_photo_sync_running{};
+inline std::atomic<bool> offline_photo_playing{};
+inline std::atomic<uint32_t> offline_photo_last_sync_minute{};
 inline std::atomic<uint32_t> offline_photo_cached_count{};
 inline std::atomic<uint32_t> offline_photo_cached_mib{};
 inline std::atomic<uint32_t> offline_photo_downloaded_count{};
@@ -21,7 +23,9 @@ class OfflineAlbumCache {
  public:
   explicit OfflineAlbumCache(const std::atomic<bool> &interrupted) : interrupted_(interrupted) {}
 
-  void configure(const PhotoSource &source, std::string_view url, std::string_view key, uint32_t reset_epoch);
+  void configure(const PhotoSource &source, const PhotoFilters &filters, const CaptureDateSettings &dates,
+                 std::string_view url, std::string_view key, uint32_t reset_epoch);
+  void disable();
   void service(std::optional<OfflineSyncSlot> local, bool connected, bool screen_off,
                std::span<uint8_t> scratch, const OfflineCachePreferences &preferences);
   std::optional<OfflinePhoto> next(PhotoOrientation orientation, CaptureDateRange dates);
@@ -45,10 +49,12 @@ class OfflineAlbumCache {
   std::optional<OfflineAlbumSync> sync_;
   OfflineSyncScheduler scheduler_;
   OfflineScope scope_{};
-  PhotoSource album_;
+  PhotoSource source_;
+  PhotoFilters filters_;
+  CaptureDateSettings dates_;
+  bool configured_{};
   std::string url_;
   std::string key_;
-  uint32_t reset_epoch_{};
   uint32_t next_photo_{};
   bool syncing_{};
   bool cleanup_pending_{};

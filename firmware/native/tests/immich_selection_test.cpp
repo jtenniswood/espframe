@@ -223,10 +223,10 @@ int main() {
   assert(make_photo_search(4, favorites, Api::Structured, {}, 1, true).body ==
          R"({"size":4,"withExif":true,"filter":{"type":{"eq":"IMAGE"},"visibility":{"eq":"timeline"},"isFavorite":{"eq":true}}})");
 
-  const auto legacy_sync = make_album_sync_search(16, album, Api::Legacy, 7, {});
+  const auto legacy_sync = make_offline_source_search(16, album, {}, Api::Legacy, 7, {});
   assert(legacy_sync.path == "/search/metadata" && legacy_sync.paged);
   assert(legacy_sync.body == R"({"page":7,"size":16,"withExif":true,"type":"IMAGE","visibility":"timeline","albumIds":["c48e2980-18ac-4d7d-876a-a636759a1aec"]})");
-  const auto cursor_sync = make_album_sync_search(16, album, Api::Structured, 7, "opaque\"cursor");
+  const auto cursor_sync = make_offline_source_search(16, album, {}, Api::Structured, 7, "opaque\"cursor");
   assert(cursor_sync.path == "/search/metadata" && cursor_sync.paged);
   assert(cursor_sync.body == R"({"cursor":"opaque\"cursor","size":16,"withExif":true,"filter":{"type":{"eq":"IMAGE"},"visibility":{"eq":"timeline"},"albumIds":{"any":["c48e2980-18ac-4d7d-876a-a636759a1aec"]}}})");
   const auto structured_page = parse_photo_search(
@@ -240,6 +240,19 @@ int main() {
                             PhotoOrientation::Any, Api::Structured).valid);
   assert(!parse_photo_search(R"({"assets":{"items":[],"nextPage":"wrong"}})", 16, true, false, {}, false,
                              PhotoOrientation::Any, Api::Legacy).valid);
+  const auto classic_favorites = make_offline_source_search(4, favorites, {}, Api::Legacy, 2, {});
+  assert(classic_favorites.body == R"({"page":2,"size":4,"withExif":true,"type":"IMAGE","visibility":"timeline","isFavorite":true})");
+  assert(make_offline_source_search(4, {}, {}, Api::Structured, 1, {}).path == "/search/metadata");
+  PhotoFilters composed;
+  composed.criteria.inclusion_matching = "Match any enabled group";
+  composed.criteria.albums_enabled = true;
+  composed.criteria.tags_enabled = true;
+  composed.criteria.album_ids = album.album_id;
+  composed.criteria.tag_ids = "b3b33c60-36c5-41c5-83a5-276cf5d149db";
+  const PhotoSource custom{PhotoSourceMode::Custom, {}};
+  const auto union_search = make_offline_source_search(8, custom, composed, Api::Structured, 1, {});
+  assert(union_search.body.find(R"("or":[{"albumIds":{"any":["c48e2980-18ac-4d7d-876a-a636759a1aec"]}},{"tagIds":{"any":["b3b33c60-36c5-41c5-83a5-276cf5d149db"]}}])") != std::string::npos);
+  assert(make_offline_source_search(8, custom, composed, Api::Legacy, 1, {}).path.empty());
   const auto page = parse_photo_search(R"({"assets":{"items":[{"id":"c48e2980-18ac-4d7d-876a-a636759a1aec"}],"nextPage":"8"}})",
                                        16, true, false);
   assert(page.valid && page.photos.size() == 1 && page.next_page == 8 && page.has_next_page(7));

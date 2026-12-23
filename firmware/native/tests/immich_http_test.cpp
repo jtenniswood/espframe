@@ -190,7 +190,7 @@ esp_err_t esp_http_client_clear_response_buffer(esp_http_client_handle_t client)
   return ESP_OK;
 }
 
-int main() {
+int main(int argc, char **argv) {
   ImmichHttp client{cancelled};
   std::array<uint8_t, 5> output{};
   size_t received = 0;
@@ -365,6 +365,71 @@ int main() {
   responses = {{version}, {R"({"assets":{"items":[],"nextCursor":null}})"}};
   assert(start() && run() == OfflineAlbumSync::Result::Complete && responses.empty());
   assert(catalog.count() == 0);
+  const OfflineScope library_scope{2};
+  const PhotoSource library{};
+  const std::string library_page = R"({"assets":{"items":[
+    {"id":"d8027d2e-1a0e-4160-aab3-23639936e3bb","updatedAt":"2026-12-23T04:15:00Z"},
+    {"id":"0f568020-e62d-4701-a1a7-1277d72812dd","updatedAt":"2026-12-23T04:15:00Z"},
+    {"id":"7378510c-9164-458e-a2ed-44051e60bb07","updatedAt":"2026-12-23T04:15:00Z"}],"nextCursor":null}})";
+  responses = {{version}, {library_page}, {image}, {image}};
+  assert(sync.start(library_scope, library, std::string{expected_base}, expected_api_key, 2 * image.size()));
+  assert(run() == OfflineAlbumSync::Result::Limited && catalog.limited() && catalog.count() == 2);
+  assert(responses.empty());
+  catalog.open(library_scope);
+  assert(catalog.limited());
+  const auto retained = catalog.photo(1)->id;
+  const std::string random = R"([
+    {"id":"8ca0c462-173c-4e99-aaf5-62160f630aeb","updatedAt":"2026-12-23T07:00:00Z"}
+  ])";
+  responses = {{version}, {random}, {image}};
+  assert(sync.start(library_scope, library, std::string{expected_base}, expected_api_key, 2 * image.size()));
+  assert(run() == OfflineAlbumSync::Result::Limited && responses.empty());
+  assert(catalog.count() == 2 && catalog.photo(0)->id == retained);
+  assert(requests[requests.size() - 2].url.ends_with("/search/random"));
+
+  const OfflineScope memories_scope{3};
+  const PhotoSource memory{PhotoSourceMode::Memories, {}, 0, false};
+  const std::string memories = R"([{"type":"on_this_day","assets":[
+    {"type":"IMAGE","id":"91f2f3d6-a99c-470b-8e84-60ea6549d29e","updatedAt":"2026-12-23T07:00:00Z"}
+  ]}])";
+  using namespace std::chrono;
+  responses = {{version}, {memories}, {image}};
+  assert(sync.start(memories_scope, memory, std::string{expected_base}, expected_api_key, 2 * image.size(), {}, {},
+                    sys_days{year{2026}/12/23}));
+  assert(run() == OfflineAlbumSync::Result::Complete && responses.empty() && catalog.count() == 1);
+  assert(requests[requests.size() - 2].url.ends_with("/memories?type=on_this_day&for=2026-12-23"));
+  if (argc == 2 && std::string_view{argv[1]} == "--large-album") {
+    constexpr uint32_t photos = 10'000;
+    const OfflineScope large_scope{4};
+    responses = {{version}};
+    for (uint32_t start = 0; start < photos; start += photo_search_batch) {
+      const auto size = std::min<uint32_t>(photo_search_batch, photos - start);
+      std::string listing = R"({"assets":{"items":[)";
+      for (uint32_t i = 0; i < size; ++i) {
+        char id[37];
+        std::snprintf(id, sizeof(id), "90000000-0000-4000-a000-%012x", start + i);
+        if (i)
+          listing += ',';
+        listing += "{\"id\":\"" + std::string{id} + "\",\"updatedAt\":\"2026-12-23T02:00:00Z\"}";
+      }
+      listing += "],\"nextCursor\":";
+      listing += start + size == photos ? "null" : "\"" + std::to_string(start + size) + "\"";
+      listing += "}}";
+      responses.push_back({std::move(listing)});
+      for (uint32_t i = 0; i < size; ++i)
+        responses.push_back({image, true, (i % 2) == 0});
+    }
+    assert(sync.start(large_scope, album, std::string{expected_base}, expected_api_key, image.size() * photos));
+    std::array<uint8_t, 4096> large_work{};
+    OfflineAlbumSync::Result result = OfflineAlbumSync::Result::Progress;
+    for (uint32_t i = 0; i < photos * 2 && result == OfflineAlbumSync::Result::Progress; ++i)
+      result = sync.step(large_work);
+    assert(result == OfflineAlbumSync::Result::Complete && responses.empty());
+    catalog.open(large_scope);
+    assert(catalog.count() == photos);
+    assert(files.read(*catalog.photo(0), large_work) == image.size());
+    assert(files.read(*catalog.photo(photos - 1), large_work) == image.size());
+  }
   catalog.close();
   fs::remove_all(directory);
 }

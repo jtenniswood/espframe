@@ -674,6 +674,9 @@ void run(void *) {
   // Caption layout travels with the cache lease, separate from scanout pixels.
   static std::array<PhotoCaption, SlideCache::capacity> captions;
   std::array<bool, SlideCache::capacity> paired_slots{};
+#if NATIVE_OFFLINE_PHOTOS
+  std::array<bool, SlideCache::capacity> offline_slots{};
+#endif
   const std::span<const uint8_t> caption_glyphs{caption_atlas, static_cast<size_t>(caption_atlas_end - caption_atlas)};
   const std::span<const uint8_t> date_glyphs{date_atlas, static_cast<size_t>(date_atlas_end - date_atlas)};
   PhotoCaptionFade caption_fade;
@@ -1066,6 +1069,9 @@ void run(void *) {
       if (ready) {
         captions[completion.lease.slot] = completion.presentation.caption;
         paired_slots[completion.lease.slot] = completion.presentation.paired;
+#if NATIVE_OFFLINE_PHOTOS
+        offline_slots[completion.lease.slot] = completion.presentation.offline;
+#endif
         if constexpr (trial_detail_metrics) {
           if (completion.presentation.thumbnail)
             record_live_trial_thumbnail_ready(completion.presentation.thumbnail_pair);
@@ -1432,6 +1438,14 @@ void run(void *) {
     const bool photo_at_rest = backlight_ready && (input.awake() || sleeping_trial) && !display.borrowing() &&
                                position == display.presented_position();
     const bool visible_and_idle = photo_at_rest && swipe.idle() && !input.engaged();
+#if NATIVE_OFFLINE_PHOTOS
+    if (visible_and_idle) {
+      const auto slot = cache.ready_slot(swipe.settled());
+      offline_photo_playing.store(slot && offline_slots[*slot], std::memory_order_relaxed);
+    } else if (!input.awake()) {
+      offline_photo_playing.store(false, std::memory_order_relaxed);
+    }
+#endif
     if constexpr (track_physical_drags) {
       if (visible_and_idle)
         record_landing();

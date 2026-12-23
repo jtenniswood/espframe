@@ -55,7 +55,6 @@ class OfflineSyncScheduler {
 
   void restore_completed_slot(std::optional<Slot> slot) { this->settled_ = slot; }
   std::optional<Slot> completed_slot() const { return this->settled_; }
-  std::optional<Slot> running_slot() const { return this->running_slot_; }
 
   void request_manual() {
     if (!this->running_) {

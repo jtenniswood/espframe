@@ -89,10 +89,11 @@ idf.py -C firmware/native -B firmware/native/build/offline-v3 \
   -D SWIPE_BOARD=v3 -D NATIVE_OFFLINE_PHOTOS=ON build merge-bin
 ```
 
-On a dedicated test frame, insert a FAT32 card and configure Immich. Set
-the photo source to a single album. Open the frame settings with
-`?developer=experimental`, enable **In-development features**, and open
-**Offline photos** in the **Developer** card. Enable offline caching and
+On a dedicated test frame, insert a FAT32 card and configure Immich.
+Open the frame settings with `?developer=experimental`, enable
+**In-development features**, and open **Offline photos** in the
+**Developer** card. Choose the current photo selection or enter an
+Immich album link for offline playback. Enable offline caching and
 save the settings. The default limit is 4 GiB and the default refresh
 time is 02:00 in the frame's time zone. Choose manual, hourly, daily,
 weekly, or monthly sync. **Sync now** runs a refresh on demand. With
@@ -109,14 +110,21 @@ or power off during another refresh and verify that the previous
 playlist still opens. Use **Clear album cache** to remove cached copies
 for the selected album.
 
-The album test build stores readable copies of compressed previews in
+The test build stores readable copies of compressed previews in
 `ESPFRAME` on the card. Playback checks that the catalogue matches the
-current Immich connection and album. The frame can also save recent
-previews downloaded during playback and reuse them after a restart.
-Offline portrait pairing looks for matching photos near each other in
-the cached album. While the screen sleeps, the frame removes preview
-files outside the active and recovery catalogues. Additional photo
-sources are still in development.
+current Immich connection and chosen offline source. The frame can
+save recent previews downloaded during playback when using the
+current photo selection. Offline portrait pairing looks for matching
+photos near each other in the catalogue. While the screen sleeps,
+the frame removes previews outside the active and recovery
+catalogues.
+
+For All Photos, a cache that reaches its storage limit keeps most
+existing photos and attempts to add new random photos on the next
+refresh. Memories uses the last successfully collected date window
+during an outage. Immich 3.2 and later supports the structured
+inclusion filters. Some compound legacy Immich filters need a
+server upgrade for offline synchronization.
 
 ### Install and connect in a browser
 

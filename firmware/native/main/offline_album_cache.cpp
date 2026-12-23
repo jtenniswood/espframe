@@ -38,7 +38,7 @@ std::string scope_path(const OfflineScope &value) {
   return path;
 }
 
-bool derive_scope(const PhotoSource &album, std::string_view url, std::string_view key, uint32_t reset_epoch,
+bool derive_scope(std::string_view selector, std::string_view url, std::string_view key, uint32_t reset_epoch,
                   OfflineScope &scope) {
   psa_hash_operation_t hash = PSA_HASH_OPERATION_INIT;
   if (psa_crypto_init() != PSA_SUCCESS || psa_hash_setup(&hash, PSA_ALG_SHA_256) != PSA_SUCCESS)
@@ -49,7 +49,7 @@ bool derive_scope(const PhotoSource &album, std::string_view url, std::string_vi
            psa_hash_update(&hash, &separator, 1) == PSA_SUCCESS;
   };
   size_t length = 0;
-  const auto done = field(url) && field(key) && field(album.album_id) && field(std::to_string(reset_epoch)) &&
+  const auto done = field(url) && field(key) && field(selector) && field(std::to_string(reset_epoch)) &&
                     psa_hash_finish(&hash, scope.data(), scope.size(), &length) == PSA_SUCCESS;
   psa_hash_abort(&hash);
   return done && length == scope.size();
@@ -57,28 +57,54 @@ bool derive_scope(const PhotoSource &album, std::string_view url, std::string_vi
 
 }  // namespace
 
-void OfflineAlbumCache::configure(const PhotoSource &source, std::string_view url, std::string_view key,
-                                  uint32_t reset_epoch) {
-  if (source.mode == PhotoSourceMode::Album && source.album_id == this->album_.album_id &&
-      url == this->url_ && key == this->key_ && reset_epoch == this->reset_epoch_)
+void OfflineAlbumCache::configure(const PhotoSource &source, const PhotoFilters &filters, const CaptureDateSettings &dates,
+                                  std::string_view url, std::string_view key, uint32_t reset_epoch) {
+  if (url.empty() || key.empty()) {
+    this->disable();
     return;
+  }
+  std::string selector;
+  if (source.mode == PhotoSourceMode::Memories) {
+    selector = "memories:" + std::to_string(source.memory_window) + ":" + std::to_string(source.memory_fallback);
+  } else {
+    const auto request = make_offline_source_search(16, source, filters, ImmichSearchApi::Structured, 1, {});
+    if (request.path.empty()) {
+      this->disable();
+      return;
+    }
+    selector = source.mode == PhotoSourceMode::Album ? source.album_id : request.body;
+  }
+  OfflineScope scope{};
+  if (!derive_scope(selector, url, key, reset_epoch, scope)) {
+    this->disable();
+    return;
+  }
+  if (this->configured_ && scope == this->scope_) {
+    this->dates_ = dates;
+    return;
+  }
+
+  this->disable();
+  this->scope_ = scope;
+  this->source_ = source;
+  this->filters_ = filters;
+  this->dates_ = dates;
+  this->configured_ = true;
+  offline_photo_source_selected = true;
+  this->url_ = url;
+  this->key_ = key;
+}
+
+void OfflineAlbumCache::disable() {
   this->close_();
-  offline_photo_album_selected = false;
+  this->configured_ = false;
+  offline_photo_source_selected = false;
   offline_photo_command = OfflinePhotoCommand::None;
-  this->album_ = {};
   this->url_.clear();
   this->key_.clear();
   this->retry_mount_at_ = {};
   this->scheduler_ = {};
   this->next_photo_ = 0;
-  if (source.mode != PhotoSourceMode::Album || !is_immich_id(source.album_id) || url.empty() || key.empty() ||
-      !derive_scope(source, url, key, reset_epoch, this->scope_))
-    return;
-  this->album_ = source;
-  offline_photo_album_selected = true;
-  this->url_ = url;
-  this->key_ = key;
-  this->reset_epoch_ = reset_epoch;
 }
 
 bool OfflineAlbumCache::mount_(const OfflineCachePreferences &preferences) {
@@ -95,8 +121,10 @@ bool OfflineAlbumCache::mount_(const OfflineCachePreferences &preferences) {
   this->recent_->open(this->scope_);
   this->files_.emplace(path);
   this->sync_.emplace(*this->catalog_, *this->files_, this->interrupted_);
-  if (const auto minute = this->catalog_->completed_minute(); minute != 0)
+  if (const auto minute = this->catalog_->completed_minute(); minute != 0) {
     this->scheduler_.restore_completed_slot(OfflineSyncSlot{std::chrono::minutes{minute}});
+    offline_photo_last_sync_minute = this->catalog_->count() ? minute : 0;
+  }
   if (!this->catalog_->has_snapshot() && preferences.schedule.frequency != OfflineSyncFrequency::Manual)
     this->scheduler_.request_manual();
   offline_photo_card_mounted = true;
@@ -121,11 +149,12 @@ void OfflineAlbumCache::close_() {
   offline_photo_cached_count = 0;
   offline_photo_cached_mib = 0;
   offline_photo_downloaded_count = 0;
+  offline_photo_last_sync_minute = 0;
 }
 
 void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool connected, bool screen_off,
                                 std::span<uint8_t> scratch, const OfflineCachePreferences &preferences) {
-  if (this->album_.mode != PhotoSourceMode::Album || this->interrupted_)
+  if (!this->configured_ || this->interrupted_)
     return;
   const auto now = std::chrono::steady_clock::now();
   if (!this->catalog_ && (now < this->retry_mount_at_ || !this->mount_(preferences))) {
@@ -161,6 +190,7 @@ void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool conne
         this->retry_cleanup_at_ = now;
         offline_photo_cached_count = 0;
         offline_photo_cached_mib = 0;
+        offline_photo_last_sync_minute = 0;
       }
       break;
     }
@@ -201,7 +231,13 @@ void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool conne
       return;
     }
     const auto limit = std::min(preferences.byte_limit(), free - free_reserve + this->catalog_->bytes());
-    if (!this->sync_->start(this->scope_, this->album_, this->url_, this->key_, limit)) {
+    std::optional<std::chrono::sys_days> today;
+    if (local)
+      today = std::chrono::sys_days{std::chrono::floor<std::chrono::days>(*local).time_since_epoch()};
+    const auto dates = this->source_.mode == PhotoSourceMode::Memories ? CaptureDateRange{} :
+                                                                       this->dates_.resolve(today);
+    if (!dates || !this->sync_->start(this->scope_, this->source_, this->url_, this->key_, limit, this->filters_,
+                                      *dates, this->source_.mode == PhotoSourceMode::Memories ? today : std::nullopt)) {
       this->scheduler_.finish(Finish::Retry, now);
       return;
     }
@@ -211,8 +247,7 @@ void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool conne
   }
 
   using Step = OfflineAlbumSync::Result;
-  const auto slot = this->scheduler_.running_slot();
-  const auto completed_minute = slot ? static_cast<uint32_t>(slot->time_since_epoch().count()) : 0;
+  const auto completed_minute = local ? static_cast<uint32_t>(local->time_since_epoch().count()) : 0;
   uint64_t total{}, free{};
   const auto free_status = esp_vfs_fat_info(SdCard::mount_path, &total, &free);
   const auto writable = free_status == ESP_OK && free > free_reserve ? free - free_reserve : 0;
@@ -224,6 +259,7 @@ void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool conne
   offline_photo_sync_running = false;
   if (result == Step::Complete || result == Step::Limited) {
     this->scheduler_.finish(Finish::Completed, now);
+    offline_photo_last_sync_minute = this->catalog_->completed_minute();
     this->cleanup_pending_ = this->catalog_->has_snapshot();
     // A full sync establishes album membership. Retire recent-only entries
     // so a photo removed upstream cannot remain in the offline selection.
