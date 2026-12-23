@@ -635,6 +635,8 @@ ImmichSource::PreviewStatus ImmichSource::load_preview_(const AssetId &id, Decod
         return PreviewStatus::Retry;
       if (result == DecodedPreview::Result::OrientationMismatch)
         return PreviewStatus::Missing;
+      if (result == DecodedPreview::Result::Invalid)
+        this->offline_.report_bad_preview(photo);
     }
   }
 #endif
@@ -976,8 +978,11 @@ ImmichSource::PrepareResult ImmichSource::prepare_offline_(SlideIndex slide, uin
     const auto length = this->offline_.read(record, {this->encoded_, photo_capacity});
     if (!length)
       return Decoded::Invalid;
-    return destination.decode(this->encoded_, length, {target, feed.display_mode, feed.pair_display_mode(), rotation},
-                              &this->jpeg_, this->checkpoint_, orientation);
+    const auto result = destination.decode(this->encoded_, length, {target, feed.display_mode, feed.pair_display_mode(), rotation},
+                                           &this->jpeg_, this->checkpoint_, orientation);
+    if (result == Decoded::Invalid)
+      this->offline_.report_bad_preview(record);
+    return result;
   };
   DecodedPreview primary, secondary;
   const auto layout = !allows_pairing || !companion ? PreviewTarget::Slide

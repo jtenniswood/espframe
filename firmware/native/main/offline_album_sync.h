@@ -21,6 +21,7 @@ class OfflineAlbumSync {
              std::optional<std::chrono::sys_days> memory_day = {});
   Result step(std::span<uint8_t> work, uint32_t completed_minute = 0,
               uint64_t writable = OfflineCatalog::max_preview_bytes);
+  Result repair(OfflinePhoto photo, std::string_view url, const char *key, std::span<uint8_t> work, uint64_t writable);
   void abort();
 
   struct Estimate {
@@ -40,6 +41,7 @@ class OfflineAlbumSync {
   Result list_(std::span<uint8_t> work);
   Result list_memories_(std::span<uint8_t> work);
   Result keep_previous_();
+  Result fetch_preview_(OfflinePhoto &photo, std::string_view url, const char *key, std::span<uint8_t> work, uint32_t limit);
   Result preview_(const ImmichPhoto &asset, std::span<uint8_t> work, uint64_t writable);
 
   OfflineCatalog &catalog_;

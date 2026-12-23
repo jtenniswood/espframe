@@ -357,6 +357,20 @@ int main(int argc, char **argv) {
   assert(catalog.count() == 2 && files.read(*catalog.photo(0), work) == image.size());
   assert(requests[requests.size() - 2].body.find(R"("cursor":"second")") != std::string::npos);
 
+  const auto damaged = *catalog.photo(0);
+  assert(files.discard(damaged));
+  responses = {{image, true, false, 200, Fault::CancelDuringBody}};
+  const auto repair = [&] { return sync.repair(damaged, expected_base, expected_api_key, work, work.size()); };
+  assert(repair() == OfflineAlbumSync::Result::Paused && cancelled && responses.empty());
+  cancelled = false;
+  assert(files.size(damaged) == 0 && files.read(*catalog.photo(1), work) == image.size());
+  responses = {{image + "changed"}};
+  assert(repair() == OfflineAlbumSync::Result::Limited && responses.empty() && files.size(damaged) == 0);
+  responses = {{image, true, true}};
+  assert(repair() == OfflineAlbumSync::Result::Complete && responses.empty());
+  assert(catalog.count() == 2 && files.read(damaged, work) == image.size());
+  assert(catalog.photo(0)->revision == damaged.revision);
+
   responses = {{version}, {first}, {"busy", true, false, 503}};
   assert(start() && run() == OfflineAlbumSync::Result::Retry && responses.empty());
   catalog.open(scope);

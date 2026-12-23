@@ -37,6 +37,7 @@ class OfflineAlbumCache {
   std::optional<OfflinePhoto> next(PhotoOrientation orientation, CaptureDateRange dates);
   std::optional<OfflinePhoto> companion(const OfflinePhoto &primary, int pairing_days, CaptureDateRange dates);
   size_t read(const OfflinePhoto &photo, std::span<uint8_t> output);
+  void report_bad_preview(const OfflinePhoto &photo);
   bool remember(OfflinePhoto photo, std::span<const uint8_t> data, const OfflineCachePreferences &preferences);
   uint32_t count() const;
 
@@ -45,6 +46,14 @@ class OfflineAlbumCache {
   void publish_sync_status_() const;
   std::optional<uint64_t> read_space_(OfflineSyncScheduler::Moment now);
   std::optional<OfflinePhoto> at_(uint32_t index);
+  struct Repair {
+    AssetId id{};
+    uint64_t revision{};
+    uint32_t bytes{};
+    OfflineSyncScheduler::Moment retry_at{};
+  };
+  bool repair_pending_(const OfflinePhoto &photo) const;
+  void repair_(OfflineSyncScheduler::Moment now, std::span<uint8_t> scratch, std::optional<uint64_t> free);
 
   bool mount_(const OfflineCachePreferences &preferences);
   void close_();
@@ -59,6 +68,8 @@ class OfflineAlbumCache {
   std::optional<OfflinePreviewFiles> files_;
   std::optional<OfflineAlbumSync> sync_;
   OfflineSyncScheduler scheduler_;
+  std::array<Repair, 8> repairs_{};
+  OfflineSyncScheduler::Moment next_repair_at_{};
   OfflineScope scope_{};
   PhotoSource source_;
   PhotoFilters filters_;

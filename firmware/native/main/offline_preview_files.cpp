@@ -3,6 +3,7 @@
 #include "photo_source.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <cinttypes>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -36,6 +37,11 @@ std::string OfflinePreviewFiles::path_(const OfflinePhoto &photo) const {
 
 uint32_t OfflinePreviewFiles::size(const OfflinePhoto &photo) const {
   return file_size(this->path_(photo));
+}
+
+bool OfflinePreviewFiles::discard(const OfflinePhoto &photo) {
+  const auto path = this->path_(photo);
+  return !path.empty() && (::unlink(path.c_str()) == 0 || errno == ENOENT);
 }
 
 size_t OfflinePreviewFiles::read(const OfflinePhoto &photo, std::span<uint8_t> output) const {

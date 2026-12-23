@@ -191,6 +191,52 @@ Result OfflineAlbumSync::keep_previous_() {
   return Result::Progress;
 }
 
+Result OfflineAlbumSync::fetch_preview_(OfflinePhoto &photo, std::string_view url, const char *key,
+                                         std::span<uint8_t> work, uint32_t limit) {
+  const auto expected = photo.bytes;
+  photo.bytes = 0;
+  if (!this->files_.begin(photo, limit))
+    return Result::CardError;
+  PreviewSink sink{this->files_};
+  size_t received{};
+  const auto path = std::string(url) + "/assets/" + photo.id.data() + "/thumbnail?size=preview";
+  const auto status = this->http_.stream(path, key, work, limit, {&sink, PreviewSink::write}, received);
+  if (this->interrupted_)
+    return Result::Paused;
+  if (status == 413 && limit < OfflineCatalog::max_preview_bytes)
+    return Result::Limited;
+  if (sink.write_failed)
+    return Result::CardError;
+  if (status == 404 || status == 410 || status == 413 || (status == 200 && !sink.photo())) {
+    this->files_.cancel();
+    return Result::Progress;
+  }
+  if (status != 200)
+    return request_failed(status);
+  // A published record still describes the old size. A full refresh must
+  // publish new metadata before a differently sized preview can be used.
+  if (expected && received != expected)
+    return Result::Limited;
+  photo.bytes = this->files_.finish();
+  return photo.bytes == received ? Result::Progress : Result::CardError;
+}
+
+Result OfflineAlbumSync::repair(OfflinePhoto photo, std::string_view url, const char *key,
+                                std::span<uint8_t> work, uint64_t writable) {
+  if (this->running_ || this->interrupted_ || !writable || writable < photo.bytes)
+    return Result::Paused;
+  if (const auto existing = this->files_.size(photo); existing)
+    return photo.bytes && existing != photo.bytes ? Result::Limited : Result::Complete;
+  const auto limit = std::min<uint64_t>(writable, OfflineCatalog::max_preview_bytes);
+  const auto result = this->fetch_preview_(photo, url, key, work, limit);
+  this->files_.cancel();
+  if (result == Result::Paused)
+    this->http_.disconnect();
+  if (result == Result::Progress)
+    return photo.bytes ? Result::Complete : Result::Retry;
+  return result;
+}
+
 Result OfflineAlbumSync::preview_(const ImmichPhoto &asset, std::span<uint8_t> work, uint64_t writable) {
   OfflinePhoto photo{.id = asset.id, .metadata = asset.metadata, .revision = asset.preview_revision};
   if (asset.orientation_known)
@@ -208,29 +254,13 @@ Result OfflineAlbumSync::preview_(const ImmichPhoto &asset, std::span<uint8_t> w
     const auto limit = std::min({remaining, writable, static_cast<uint64_t>(OfflineCatalog::max_preview_bytes)});
     if (limit == 0)
       return Result::Limited;
-    if (!this->files_.begin(photo, limit))
-      return Result::CardError;
-    PreviewSink sink{this->files_};
-    size_t received{};
-    const auto path = std::string("/assets/") + photo.id.data() + "/thumbnail?size=preview";
-    const auto status = this->http_.stream(this->url_ + path, this->key_.c_str(), work, limit,
-                                          {&sink, PreviewSink::write}, received);
-    if (this->interrupted_)
-      return Result::Paused;
-    if (status == 413 && limit < OfflineCatalog::max_preview_bytes)
-      return Result::Limited;
-    if (sink.write_failed)
-      return Result::CardError;
-    if (status == 404 || status == 410 || status == 413 || (status == 200 && !sink.photo())) {
-      this->files_.cancel();
+    const auto result = this->fetch_preview_(photo, this->url_, this->key_.c_str(), work, limit);
+    if (result != Result::Progress)
+      return result;
+    if (!photo.bytes) {
       ++this->skipped_;
       return Result::Progress;
     }
-    if (status != 200)
-      return request_failed(status);
-    photo.bytes = this->files_.finish();
-    if (photo.bytes != received)
-      return Result::CardError;
     ++this->downloaded_;
     this->downloaded_bytes_ += photo.bytes;
   }

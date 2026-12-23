@@ -18,6 +18,7 @@ class OfflinePreviewFiles {
   OfflinePreviewFiles &operator=(const OfflinePreviewFiles &) = delete;
 
   uint32_t size(const OfflinePhoto &photo) const;
+  bool discard(const OfflinePhoto &photo);
   size_t read(const OfflinePhoto &photo, std::span<uint8_t> output) const;
 
   bool begin(const OfflinePhoto &photo, uint32_t byte_limit = OfflineCatalog::max_preview_bytes);

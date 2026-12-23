@@ -164,6 +164,8 @@ void OfflineAlbumCache::close_() {
   this->recent_.reset();
   this->card_.unmount();
   this->syncing_ = false;
+  this->repairs_ = {};
+  this->next_repair_at_ = {};
   this->cleanup_pending_ = false;
   this->clear_pending_ = false;
   offline_photo_sync_running = false;
@@ -235,6 +237,7 @@ void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool conne
       this->scheduler_.cancel(now);
       break;
     case OfflinePhotoCommand::Clear: {
+      this->repairs_ = {};
       this->sync_->abort();
       this->scheduler_.cancel(now);
       this->syncing_ = false;
@@ -278,8 +281,10 @@ void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool conne
   }
   if (!background || !connected || scratch.empty())
     return;
-  if (!this->syncing_ && !this->scheduler_.start(preferences.schedule, local, now, connected, screen_off))
+  if (!this->syncing_ && !this->scheduler_.start(preferences.schedule, local, now, connected, screen_off)) {
+    this->repair_(now, scratch, free);
     return;
+  }
   if (!free)
     free = this->read_space_(now);
   if (!free)
@@ -322,6 +327,7 @@ void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool conne
   offline_photo_sync_running = false;
   this->cleanup_pending_ = true;
   if (result == Step::Complete || result == Step::Limited) {
+    this->repairs_ = {};
     this->scheduler_.finish(Finish::Completed, now);
     offline_photo_last_sync_minute = this->catalog_->completed_minute();
     // A full sync establishes album membership. Retire recent-only entries
@@ -337,6 +343,56 @@ void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool conne
     this->scheduler_.finish(Finish::Retry, now);
     ESP_LOGW(tag, "Album sync stopped (%d)", static_cast<int>(result));
   }
+}
+
+void OfflineAlbumCache::repair_(OfflineSyncScheduler::Moment now, std::span<uint8_t> scratch,
+                                std::optional<uint64_t> free) {
+  if (now < this->next_repair_at_)
+    return;
+  auto entry = std::ranges::find_if(this->repairs_, [now](const Repair &work) {
+    return work.id[0] && now >= work.retry_at;
+  });
+  if (entry == this->repairs_.end())
+    return;
+  if (!free)
+    free = this->read_space_(now);
+  if (!free)
+    return;
+  const auto writable = *free > free_reserve ? *free - free_reserve : 0;
+  if (!writable || writable < entry->bytes) {
+    entry->retry_at = now + card_check_interval;
+    return;
+  }
+  this->next_repair_at_ = now + std::chrono::seconds{1};
+  const OfflinePhoto photo{.id = entry->id, .revision = entry->revision, .bytes = entry->bytes};
+  using Result = OfflineAlbumSync::Result;
+  const auto result = this->sync_->repair(photo, this->url_, this->key_.c_str(), scratch, writable);
+  if (result == Result::Complete) {
+    *entry = {};
+  } else if (result == Result::Limited) {
+    // The replacement has changed size. Refresh the catalogue so existing
+    // readers only see a file with matching metadata.
+    entry->retry_at = now + std::chrono::minutes{5};
+    this->scheduler_.request_manual();
+  } else if (result == Result::CardError) {
+    this->card_lost_(now);
+  } else if (result != Result::Paused) {
+    entry->retry_at = now + std::chrono::minutes{5};
+  }
+}
+
+bool OfflineAlbumCache::repair_pending_(const OfflinePhoto &photo) const {
+  return std::ranges::any_of(this->repairs_, [&](const Repair &work) {
+    return work.id == photo.id && work.revision == photo.revision;
+  });
+}
+
+void OfflineAlbumCache::report_bad_preview(const OfflinePhoto &photo) {
+  if (!this->files_ || !photo.id[0] || this->repair_pending_(photo))
+    return;
+  auto entry = std::ranges::find_if(this->repairs_, [](const Repair &work) { return !work.id[0]; });
+  if (entry != this->repairs_.end() && this->files_->discard(photo))
+    *entry = {photo.id, photo.revision, photo.bytes};
 }
 
 uint32_t OfflineAlbumCache::count() const {
@@ -435,7 +491,7 @@ std::optional<OfflinePhoto> OfflineAlbumCache::next(PhotoOrientation orientation
         return {};
       continue;
     }
-    if (dates.includes(photo->metadata.capture_day) &&
+    if (!this->repair_pending_(*photo) && dates.includes(photo->metadata.capture_day) &&
         (photo->orientation == PhotoOrientation::Any || orientation == PhotoOrientation::Any ||
          photo->orientation == orientation))
       return photo;
@@ -462,7 +518,8 @@ std::optional<OfflinePhoto> OfflineAlbumCache::companion(const OfflinePhoto &pri
           return {};
         continue;
       }
-      if (candidate->orientation != PhotoOrientation::Portrait || !dates.includes(candidate->metadata.capture_day))
+      if (candidate->orientation != PhotoOrientation::Portrait || !dates.includes(candidate->metadata.capture_day) ||
+          this->repair_pending_(*candidate))
         continue;
       const ImmichPhoto other{.id = candidate->id, .metadata = candidate->metadata, .portrait = true,
                               .orientation_known = true};
@@ -476,11 +533,12 @@ std::optional<OfflinePhoto> OfflineAlbumCache::companion(const OfflinePhoto &pri
 }
 
 size_t OfflineAlbumCache::read(const OfflinePhoto &photo, std::span<uint8_t> output) {
-  if (!this->files_)
+  if (!this->files_ || this->repair_pending_(photo))
     return 0;
   const auto length = this->files_->read(photo, output);
-  if (!length)
-    this->check_card_(std::chrono::steady_clock::now());
+  if (!length && this->check_card_(std::chrono::steady_clock::now()) && photo.bytes && photo.bytes <= output.size() &&
+      this->files_->size(photo) != photo.bytes)
+    this->report_bad_preview(photo);
   return length;
 }
 
