@@ -58,6 +58,9 @@ PhotoSearchRequest make_photo_search(size_t count, const PhotoSource &source, Im
 PhotoSearchRequest make_offline_source_search(size_t count, const PhotoSource &source, const PhotoFilters &filters,
                                                ImmichSearchApi api, uint32_t page, const std::string &cursor,
                                                CaptureDateRange dates = {});
+std::string offline_source_statistics_body(const PhotoSource &source, const PhotoFilters &filters,
+                                           ImmichSearchApi api, CaptureDateRange dates);
+uint32_t parse_search_statistics(std::string_view json);
 PhotoFilterStatus photo_filter_status(const PhotoFilters &filters, ImmichSearchApi api);
 ImmichFilterBranch next_photo_filter_branch(const PhotoFilters &filters, ImmichSearchApi api,
                                            uint8_t &next_group, int &next_album);

@@ -284,6 +284,25 @@ PhotoSearchRequest make_offline_source_search(size_t count, const PhotoSource &s
   return result ? PhotoSearchRequest{"/search/metadata", result.get(), true, dates} : PhotoSearchRequest{};
 }
 
+std::string offline_source_statistics_body(const PhotoSource &source, const PhotoFilters &filters,
+                                           ImmichSearchApi api, CaptureDateRange dates) {
+  const auto search = make_offline_source_search(1, source, filters, api, 1, {}, dates);
+  const auto request = parse_json(search.body);
+  if (!request)
+    return {};
+  cJSON_DeleteItemFromObjectCaseSensitive(request.get(), "page");
+  cJSON_DeleteItemFromObjectCaseSensitive(request.get(), "size");
+  cJSON_DeleteItemFromObjectCaseSensitive(request.get(), "withExif");
+  const std::unique_ptr<char, decltype(&cJSON_free)> body{cJSON_PrintUnformatted(request.get()), cJSON_free};
+  return body ? std::string{body.get()} : std::string{};
+}
+
+uint32_t parse_search_statistics(std::string_view json) {
+  const auto document = parse_json(json);
+  const auto total = get_integer(document.get(), "total", 0);
+  return total > 0 ? static_cast<uint32_t>(total) : 0;
+}
+
 PhotoFilterStatus photo_filter_status(const PhotoFilters &filters, ImmichSearchApi api) {
   if (!immich_filter_has_required_ids(filters.criteria))
     return PhotoFilterStatus::Incomplete;

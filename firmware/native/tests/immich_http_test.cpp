@@ -341,8 +341,18 @@ int main(int argc, char **argv) {
   const std::string first = R"({"assets":{"items":[{"id":"03a5276c-f5d1-49db-b3b3-3c6036c5b1c5","updatedAt":"2026-12-23T04:15:00Z"}],"nextCursor":"second"}})";
   const std::string second = R"({"assets":{"items":[{"id":"b3b33c60-36c5-41c5-83a5-276cf5d149db","updatedAt":"2026-12-23T04:15:00Z"}],"nextCursor":null}})";
   const std::string image = "\xFF\xD8" "image" "\xFF\xD9";
-  responses = {{version}, {first}, {image}, {second}, {image, true, true}};
-  assert(start() && run() == OfflineAlbumSync::Result::Complete && responses.empty());
+  responses = {{version}, {R"({"total":2})"}, {first}, {image}, {second}, {image, true, true}};
+  assert(start());
+  assert(sync.step(work) == OfflineAlbumSync::Result::Progress);
+  assert(sync.step(work) == OfflineAlbumSync::Result::Progress);
+  assert(requests.back().url.ends_with("/search/statistics") && requests.back().body.find(album.album_id) != std::string::npos);
+  assert(requests.back().body.find(R"("size")") == std::string::npos &&
+         requests.back().body.find(R"("withExif")") == std::string::npos);
+  assert(sync.estimate().photos == 2 && sync.estimate().download_bytes == 0);
+  assert(sync.step(work) == OfflineAlbumSync::Result::Progress);
+  assert(sync.step(work) == OfflineAlbumSync::Result::Progress);
+  assert(sync.estimate().photos == 2 && sync.estimate().download_bytes == 2 * image.size());
+  assert(run() == OfflineAlbumSync::Result::Complete && responses.empty());
   assert(sync.photos() == 2 && sync.downloaded() == 2 && sync.bytes() == 2 * image.size());
   assert(catalog.count() == 2 && files.read(*catalog.photo(0), work) == image.size());
   assert(requests[requests.size() - 2].body.find(R"("cursor":"second")") != std::string::npos);
@@ -403,6 +413,20 @@ int main(int argc, char **argv) {
                     sys_days{year{2026}/12/23}));
   assert(run() == OfflineAlbumSync::Result::Complete && responses.empty() && catalog.count() == 1);
   assert(requests[requests.size() - 2].url.ends_with("/memories?type=on_this_day&for=2026-12-23"));
+  // A key can list assets even when it lacks statistics permission.
+  const auto fallback_directory = directory / "no-statistics";
+  assert(fs::create_directory(fallback_directory));
+  OfflineCatalog fallback_catalog{fallback_directory.string()};
+  OfflinePreviewFiles fallback_files{fallback_directory.string()};
+  OfflineAlbumSync fallback_sync{fallback_catalog, fallback_files, cancelled};
+  fallback_catalog.open(scope);
+  responses = {{version}, {"denied", true, false, 403}, {first}, {"missing", true, false, 404}, {second}, {image}};
+  assert(fallback_sync.start(scope, album, std::string{expected_base}, expected_api_key, 64));
+  for (size_t request = 0; request < 6; ++request)
+    assert(fallback_sync.step(work) == OfflineAlbumSync::Result::Progress);
+  assert(fallback_sync.step(work) == OfflineAlbumSync::Result::Complete && responses.empty());
+  assert(fallback_sync.estimate().photos == 0 && fallback_sync.skipped() == 1 && fallback_catalog.count() == 1);
+
   if (argc == 2 && std::string_view{argv[1]} == "--large-album") {
     constexpr uint32_t photos = 10'000;
     const OfflineScope large_scope{4};

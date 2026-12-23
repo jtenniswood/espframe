@@ -23,6 +23,12 @@ class OfflineAlbumSync {
               uint64_t writable = OfflineCatalog::max_preview_bytes);
   void abort();
 
+  struct Estimate {
+    uint32_t photos{};
+    uint64_t download_bytes{};
+  };
+
+  Estimate estimate() const;
   uint32_t photos() const { return this->photos_; }
   uint32_t downloaded() const { return this->downloaded_; }
   uint32_t skipped() const { return this->skipped_; }
@@ -30,6 +36,7 @@ class OfflineAlbumSync {
 
  private:
   Result check_api_(std::span<uint8_t> work);
+  Result count_matches_(std::span<uint8_t> work);
   Result list_(std::span<uint8_t> work);
   Result list_memories_(std::span<uint8_t> work);
   Result keep_previous_();
@@ -60,6 +67,9 @@ class OfflineAlbumSync {
   uint32_t skipped_{};
   uint64_t bytes_{};
   uint64_t byte_limit_{};
+  uint32_t matching_photos_{};
+  uint64_t downloaded_bytes_{};
+  bool estimate_pending_{};
   bool listing_started_{};
   bool running_{};
 };

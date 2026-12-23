@@ -2,6 +2,7 @@
 #include "immich_memories.h"
 
 #include "esp_random.h"
+#include "esp_timer.h"
 
 #include <algorithm>
 #include <cstring>
@@ -72,6 +73,9 @@ bool OfflineAlbumSync::start(const OfflineScope &scope, const PhotoSource &sourc
   this->skipped_ = 0;
   this->bytes_ = 0;
   this->byte_limit_ = byte_limit;
+  this->matching_photos_ = 0;
+  this->downloaded_bytes_ = 0;
+  this->estimate_pending_ = !this->catalog_.has_snapshot() && source.mode != PhotoSourceMode::Memories;
   this->listing_started_ = false;
   this->running_ = true;
   return true;
@@ -84,6 +88,34 @@ Result OfflineAlbumSync::check_api_(std::span<uint8_t> work) {
     return request_failed(status);
   this->api_ = parse_search_api({reinterpret_cast<const char *>(work.data()), received});
   return this->api_ == ImmichSearchApi::Unknown ? Result::Retry : Result::Progress;
+}
+
+Result OfflineAlbumSync::count_matches_(std::span<uint8_t> work) {
+  const auto body = offline_source_statistics_body(this->source_, this->filters_, this->api_, this->dates_);
+  if (!body.empty()) {
+    size_t received{};
+    const auto deadline = esp_timer_get_time() + 4'000'000;
+    const auto status = this->http_.read(this->url_ + "/search/statistics", this->key_.c_str(), body, work, received, deadline);
+    if (status == 200)
+      this->matching_photos_ = parse_search_statistics({reinterpret_cast<const char *>(work.data()), received});
+  }
+  // Statistics may be unavailable to an API key that can still list and
+  // download photos. The estimate is optional and cannot block a refresh.
+  this->estimate_pending_ = false;
+  return Result::Progress;
+}
+
+OfflineAlbumSync::Estimate OfflineAlbumSync::estimate() const {
+  if (!this->matching_photos_)
+    return {};
+  const auto processed = this->photos_ + this->skipped_;
+  const auto total = std::min(this->matching_photos_, OfflineCatalog::max_photos);
+  if (!this->photos_)
+    return {std::max(processed, total), 0};
+  const auto average = this->bytes_ / this->photos_;
+  const auto remaining = total > processed ? total - processed : 0;
+  const auto fit = static_cast<uint32_t>(std::min<uint64_t>(remaining, (this->byte_limit_ - this->bytes_) / average));
+  return {processed + fit, this->downloaded_bytes_ + fit * average};
 }
 
 Result OfflineAlbumSync::list_(std::span<uint8_t> work) {
@@ -200,6 +232,7 @@ Result OfflineAlbumSync::preview_(const ImmichPhoto &asset, std::span<uint8_t> w
     if (photo.bytes != received)
       return Result::CardError;
     ++this->downloaded_;
+    this->downloaded_bytes_ += photo.bytes;
   }
 
   if (!this->catalog_.append(photo))
@@ -217,6 +250,8 @@ Result OfflineAlbumSync::step(std::span<uint8_t> work, uint32_t completed_minute
     return Result::Paused;
   if (this->api_ == ImmichSearchApi::Unknown) {
     result = this->check_api_(work);
+  } else if (this->estimate_pending_) {
+    result = this->count_matches_(work);
   } else if (this->keep_index_ < this->keep_last_) {
     result = this->keep_previous_();
   } else if (this->rolling_target_ && this->photos_ >= this->rolling_target_) {

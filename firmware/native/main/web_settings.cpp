@@ -794,7 +794,13 @@ esp_err_t offline_photos(httpd_req_t *request) {
       !cJSON_AddNumberToObject(result.get(), "last_sync_minute", offline_photo_last_sync_minute.load()) ||
       !cJSON_AddNumberToObject(result.get(), "cached_photos", offline_photo_cached_count.load()) ||
       !cJSON_AddNumberToObject(result.get(), "cached_mib", offline_photo_cached_mib.load()) ||
-      !cJSON_AddNumberToObject(result.get(), "downloaded_photos", offline_photo_downloaded_count.load()))
+      !cJSON_AddNumberToObject(result.get(), "downloaded_photos", offline_photo_downloaded_count.load()) ||
+      !cJSON_AddNumberToObject(result.get(), "skipped_photos", offline_photo_skipped_count.load()) ||
+      !cJSON_AddNumberToObject(result.get(), "processed_photos", offline_photo_processed_count.load()) ||
+      !cJSON_AddNumberToObject(result.get(), "estimated_photos", offline_photo_estimated_count.load()) ||
+      !cJSON_AddNumberToObject(result.get(), "estimated_download_kib", offline_photo_estimated_download_kib.load()) ||
+      !cJSON_AddNumberToObject(result.get(), "card_total_mib", offline_photo_card_total_mib.load()) ||
+      !cJSON_AddNumberToObject(result.get(), "card_free_mib", offline_photo_card_free_mib.load()))
     return send_configuration(request, nullptr);
   return send_configuration(request, result.get());
 }

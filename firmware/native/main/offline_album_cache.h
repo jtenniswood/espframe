@@ -16,6 +16,12 @@ inline std::atomic<uint32_t> offline_photo_last_sync_minute{};
 inline std::atomic<uint32_t> offline_photo_cached_count{};
 inline std::atomic<uint32_t> offline_photo_cached_mib{};
 inline std::atomic<uint32_t> offline_photo_downloaded_count{};
+inline std::atomic<uint32_t> offline_photo_skipped_count{};
+inline std::atomic<uint32_t> offline_photo_processed_count{};
+inline std::atomic<uint32_t> offline_photo_estimated_count{};
+inline std::atomic<uint32_t> offline_photo_estimated_download_kib{};
+inline std::atomic<uint32_t> offline_photo_card_total_mib{};
+inline std::atomic<uint32_t> offline_photo_card_free_mib{};
 
 // The slide worker owns card and file handles. The display task can
 // interrupt a transfer through the load queue's shared atomic flag.
@@ -36,6 +42,8 @@ class OfflineAlbumCache {
 
  private:
   void publish_cache_status_() const;
+  void publish_sync_status_() const;
+  std::optional<uint64_t> read_space_(OfflineSyncScheduler::Moment now);
   std::optional<OfflinePhoto> at_(uint32_t index);
 
   bool mount_(const OfflineCachePreferences &preferences);
@@ -65,6 +73,7 @@ class OfflineAlbumCache {
   OfflineSyncScheduler::Moment retry_cleanup_at_{};
   OfflineSyncScheduler::Moment retry_mount_at_{};
   OfflineSyncScheduler::Moment next_card_check_at_{};
+  OfflineSyncScheduler::Moment next_space_check_at_{};
 };
 
 }  // namespace espframe::native

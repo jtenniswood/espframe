@@ -509,6 +509,8 @@ window.espframeOfflineControls = function (container) {
 
   const status = document.createElement("p");
   status.setAttribute("role", "status");
+  const progress = document.createElement("progress");
+  progress.setAttribute("aria-label", "Offline sync progress");
   const action = document.createElement("button");
   action.className = "btn";
   action.type = "button";
@@ -520,8 +522,12 @@ window.espframeOfflineControls = function (container) {
   let busy = false;
   let dirty = false;
 
+  const formatSpace = (mib) => mib >= 1024
+    ? (mib / 1024).toLocaleString(undefined, { maximumFractionDigits: 1 }) + " GiB"
+    : mib.toLocaleString(undefined, { maximumFractionDigits: 1 }) + " MiB";
+
   const refresh = watchAdminStatus(section, path, (state) => {
-    if (!heading.isConnected) section.append(heading, form, status, action, clear);
+    if (!heading.isConnected) section.append(heading, form, status, progress, action, clear);
     if (!dirty) {
       enabled.checked = state.enabled;
       source.value = state.album_id ? "album" : "current";
@@ -533,6 +539,13 @@ window.espframeOfflineControls = function (container) {
       preferScreenOff.checked = state.prefer_screen_off;
     }
     syncing = state.syncing;
+    progress.hidden = !syncing;
+    if (syncing && state.estimated_photos > 0) {
+      progress.max = state.estimated_photos;
+      progress.value = Math.min(state.processed_photos || 0, progress.max);
+    } else {
+      progress.removeAttribute("value");
+    }
     action.textContent = syncing ? "Cancel sync" : "Sync now";
     action.disabled = busy || !state.enabled || !state.source_selected || !state.card_mounted;
     clear.disabled = action.disabled || !state.cached_photos;
@@ -544,7 +557,12 @@ window.espframeOfflineControls = function (container) {
     } else if (!state.card_mounted) {
       status.textContent = "Insert a FAT32 microSD card.";
     } else if (syncing) {
-      status.textContent = "Syncing. " + state.downloaded_photos.toLocaleString() + " photos downloaded.";
+      let text = "Syncing. " + state.downloaded_photos.toLocaleString() + " downloaded, " +
+        (state.skipped_photos || 0).toLocaleString() + " skipped.";
+      if (state.estimated_download_kib > 0) {
+        text += " Estimated download " + formatSpace(state.estimated_download_kib / 1024) + ".";
+      }
+      status.textContent = text;
     } else {
       const count = state.cached_photos.toLocaleString() + " cached photos · " + state.cached_mib.toLocaleString() + " MiB";
       let text = state.playing_offline ? "Playing offline. " + count : count;
@@ -553,6 +571,10 @@ window.espframeOfflineControls = function (container) {
         text += ". Last sync " + date.toLocaleString(undefined, { timeZone: "UTC" }) + " (frame time).";
       }
       status.textContent = text;
+    }
+    if (state.enabled && state.card_mounted && state.card_total_mib > 0) {
+      status.textContent += " Card has " + formatSpace(state.card_free_mib) + " free of " +
+        formatSpace(state.card_total_mib) + ".";
     }
   }, 2000, () => { if (heading.isConnected) status.textContent = "Offline cache status is unavailable."; });
 
