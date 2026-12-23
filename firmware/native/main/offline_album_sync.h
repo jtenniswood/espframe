@@ -35,13 +35,14 @@ class OfflineAlbumSync {
   uint32_t downloaded() const { return this->downloaded_; }
   uint32_t skipped() const { return this->skipped_; }
   uint64_t bytes() const { return this->bytes_; }
+  bool rolling_refresh() const { return this->retaining_; }
 
  private:
   Result check_api_(std::span<uint8_t> work);
   Result count_matches_(std::span<uint8_t> work);
   Result list_(std::span<uint8_t> work, uint64_t writable);
   Result list_memories_(std::span<uint8_t> work);
-  Result keep_previous_();
+  Result keep_previous_(std::span<uint8_t> work);
   Result fetch_preview_(OfflinePhoto &photo, std::string_view url, const char *key, std::span<uint8_t> work, uint32_t limit);
   Result next_preview_(std::span<uint8_t> work, uint64_t writable);
   Result preview_(const ImmichPhoto &asset, std::span<uint8_t> work, uint64_t writable);
@@ -59,6 +60,7 @@ class OfflineAlbumSync {
   bool memory_fallback_{};
   uint32_t rolling_target_{};
   uint32_t keep_index_{};
+  uint32_t excluded_{};
   uint32_t rolling_add_limit_{};
   uint64_t rolling_byte_limit_{};
   std::vector<AssetId> rolling_added_;

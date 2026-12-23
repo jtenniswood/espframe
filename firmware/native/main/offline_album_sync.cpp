@@ -62,6 +62,7 @@ bool OfflineAlbumSync::start(const OfflineScope &scope, const PhotoSource &sourc
   this->rolling_target_ = source.mode == PhotoSourceMode::Library && this->catalog_.limited() && near_limit
                               ? cached_photos : 0;
   this->keep_index_ = 0;
+  this->excluded_ = 0;
   this->retaining_ = false;
   this->rolling_added_.clear();
   this->rolling_add_limit_ = std::min<uint32_t>(
@@ -203,21 +204,68 @@ Result OfflineAlbumSync::list_memories_(std::span<uint8_t> work) {
   return Result::Progress;
 }
 
-Result OfflineAlbumSync::keep_previous_() {
-  // New previews have already been saved. Fill the rest of the snapshot
-  // with the preceding selection, replacing only what the new previews need.
-  for (unsigned i = 0; i < photo_search_batch && this->keep_index_ < this->rolling_target_ &&
-                         this->photos_ < this->rolling_target_ && !this->interrupted_; ++i) {
-    const auto photo = this->catalog_.photo(this->keep_index_++);
-    if (!photo || !this->dates_.includes(photo->metadata.capture_day) ||
-        std::ranges::find(this->rolling_added_, photo->id) != this->rolling_added_.end() ||
-        this->files_.size(*photo) != photo->bytes || photo->bytes > this->byte_limit_ - this->bytes_)
+Result OfflineAlbumSync::keep_previous_(std::span<uint8_t> work) {
+  // Only retain previews that still belong to All Photos. The flat search
+  // API accepts one ID per request. The structured API can check a batch.
+  std::array<AssetId, photo_search_batch> ids;
+  std::array<uint32_t, photo_search_batch> ordinals;
+  size_t count = 0;
+  const size_t batch = this->api_ == ImmichSearchApi::Structured ? this->page_size_ : 1;
+  auto next = this->keep_index_;
+  const auto end = std::min<uint32_t>(this->rolling_target_, next + photo_search_batch);
+  for (; next < end && count < batch && !this->interrupted_; ++next) {
+    const auto photo = this->catalog_.photo(next);
+    if (!photo)
+      return Result::CardError;
+    if (std::ranges::find(this->rolling_added_, photo->id) != this->rolling_added_.end())
       continue;
+    ids[count] = photo->id;
+    ordinals[count++] = next;
+  }
+  if (this->interrupted_)
+    return Result::Paused;
+  if (!count) {
+    this->keep_index_ = next;
+    return Result::Progress;
+  }
+
+  const auto requested = std::span(ids).first(count);
+  const auto body = offline_membership_body(requested, this->api_, this->dates_.active());
+  size_t received{};
+  const auto status = this->http_.read(this->url_ + "/search/metadata", this->key_.c_str(), body, work, received);
+  if (status == 413 && count > 1) {
+    this->page_size_ = count / 2;
+    return Result::Progress;
+  }
+  if (status != 200)
+    return request_failed(status);
+  const auto matches = parse_offline_membership({reinterpret_cast<const char *>(work.data()), received}, requested,
+                                                this->api_);
+  if (!matches)
+    return Result::Retry;
+
+  for (size_t i = 0; i < count && this->photos_ < this->rolling_target_; ++i) {
+    if (this->interrupted_)
+      return Result::Paused;
+    this->keep_index_ = ordinals[i] + 1;
+    const auto &match = (*matches)[i];
+    if (!match.present || !this->dates_.includes(match.capture_day)) {
+      ++this->excluded_;
+      continue;
+    }
+    auto photo = this->catalog_.photo(ordinals[i]);
+    if (!photo)
+      return Result::CardError;
+    if (this->files_.size(*photo) != photo->bytes || photo->bytes > this->byte_limit_ - this->bytes_)
+      continue;
+    if (match.capture_day)
+      photo->metadata.capture_day = match.capture_day;
     if (!this->catalog_.append(*photo))
       return Result::CardError;
     ++this->photos_;
     this->bytes_ += photo->bytes;
   }
+  this->keep_index_ = next;
   return Result::Progress;
 }
 
@@ -356,7 +404,7 @@ Result OfflineAlbumSync::step(std::span<uint8_t> work, uint32_t completed_minute
       result = Result::Retry;
     else
       result = this->keep_index_ < this->rolling_target_ && this->photos_ < this->rolling_target_
-                   ? this->keep_previous_() : Result::Limited;
+                   ? this->keep_previous_(work) : Result::Limited;
   } else if (this->rolling_target_ && this->rolling_added_.size() >= this->rolling_add_limit_) {
     result = Result::Limited;
   } else if (this->next_asset_ < this->listing_.photos.size()) {
@@ -391,15 +439,13 @@ Result OfflineAlbumSync::step(std::span<uint8_t> work, uint32_t completed_minute
   if (result == Result::Progress)
     result = Result::Limited;
   if (result == Result::Limited && this->rolling_target_ && !this->retaining_) {
-    if (!this->rolling_added_.empty()) {
-      this->files_.cancel();
-      this->retaining_ = true;
-      return Result::Progress;
-    }
-    result = Result::Retry;
+    this->files_.cancel();
+    this->retaining_ = true;
+    return Result::Progress;
   }
-  const bool empty_failure = this->photos_ == 0 && (result == Result::Limited || this->skipped_ != 0);
-  if (result == Result::Complete && empty_failure)
+  const bool confirmed_empty = this->retaining_ && this->excluded_ == this->rolling_target_;
+  const bool empty_failure = this->photos_ == 0 && !confirmed_empty && (result == Result::Limited || this->skipped_ != 0);
+  if ((result == Result::Complete || (result == Result::Limited && this->retaining_)) && empty_failure)
     result = Result::Retry;
   if ((result == Result::Complete || result == Result::Limited) && !empty_failure &&
       !this->catalog_.publish(completed_minute, result == Result::Limited))

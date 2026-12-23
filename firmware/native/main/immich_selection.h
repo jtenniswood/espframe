@@ -59,6 +59,14 @@ std::vector<ImmichFilterBranch> offline_legacy_branches(const PhotoFilters &filt
 PhotoSearchRequest make_offline_source_search(size_t count, const PhotoSource &source, const PhotoFilters &filters,
                                                ImmichSearchApi api, uint32_t page, const std::string &cursor,
                                                CaptureDateRange dates = {}, const ImmichFilterBranch *legacy_branch = nullptr);
+struct OfflinePhotoMatch {
+  bool present{};
+  std::optional<std::chrono::sys_days> capture_day;
+};
+
+std::string offline_membership_body(std::span<const AssetId> ids, ImmichSearchApi api, bool with_exif);
+std::optional<std::array<OfflinePhotoMatch, photo_search_batch>> parse_offline_membership(
+    std::string_view json, std::span<const AssetId> ids, ImmichSearchApi api);
 std::string offline_source_statistics_body(const PhotoSource &source, const PhotoFilters &filters,
                                            ImmichSearchApi api, CaptureDateRange dates);
 uint32_t parse_search_statistics(std::string_view json);

@@ -68,6 +68,12 @@ uint32_t next_metadata_page(const cJSON *assets) {
   return page > 0 ? static_cast<uint32_t>(page) : 0;
 }
 
+std::optional<std::chrono::sys_days> read_capture_day(const cJSON *record, const cJSON *exif) {
+  if (const auto day = read_day(get_text(record, "localDateTime")))
+    return day;
+  return read_day(get_text(exif, "dateTimeOriginal"));
+}
+
 std::optional<ImmichPhoto> read_asset(const cJSON *record) {
   const char *id = get_text(record, "id");
   if (!id || !is_immich_id(id))
@@ -76,9 +82,7 @@ std::optional<ImmichPhoto> read_asset(const cJSON *record) {
   std::memcpy(photo.id.data(), id, photo.id.size());
   const auto *exif = cJSON_GetObjectItemCaseSensitive(record, "exifInfo");
   photo.metadata.location_known = cJSON_IsObject(exif);
-  photo.metadata.capture_day = read_day(get_text(record, "localDateTime"));
-  if (!photo.metadata.capture_day)
-    photo.metadata.capture_day = read_day(get_text(exif, "dateTimeOriginal"));
+  photo.metadata.capture_day = read_capture_day(record, exif);
   read_place(exif, "city", photo.metadata.city);
   read_place(exif, "country", photo.metadata.country);
   int width = get_integer(record, "width", 0);
@@ -331,6 +335,65 @@ PhotoSearchRequest make_offline_source_search(size_t count, const PhotoSource &s
     return {};
   const std::unique_ptr<char, decltype(&cJSON_free)> result{cJSON_PrintUnformatted(root.get()), cJSON_free};
   return result ? PhotoSearchRequest{"/search/metadata", result.get(), true, dates} : PhotoSearchRequest{};
+}
+
+std::string offline_membership_body(std::span<const AssetId> ids, ImmichSearchApi api, bool with_exif) {
+  if (ids.empty() || ids.size() > photo_search_batch || api == ImmichSearchApi::Unknown ||
+      (api == ImmichSearchApi::Legacy && ids.size() != 1))
+    return {};
+
+  std::string body = "{\"size\":" + std::to_string(ids.size() + 1);
+  if (with_exif)
+    body += R"(,"withExif":true)";
+  if (api == ImmichSearchApi::Legacy) {
+    body += R"(,"page":1,"type":"IMAGE","visibility":"timeline","id":")";
+    body += ids.front().data();
+    body += R"("})";
+    return body;
+  }
+
+  body += R"(,"filter":{"type":{"eq":"IMAGE"},"visibility":{"eq":"timeline"},"or":[)";
+  for (size_t i = 0; i < ids.size(); ++i) {
+    if (i)
+      body += ',';
+    body += R"({"id":{"eq":")";
+    body += ids[i].data();
+    body += R"("}})";
+  }
+  body += "]}}";
+  return body;
+}
+
+std::optional<std::array<OfflinePhotoMatch, photo_search_batch>> parse_offline_membership(
+    std::string_view json, std::span<const AssetId> ids, ImmichSearchApi api) {
+  if (ids.empty() || ids.size() > photo_search_batch || api == ImmichSearchApi::Unknown)
+    return {};
+  const auto response = parse_json(json);
+  const auto *assets = cJSON_GetObjectItemCaseSensitive(response.get(), "assets");
+  const auto *items = cJSON_GetObjectItemCaseSensitive(assets, "items");
+  const char *continuation = api == ImmichSearchApi::Structured ? "nextCursor" : "nextPage";
+  // Only a complete answer to this exact query is evidence that an ID is absent.
+  if (!cJSON_IsArray(items) || !cJSON_IsNull(cJSON_GetObjectItemCaseSensitive(assets, continuation)) ||
+      static_cast<size_t>(cJSON_GetArraySize(items)) > ids.size())
+    return {};
+
+  std::array<OfflinePhotoMatch, photo_search_batch> matches{};
+  const cJSON *item;
+  cJSON_ArrayForEach(item, items) {
+    const char *id = get_text(item, "id");
+    if (!id || !is_immich_id(id))
+      return {};
+    const auto index = std::ranges::find_if(ids, [id](const AssetId &requested) {
+      return std::string_view(requested.data()) == id;
+    });
+    if (index == ids.end())
+      return {};
+    auto &match = matches[index - ids.begin()];
+    if (match.present)
+      return {};
+    match = {true, read_capture_day(item, cJSON_GetObjectItemCaseSensitive(item, "exifInfo"))};
+  }
+  return matches;
 }
 
 std::string offline_source_statistics_body(const PhotoSource &source, const PhotoFilters &filters,

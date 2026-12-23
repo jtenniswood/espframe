@@ -407,14 +407,69 @@ int main(int argc, char **argv) {
   catalog.open(library_scope);
   assert(catalog.limited());
   const auto retained = catalog.photo(0)->id;
+  const auto rotated_out = catalog.photo(1)->id;
   const std::string random = R"([
     {"id":"8ca0c462-173c-4e99-aaf5-62160f630aeb","updatedAt":"2026-12-23T07:00:00Z"}
   ])";
-  responses = {{version}, {random}, {image}};
-  assert(sync.start(library_scope, library, std::string{expected_base}, expected_api_key, 2 * image.size()));
+  const auto matched = [](const AssetId &id) { return "{\"id\":\"" + std::string(id.data()) + "\"}"; };
+  const auto metadata = [](std::string items) {
+    return "{\"assets\":{\"items\":[" + items + "],\"nextCursor\":null}}";
+  };
+  const auto start_library = [&](CaptureDateRange dates = {}) {
+    return sync.start(library_scope, library, std::string{expected_base}, expected_api_key, 2 * image.size(), {}, dates);
+  };
+  const auto queue_empty_rotation = [&](const std::string &server_version = {}) {
+    responses = {{server_version.empty() ? version : server_version}};
+    for (unsigned i = 0; i < 8; ++i)
+      responses.push_back({"[]"});
+  };
+  responses = {{version}, {random}, {image}, {metadata(matched(rotated_out) + ',' + matched(retained))}};
+  assert(start_library());
   assert(run() == OfflineAlbumSync::Result::Limited && responses.empty());
   assert(catalog.count() == 2 && catalog.photo(1)->id == retained);
-  assert(requests[requests.size() - 2].url.ends_with("/search/random"));
+  assert(requests[requests.size() - 3].url.ends_with("/search/random"));
+  assert(requests.back().url.ends_with("/search/metadata"));
+  assert(requests.back().body == R"({"size":3,"filter":{"type":{"eq":"IMAGE"},"visibility":{"eq":"timeline"},"or":[{"id":{"eq":")" +
+                                 std::string(retained.data()) + R"("}},{"id":{"eq":")" + rotated_out.data() + R"("}}]}})");
+  const auto added = catalog.photo(0)->id;
+
+  queue_empty_rotation();
+  responses.push_back({"response too large", true, false, 413});
+  responses.push_back({metadata(matched(added))});
+  responses.push_back({metadata(matched(retained))});
+  assert(start_library() && run() == OfflineAlbumSync::Result::Limited && responses.empty());
+  assert(catalog.count() == 2 && catalog.photo(0)->id == added && catalog.photo(1)->id == retained);
+
+  // Incomplete and unrelated results cannot establish that a photo was removed.
+  for (const auto &invalid : {std::string{R"({"assets":{"items":[],"nextCursor":"another-page"}})"},
+                              std::string{R"({"assets":{"items":[{}],"nextCursor":null}})"},
+                              metadata(matched(rotated_out))}) {
+    queue_empty_rotation();
+    responses.push_back({invalid});
+    assert(start_library() && run() == OfflineAlbumSync::Result::Retry && responses.empty());
+    assert(catalog.count() == 2 && catalog.photo(1)->id == retained);
+  }
+
+  // Flat Immich versions check one ID at a time. Deletions are applied even
+  // when the random search yields no previews to add.
+  const std::string flat_version = R"({"major":3,"minor":1})";
+  queue_empty_rotation(flat_version);
+  responses.push_back({"{\"assets\":{\"items\":[" + matched(added) + "],\"nextPage\":null}}"});
+  responses.push_back({R"({"assets":{"items":[],"nextPage":null}})"});
+  assert(start_library() && run() == OfflineAlbumSync::Result::Limited && responses.empty());
+  assert(catalog.count() == 1 && catalog.photo(0)->id == added && sync.downloaded() == 0);
+  assert(requests.back().body == R"({"size":2,"page":1,"type":"IMAGE","visibility":"timeline","id":")" +
+                                 std::string(retained.data()) + R"("})");
+
+  // An edited capture date can exclude even the final preview. Require the
+  // server metadata for the active date filter rather than the cached date.
+  queue_empty_rotation();
+  const auto outside_window = "{\"id\":\"" + std::string(added.data()) + R"(","localDateTime":"2026-12-20T10:00:00Z"})";
+  responses.push_back({metadata(outside_window)});
+  const CaptureDateRange dates{.from = parse_calendar_day("2026-12-23"), .through = {}};
+  assert(sync.start(library_scope, library, std::string{expected_base}, expected_api_key, image.size(), {}, dates));
+  assert(run() == OfflineAlbumSync::Result::Limited && responses.empty() && catalog.count() == 0);
+  assert(requests.back().body.find(R"("withExif":true)") != std::string::npos);
 
   // A short random result cannot shrink a large cache by the entire planned
   // replacement batch. The next snapshot retains every photo it still fits.
@@ -436,6 +491,20 @@ int main(int argc, char **argv) {
   assert(roll_catalog.publish(5, true));
   const auto first_old = roll_catalog.photo(0)->id;
   const auto penultimate = roll_catalog.photo(original - 2)->id;
+  const auto membership_pages = [&](std::optional<AssetId> replacement = {}, std::optional<AssetId> removed = {}) {
+    for (uint32_t begin = 0; begin < roll_catalog.count(); begin += photo_search_batch) {
+      std::string items;
+      for (uint32_t i = begin; i < std::min<uint32_t>(begin + photo_search_batch, roll_catalog.count()); ++i) {
+        const auto id = roll_catalog.photo(i)->id;
+        if (id == replacement || id == removed)
+          continue;
+        if (!items.empty())
+          items += ',';
+        items += matched(id);
+      }
+      responses.push_back({metadata(std::move(items))});
+    }
+  };
   const auto roll = [&](uint64_t writable = OfflineCatalog::max_preview_bytes) {
     assert(roll_sync.start(library_scope, library, std::string{expected_base}, expected_api_key, original * image.size()));
     for (unsigned i = 0; i < 24; ++i) {
@@ -447,13 +516,14 @@ int main(int argc, char **argv) {
     return OfflineAlbumSync::Result::Retry;
   };
   responses = {{version}, {random}};
-  assert(roll(OfflineCatalog::snapshot_bytes(original)) == OfflineAlbumSync::Result::Retry && responses.empty());
+  assert(roll(OfflineCatalog::snapshot_bytes(original) - 1) == OfflineAlbumSync::Result::Retry && responses.empty());
   assert(roll_catalog.completed_minute() == 5 && roll_catalog.count() == original);
   const auto with_oversize = R"([{"id":"68d31d45-2e51-44ca-8eb8-693cd8765eda"},)" +
                            random.substr(1);
   responses = {{version}, {with_oversize}, {image + std::string(64, 'x')}, {image}};
   for (unsigned i = 0; i < 7; ++i)
     responses.push_back({"[]"});
+  membership_pages();
   assert(roll() == OfflineAlbumSync::Result::Limited && responses.empty());
   assert(roll_catalog.completed_minute() == 6 && roll_catalog.count() == original);
   assert(roll_sync.downloaded() == 1 && roll_sync.skipped() == 1);
@@ -464,10 +534,21 @@ int main(int argc, char **argv) {
   responses = {{version}, {updated}, {image}};
   for (unsigned i = 0; i < 7; ++i)
     responses.push_back({"[]"});
+  membership_pages(first_old);
   assert(roll() == OfflineAlbumSync::Result::Limited && responses.empty());
   assert(roll_catalog.count() == original && roll_catalog.photo(0)->id == first_old);
   for (uint32_t i = 1; i < original; ++i)
     assert(roll_catalog.photo(i)->id != first_old);
+  queue_empty_rotation();
+  membership_pages({}, first_old);
+  responses.pop_back();
+  responses.back() = {"unavailable", true, false, 503};
+  assert(roll() == OfflineAlbumSync::Result::Retry && responses.empty());
+  assert(roll_catalog.count() == original && roll_catalog.photo(0)->id == first_old);
+  queue_empty_rotation();
+  membership_pages({}, first_old);
+  assert(roll() == OfflineAlbumSync::Result::Limited && responses.empty());
+  assert(roll_catalog.count() == original - 1 && roll_catalog.photo(0)->id == added);
   roll_catalog.close();
 
   const OfflineScope memories_scope{3};
@@ -508,7 +589,6 @@ int main(int argc, char **argv) {
   union_filters.criteria.person_ids = "db732fce-d46b-4c20-909e-393e75e340b4,ab3c64c4-ff91-4383-9182-05527d0913a6";
   union_filters.criteria.tag_ids = "bdadc01c-ce72-4856-b190-9e777b906150";
   const PhotoSource custom{PhotoSourceMode::Custom, {}};
-  const std::string flat_version = R"({"major":3,"minor":1})";
   const std::string_view photo_a = R"({"id":"03a5276c-f5d1-49db-b3b3-3c6036c5b1c5","updatedAt":"2026-12-23T04:15:00Z"})";
   const std::string_view photo_b = R"({"id":"b3b33c60-36c5-41c5-83a5-276cf5d149db","updatedAt":"2026-12-23T04:15:00Z"})";
   const std::string_view photo_c = R"({"id":"e950c40a-ff31-4966-a49b-882bbb4cb0f2","updatedAt":"2026-12-23T04:15:00Z"})";

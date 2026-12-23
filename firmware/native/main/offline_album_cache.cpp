@@ -344,9 +344,10 @@ void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool conne
     this->repairs_ = {};
     this->scheduler_.finish(Finish::Completed, now);
     offline_photo_last_sync_minute = this->catalog_->completed_minute();
-    // A full sync establishes album membership. Retire recent-only entries
-    // so a photo removed upstream cannot remain in the offline selection.
-    if (result == Step::Complete && this->recent_->count() && this->recent_->begin(this->scope_))
+    // Rebuild the recent list from live playback once a full or rolling
+    // refresh has established the current offline selection.
+    if ((result == Step::Complete || this->sync_->rolling_refresh()) && this->recent_->count() &&
+        this->recent_->begin(this->scope_))
       this->recent_->publish();
     this->publish_cache_status_();
     ESP_LOGI(tag, "Album synced: %" PRIu32 " photos, %" PRIu32 " downloaded, %" PRIu32 " skipped",
