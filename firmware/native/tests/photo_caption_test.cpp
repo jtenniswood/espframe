@@ -33,6 +33,19 @@ int main(int argc, char **argv) {
   std::strcpy(photo.country.data(), "Brazil");
   using TakenFormat = PhotoMetadataSettings::TakenFormat;
   PhotoMetadataSettings settings;
+  const auto location = [&](const PhotoMetadata &metadata) {
+    return prepare_photo_caption(atlas, dates, metadata, settings, false).location;
+  };
+  const auto combined = location(photo);
+  assert(std::string_view(combined.text.data(), combined.length) == "São Paulo, Brazil");
+  auto pair = photo;
+  pair.country = pair.city;
+  const auto once = location(pair);
+  assert(std::string_view(once.text.data(), once.length) == "São Paulo");
+  std::fill_n(pair.city.begin(), pair.city.size() - 1, 'A');
+  std::fill_n(pair.country.begin(), pair.country.size() - 1, 'B');
+  const auto longest = location(pair);
+  assert(longest.ellipsis && longest.length > 0 && longest.length < longest.text.size());
   assert(photo_caption_date(photo, settings, {}) == "29 February, 2024");
   settings.taken_style = TakenFormat::MonthFirst;
   assert(photo_caption_date(photo, settings, {}) == "February 29, 2024");

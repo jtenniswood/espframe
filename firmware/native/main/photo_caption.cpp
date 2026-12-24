@@ -214,10 +214,14 @@ PhotoCaption prepare_photo_caption(std::span<const uint8_t> locations, std::span
     const auto city = supported(locations, metadata.city.data());
     const auto country = supported(locations, metadata.country.data());
     if (!city.empty() && !country.empty() && city != country) {
-      std::string place{city};
-      place += ", ";
-      place += country;
-      caption.location = layout_line(locations, place, line_width);
+      // The two terminating NULs leave room for the separator. The layout
+      // takes a view, so even a full-length pair needs no heap allocation.
+      std::array<char, sizeof(metadata.city) + sizeof(metadata.country)> place;
+      auto end = std::copy(city.begin(), city.end(), place.begin());
+      *end++ = ',';
+      *end++ = ' ';
+      end = std::copy(country.begin(), country.end(), end);
+      caption.location = layout_line(locations, {place.data(), static_cast<size_t>(end - place.begin())}, line_width);
     } else {
       caption.location = layout_line(locations, city.empty() ? country : city, line_width);
     }
