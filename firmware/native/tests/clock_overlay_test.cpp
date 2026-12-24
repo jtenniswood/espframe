@@ -10,6 +10,63 @@
 
 using namespace espframe::native;
 
+void verify_underlay_handoff(const ClockSettings &settings, const std::vector<uint8_t> &atlas) {
+  ClockOverlay clock;
+  assert(clock.init(settings, atlas.data(), true));
+  assert(clock.update(std::tm{}));
+  std::vector<uint16_t> frame(pixel_count);
+  auto held = frame;
+  for (const auto rotation : {ScreenRotation::Normal, ScreenRotation::UpsideDown,
+                              ScreenRotation::Clockwise, ScreenRotation::Counterclockwise}) {
+    clock.set_rotation(rotation);
+    const int width = Viewport{rotation}.width;
+    for (uint16_t color : {0x1234, 0x5678, 0x9abc}) {
+      std::fill(frame.begin(), frame.end(), color);
+      clock.draw(frame.data(), true);
+      // A transient draw must not replace the last remembered patch.
+      clock.draw(frame.data());
+      clock.pin_underlay();
+      clock.pin_underlay();  // Pinning the same frame twice is harmless.
+      held = frame;
+
+      // Several new frames can arrive before the next interruption.
+      for (uint16_t next : {0xabcd, 0xcdef}) {
+        std::fill(frame.begin(), frame.end(), next);
+        clock.draw(frame.data(), true);
+      }
+      // A crossfade back to the held color must remove the clock exactly.
+      auto blended = held;
+      std::fill(frame.begin(), frame.end(), color);
+      clock.restore_blend(blended.data(), frame.data(), 128);
+      assert(blended == frame);
+      clock.restore_slide_slice(held.data(), 0, 0, width);
+      assert(held == frame);
+    }
+
+    // A frame with no clock retires the old patch at the next pin.
+    std::fill(frame.begin(), frame.end(), 0);
+    clock.draw(frame.data(), true, 0);
+    clock.pin_underlay();
+    held = frame;
+    clock.restore_slide_slice(held.data(), 0, 0, width);
+    assert(held == frame);
+
+    // Rotation must retire both the pinned and most recently drawn patch.
+    clock.draw(frame.data(), true);
+    clock.pin_underlay();
+    clock.draw(frame.data(), true);
+    const auto next = portrait_screen(rotation) ? ScreenRotation::Normal : ScreenRotation::Clockwise;
+    clock.set_rotation(next);
+    std::fill(frame.begin(), frame.end(), 0xabcd);
+    held = frame;
+    clock.restore_slide_slice(held.data(), 0, 0, Viewport{next}.width);
+    assert(held == frame);
+    clock.pin_underlay();
+    clock.restore_slide_slice(held.data(), 0, 0, Viewport{next}.width);
+    assert(held == frame);
+  }
+}
+
 void verify_upside_down_clock(const ClockSettings &settings, const std::vector<uint8_t> &atlas,
                              std::time_t time) {
   std::vector<uint16_t> photo(pixel_count);
@@ -242,6 +299,7 @@ int main(int argc, char **argv) {
 
   // 12:34 UTC on 1 July is 13:34 in Europe/London.
   assert(clock.update(local_clock_time(summer)) && !clock.update(local_clock_time(summer + 1)));
+  verify_underlay_handoff(settings, atlas);
   verify_upside_down_clock(settings, atlas, summer);
   verify_portrait_clock(settings, atlas, summer);
   assert(local_clock_time(summer)->tm_hour == 13);
