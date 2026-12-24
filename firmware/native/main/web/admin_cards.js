@@ -543,6 +543,32 @@ window.espframeOfflineControls = function (container) {
   formatCard.className = "btn btn-danger";
   formatCard.type = "button";
   bindText(formatCard, "format", "Format SD card");
+  const manage = document.createElement("details");
+  const summary = document.createElement("summary");
+  summary.style.cursor = "pointer";
+  bindText(summary, "manage", "Manage card");
+  const overview = document.createElement("div");
+  const description = document.createElement("p");
+  const bar = document.createElement("div");
+  bar.style.cssText = "height:8px;border-radius:4px;margin:8px 0;";
+  const usage = document.createElement("div");
+  const fit = document.createElement("p");
+  overview.append(description, bar, usage, fit);
+  const cardButton = (key, label) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn";
+    bindText(button, key, label);
+    return button;
+  };
+  const probe = cardButton("probe", "Check again");
+  const test = cardButton("test", "Test SD card");
+  const later = cardButton("later", "Sync while screen is off");
+  const results = document.createElement("p");
+  results.setAttribute("aria-live", "polite");
+  manage.append(summary, probe, test, results, formatCard);
+  let current;
+  let waiting = false;
   let syncing = false;
   let formatting = false;
   let busy = false;
@@ -553,6 +579,59 @@ window.espframeOfflineControls = function (container) {
     ? number(mib / 1024, { maximumFractionDigits: 1 }) + " GiB"
     : number(mib, { maximumFractionDigits: 1 }) + " MiB";
 
+  const updateCapacity = () => {
+    const total = current.card_total_mib;
+    const free = current.card_free_mib;
+    const available = Math.max(0, free - 32 - Math.min(64, total / 16)) + (current.cached_mib || 0);
+    const budget = Math.min(available, Number(storage.value) * 1024 || Infinity);
+    const average = current.average_bytes || 256 * 1024;
+    const count = Math.min(200000, Math.floor(budget * 1024 * 1024 / (average + 256)));
+    fit.hidden = !total;
+    fit.textContent = text("fit", "Estimated capacity") + " ≈ " + number(count) + " × " +
+      number(Math.ceil(average / 1024)) + " KiB";
+  };
+  storage.addEventListener("change", updateCapacity);
+
+  const showCard = (state) => {
+    const labels = {
+      unknown: text("checking", "Checking SD card…"),
+      no_response: text("missing", "No response from the SD card. Check that it is inserted."),
+      unformatted: text("unsupported", "Unsupported or damaged filesystem."),
+      ready: text("ready", "Ready"),
+      full: text("full", "SD card full"),
+      changed: text("changed", "Card changed. Check again."),
+      error: text("io_error", "SD card read or write error."),
+    };
+    const total = state.card_total_mib || 0;
+    const used = Math.max(0, total - state.card_free_mib);
+    const cached = Math.min(used, state.cached_mib || 0);
+    const title = [state.card_model || "microSD", state.card_capacity_mib && formatSpace(state.card_capacity_mib),
+      state.filesystem, labels[state.card_state]].filter(Boolean).join(" · ");
+    description.textContent = title;
+    bar.hidden = usage.hidden = !total;
+    if (total) {
+      const cachedEnd = 100 * cached / total;
+      const usedEnd = 100 * used / total;
+      bar.style.background = "linear-gradient(to right, #228c77 0% " + cachedEnd + "%, #8595ab " +
+        cachedEnd + "% " + usedEnd + "%, #dbe3ea " + usedEnd + "% 100%)";
+      usage.textContent = [text("cache", "Cached") + " " + formatSpace(cached),
+        text("other", "Other") + " " + formatSpace(used - cached),
+        text("free", "Free") + " " + formatSpace(state.card_free_mib)].join(" · ");
+    }
+    updateCapacity();
+    const verified = state.read_kib_s && state.write_kib_s && !state.card_busy;
+    results.hidden = !verified;
+    if (verified) results.textContent = [text("verified", "Verified"),
+      text("read", "Read") + " " + number(state.read_kib_s) + " KiB/s",
+      text("write", "Write") + " " + number(state.write_kib_s) + " KiB/s"].join(" · ");
+    probe.disabled = busy || formatting;
+    test.disabled = busy || formatting || state.card_state !== "ready";
+    formatCard.disabled = busy || formatting || !state.format_token;
+    formatCard.hidden = !state.card_state;
+    manage.hidden = overview.hidden = !state.card_state;
+    if (state.card_state === "unknown" && !formatting && !busy) post("probe");
+  };
+
   const refresh = watchAdminStatus(section, path, (state) => {
     if (state.language && state.language !== language) {
       language = state.language;
@@ -561,7 +640,7 @@ window.espframeOfflineControls = function (container) {
       section.dir = language === "he" ? "rtl" : "ltr";
       for (const update of translations) update();
     }
-    if (!heading.isConnected) section.append(heading, form, status, progress, action, clear, formatCard);
+    if (!heading.isConnected) section.append(heading, overview, form, status, progress, action, later, clear, manage);
     if (!dirty) {
       enabled.checked = state.enabled;
       source.value = state.album_id ? "album" : "current";
@@ -572,33 +651,43 @@ window.espframeOfflineControls = function (container) {
       time.value = String(Math.floor(state.minute / 60)).padStart(2, "0") + ":" + String(state.minute % 60).padStart(2, "0");
       preferScreenOff.checked = state.prefer_screen_off;
     }
+    current = state;
     syncing = state.syncing;
-    formatting = state.format_status === "queued" || state.format_status === "formatting";
-    formatCard.hidden = !state.format_status;
-    formatCard.disabled = busy || formatting;
-    progress.hidden = !syncing || formatting;
+    waiting = state.waiting_screen;
+    formatting = state.card_busy || state.format_status === "queued" || state.format_status === "formatting";
+    showCard(state);
+    progress.hidden = !syncing || formatting || waiting;
     if (syncing && state.estimated_photos > 0) {
       progress.max = state.estimated_photos;
       progress.value = Math.min(state.processed_photos || 0, progress.max);
     } else {
       progress.removeAttribute("value");
     }
-    action.textContent = syncing ? text("cancel", "Cancel sync") : text("start", "Sync now");
+    action.textContent = syncing || waiting ? text("cancel", "Cancel sync") : text("start", "Sync now");
     action.disabled = busy || formatting || !state.enabled || !state.source_selected || !state.card_mounted;
-    clear.disabled = action.disabled || !state.cached_photos;
+    later.hidden = !state.card_state || syncing || waiting;
+    later.disabled = action.disabled;
+    clear.disabled = action.disabled || (!state.cached_photos && state.card_state !== "full");
     save.disabled = busy || formatting || !dirty;
     const messages = [];
     if (formatting) {
-      messages.push(text("formatting", "Formatting the SD card…"));
+      messages.push(state.card_action === "format" ? text("formatting", "Formatting the SD card…") :
+        text("checking", "Checking SD card…"));
     } else if (!state.enabled) {
       messages.push(text("disabled", "Offline caching is off."));
     } else if (!state.source_selected) {
       messages.push(text("no_source", "Set up a photo source."));
     } else if (!state.card_mounted) {
-      messages.push(text("insert", "Insert a FAT32 microSD card."));
+      if (!state.card_state) messages.push(text("insert", "Insert a FAT32 microSD card."));
+    } else if (waiting) {
+      messages.push(text("waiting", "Waiting for the screen to turn off."));
     } else if (syncing) {
+      if (state.resuming) messages.push(text("resume", "Resuming sync…"));
       messages.push(text("syncing", "Syncing. Downloaded: {downloaded}. Skipped: {skipped}.", {
         downloaded: number(state.downloaded_photos), skipped: number(state.skipped_photos || 0),
+      }));
+      if (state.eta_seconds > 0) messages.push(text("eta", "About {minutes} min remaining.", {
+        minutes: number(Math.ceil(state.eta_seconds / 60)),
       }));
       if (state.estimated_download_kib > 0) {
         messages.push(text("estimate", "Estimated download: {size}.", {
@@ -615,9 +704,14 @@ window.espframeOfflineControls = function (container) {
         messages.push(text("last", "Last sync: {date} (frame time).", { date }));
       }
     }
-    if (state.enabled && state.card_mounted && state.card_total_mib > 0) {
+    if (!state.card_state && state.enabled && state.card_mounted && state.card_total_mib > 0) {
       messages.push(text("space", "Card space: {free} free of {total}.", {
         free: formatSpace(state.card_free_mib), total: formatSpace(state.card_total_mib),
+      }));
+    }
+    if (state.card_mounted && (syncing || waiting)) {
+      messages.push(text("cached", "Cached photos: {count} · {size}", {
+        count: number(state.cached_photos), size: formatSpace(state.cached_mib),
       }));
     }
     if (state.format_status === "complete") {
@@ -632,6 +726,9 @@ window.espframeOfflineControls = function (container) {
 
   async function post(body) {
     busy = true;
+    probe.disabled = true;
+    test.disabled = true;
+    later.disabled = true;
     action.disabled = true;
     clear.disabled = true;
     formatCard.disabled = true;
@@ -679,15 +776,19 @@ window.espframeOfflineControls = function (container) {
       offline_sync_screen_off: preferScreenOff.checked,
     }))) dirty = false;
   });
-  action.addEventListener("click", () => { if (!busy && !formatting) post(syncing ? "cancel" : "sync"); });
+  probe.addEventListener("click", () => post("probe"));
+  test.addEventListener("click", () => post("test"));
+  later.addEventListener("click", () => post("screen_off"));
+  action.addEventListener("click", () => { if (!busy && !formatting) post(syncing || waiting ? "cancel" : "sync"); });
   clear.addEventListener("click", () => {
     if (!busy && !formatting && window.confirm(text("confirm", "Remove the offline copies for this photo source from the SD card?"))) {
       post("clear");
     }
   });
   formatCard.addEventListener("click", () => {
-    if (!busy && !formatting && window.confirm(text("format_confirm", "This erases every file on the SD card. Format it now?"))) {
-      post("format");
-    }
+    if (busy || formatting || !current?.format_token) return;
+    const details = [description.textContent, usage.hidden ? "" : usage.textContent,
+      text("format_confirm", "This erases every file on the SD card. Format it now?")];
+    if (window.confirm(details.filter(Boolean).join("\n\n"))) post("format:" + current.format_token);
   });
 };

@@ -1,4 +1,5 @@
 #include "offline_cache_preferences.h"
+#include "offline_card_control.h"
 
 #include <cassert>
 
@@ -48,6 +49,34 @@ int main() {
   assert(scheduler.start(manual, {}, now, true, false));
   scheduler.finish(Result::Cancelled, now);
   assert(scheduler.state(manual, {}, now, true, false) == State::Idle);
+
+  scheduler.request_manual(true);
+  assert(scheduler.state(manual, {}, now, true, false) == State::WaitingForScreen);
+  assert(scheduler.start(manual, {}, now, true, true));
+  assert(scheduler.waiting_for_screen());
+  scheduler.finish(Result::Retry, now);
+  assert(scheduler.state(manual, {}, now + hours{1}, true, false) == State::WaitingForScreen);
+  scheduler.cancel(now);
+  assert(!scheduler.waiting_for_screen());
+  scheduler.request_manual();
+  assert(scheduler.start(manual, {}, now, true, false));
+
+  CardControl card;
+  assert(!card.request(CardAction::Format));
+  assert(card.request(CardAction::Probe));
+  CardInfo info;
+  info.identity = "test-card";
+  info.state = CardState::Unformatted;
+  card.finish(info, 123);
+  assert(!card.request(CardAction::Format, "stale"));
+  assert(card.request(CardAction::Format, "123"));
+  assert(!card.request(CardAction::Probe));
+  assert(card.report().token.empty());
+  assert(card.report().info.identity == info.identity);
+  info.state = CardState::Changed;
+  card.finish(info, 456);
+  assert(!card.request(CardAction::Format, "123"));
+  assert(!card.request(CardAction::Format, "456"));
 
   CaptureDateSettings relative{.enabled = true, .relative = true, .from = {}, .through = {}, .years = false};
   const auto cached_day = sys_days{year{2024}/3/31};

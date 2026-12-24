@@ -56,8 +56,11 @@ class OfflineSyncScheduler {
   void restore_completed_slot(std::optional<Slot> slot) { this->settled_ = slot; }
   std::optional<Slot> completed_slot() const { return this->settled_; }
 
-  void request_manual() {
+  bool waiting_for_screen() const { return this->screen_only_; }
+
+  void request_manual(bool screen_only = false) {
     if (!this->running_) {
+      this->screen_only_ = screen_only;
       this->manual_ = true;
       this->retry_manual_ = false;
     }
@@ -74,6 +77,8 @@ class OfflineSyncScheduler {
       return State::WaitingForConnection;
     if ((!this->manual_ || this->retry_manual_) && now < this->retry_after_)
       return State::RetryDelay;
+    if (this->screen_only_ && !screen_off)
+      return State::WaitingForScreen;
     const auto screen_wait = schedule.frequency == OfflineSyncFrequency::Hourly
                                  ? std::chrono::minutes{30} : std::chrono::minutes{120};
     if (!this->manual_ && schedule.prefer_screen_off && !screen_off && *local - *due < screen_wait)
@@ -105,6 +110,7 @@ class OfflineSyncScheduler {
     } else {
       if (this->running_slot_ && (!this->settled_ || *this->running_slot_ > *this->settled_))
         this->settled_ = this->running_slot_;
+      this->screen_only_ = false;
       this->retry_after_ = Moment{};
       this->retry_manual_ = false;
     }
@@ -112,6 +118,7 @@ class OfflineSyncScheduler {
   }
 
   void cancel(Moment now) {
+    this->screen_only_ = false;
     this->manual_ = false;
     this->retry_manual_ = false;
     this->finish(Result::Cancelled, now);
@@ -122,6 +129,7 @@ class OfflineSyncScheduler {
   std::optional<Slot> running_slot_;
   Moment retry_after_{};
   bool manual_{};
+  bool screen_only_{};
   bool started_manually_{};
   bool retry_manual_{};
   bool running_{};

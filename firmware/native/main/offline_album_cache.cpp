@@ -4,6 +4,7 @@
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_random.h"
 #include "esp_vfs_fat.h"
 
 #include <algorithm>
@@ -116,6 +117,7 @@ void OfflineAlbumCache::card_lost_(OfflineSyncScheduler::Moment now) {
   ESP_LOGW(tag, "Offline photo card unavailable; will retry mount");
   this->scheduler_.finish(OfflineSyncScheduler::Result::Retry, now);
   this->close_();
+  offline_card.invalidate();
   this->retry_mount_at_ = now + mount_retry;
 }
 
@@ -137,7 +139,12 @@ bool OfflineAlbumCache::mount_(const OfflineCachePreferences &preferences) {
     this->scheduler_.restore_completed_slot(OfflineSyncSlot{std::chrono::minutes{minute}});
     offline_photo_last_sync_minute = this->catalog_->count() ? minute : 0;
   }
-  if (!this->catalog_->has_snapshot() && preferences.schedule.frequency != OfflineSyncFrequency::Manual)
+  const auto pending = pending_sync(path);
+  this->resume_pending_ = pending != PendingSync::None;
+  offline_resuming = this->resume_pending_;
+  if (this->resume_pending_)
+    this->scheduler_.request_manual(pending == PendingSync::ScreenOff);
+  else if (!this->catalog_->has_snapshot() && preferences.schedule.frequency != OfflineSyncFrequency::Manual)
     this->scheduler_.request_manual();
   this->cleanup_pending_ = true;
   this->retry_cleanup_at_ = {};
@@ -145,6 +152,9 @@ bool OfflineAlbumCache::mount_(const OfflineCachePreferences &preferences) {
   this->retry_inactive_reclaim_at_ = {};
   this->next_space_check_at_ = {};
   this->next_card_check_at_ = std::chrono::steady_clock::now() + card_check_interval;
+  const auto previous = offline_card.report();
+  if (!previous.busy && !previous.info.readable())
+    offline_card.request(CardAction::Probe);
   offline_photo_card_mounted = true;
   this->publish_cache_status_();
   ESP_LOGI(tag, "Card ready with %" PRIu32 " cached photos", this->catalog_->count());
@@ -166,6 +176,10 @@ esp_err_t OfflineAlbumCache::close_() {
   this->next_repair_at_ = {};
   this->cleanup_pending_ = false;
   this->clear_pending_ = false;
+  this->resume_pending_ = false;
+  offline_resuming = false;
+  offline_waiting_screen = false;
+  offline_average_bytes = 0;
   offline_photo_sync_running = false;
   offline_photo_card_mounted = false;
   offline_photo_cached_count = 0;
@@ -177,27 +191,26 @@ esp_err_t OfflineAlbumCache::close_() {
   return unmounted;
 }
 
-bool OfflineAlbumCache::service_card_format(bool allowed) {
-  if (this->interrupted_)
+bool OfflineAlbumCache::service_card(bool allowed) {
+  const auto action = offline_card.pending();
+  if (action == CardAction::None || this->interrupted_)
     return false;
-  auto queued = OfflineCardFormat::Queued;
-  if (!offline_card_format.compare_exchange_strong(queued, OfflineCardFormat::Formatting))
-    return false;
-  if (!allowed) {
-    offline_card_format = OfflineCardFormat::Failed;
-    return true;
+  CardInfo info;
+  info.state = CardState::Error;
+  if (allowed && action == CardAction::Format) {
+    const auto expected = offline_card.report().info.identity;
+    offline_photo_command = OfflinePhotoCommand::None;
+    this->scheduler_ = {};
+    this->next_photo_ = 0;
+    this->retry_mount_at_ = {};
+    if (this->close_() == ESP_OK)
+      info = this->card_.inspect(action, expected);
+  } else if (allowed) {
+    info = this->card_.inspect(action);
+    if (info.readable())
+      this->retry_mount_at_ = {};
   }
-
-  offline_photo_command = OfflinePhotoCommand::None;
-  this->scheduler_ = {};
-  this->next_photo_ = 0;
-  this->retry_mount_at_ = {};
-  auto result = this->close_();
-  if (result == ESP_OK)
-    result = this->card_.format();
-  if (result != ESP_OK)
-    ESP_LOGW(tag, "Could not format the SD card (%s)", esp_err_to_name(result));
-  offline_card_format = result == ESP_OK ? OfflineCardFormat::Complete : OfflineCardFormat::Failed;
+  offline_card.finish(std::move(info), esp_random());
   return true;
 }
 
@@ -246,9 +259,21 @@ void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool conne
   if (now >= this->next_card_check_at_ && !this->check_card_(now))
     return;
   using Finish = OfflineSyncScheduler::Result;
-  switch (offline_photo_command.exchange(OfflinePhotoCommand::None)) {
+  const auto command = offline_photo_command.exchange(OfflinePhotoCommand::None);
+  if (command == OfflinePhotoCommand::Cancel || command == OfflinePhotoCommand::Clear) {
+    set_pending_sync(this->catalog_->directory(), PendingSync::None);
+    this->resume_pending_ = false;
+    offline_resuming = false;
+    this->cleanup_pending_ = true;
+  }
+  switch (command) {
+    case OfflinePhotoCommand::ScreenOff:
+      this->scheduler_.request_manual(true);
+      set_pending_sync(this->catalog_->directory(), PendingSync::ScreenOff);
+      break;
     case OfflinePhotoCommand::Sync:
       this->scheduler_.request_manual();
+      set_pending_sync(this->catalog_->directory(), PendingSync::Immediate);
       break;
     case OfflinePhotoCommand::Cancel:
       if (this->syncing_) {
@@ -285,6 +310,9 @@ void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool conne
     case OfflinePhotoCommand::None:
       break;
   }
+  offline_waiting_screen = this->scheduler_.waiting_for_screen() && !screen_off;
+  if (offline_waiting_screen && this->syncing_)
+    return;
   if (this->clear_pending_) {
     if (now < this->retry_cleanup_at_)
       return;
@@ -294,7 +322,7 @@ void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool conne
       return;
     }
   }
-  const bool can_cleanup = background && !this->syncing_ && this->cleanup_pending_ && now >= this->retry_cleanup_at_;
+  const bool can_cleanup = background && !this->resume_pending_ && !this->syncing_ && this->cleanup_pending_ && now >= this->retry_cleanup_at_;
   if (can_cleanup && (screen_off || this->count() == 0)) {
     this->cleanup_(now);
     return;
@@ -323,7 +351,7 @@ void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool conne
   const auto fill_reserve = free_reserve + workspace;
   const auto reserve = this->catalog_->count() ? free_reserve : fill_reserve;
   if (!this->syncing_) {
-    if (*free < fill_reserve && this->catalog_->count() && now >= this->retry_space_reclaim_at_) {
+    if (!this->resume_pending_ && *free < fill_reserve && this->catalog_->count() && now >= this->retry_space_reclaim_at_) {
       this->retry_space_reclaim_at_ = now + card_check_interval;
       this->cleanup_(now, true);
       free = this->read_space_(now);
@@ -349,12 +377,15 @@ void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool conne
     }
     if (this->interrupted_ || !this->scheduler_.start(preferences.schedule, local, now, connected, screen_off))
       return;
-    if (*free <= reserve || this->interrupted_) {
+    if ((!this->resume_pending_ && *free <= reserve) || this->interrupted_) {
       this->scheduler_.finish(Finish::Retry, now);
       return;
     }
     const auto available_for_growth = *free > fill_reserve ? *free - fill_reserve : 0;
-    const auto limit = std::min(preferences.byte_limit(), available_for_growth + this->catalog_->bytes());
+    // Finished downloads already occupy disk space. Re-enumerate the live
+    // selection and reuse exact ID/revision matches before pruning orphans.
+    const auto limit = this->resume_pending_ ? preferences.byte_limit() :
+        std::min(preferences.byte_limit(), available_for_growth + this->catalog_->bytes());
     std::optional<std::chrono::sys_days> today;
     if (local)
       today = std::chrono::sys_days{std::chrono::floor<std::chrono::days>(*local).time_since_epoch()};
@@ -365,6 +396,9 @@ void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool conne
       this->scheduler_.finish(Finish::Retry, now);
       return;
     }
+    set_pending_sync(this->catalog_->directory(), this->scheduler_.waiting_for_screen()
+        ? PendingSync::ScreenOff : PendingSync::Immediate);
+    this->sync_started_ = now;
     this->syncing_ = true;
     this->publish_sync_status_();
     offline_photo_sync_running = true;
@@ -382,6 +416,9 @@ void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool conne
   offline_photo_sync_running = false;
   this->cleanup_pending_ = true;
   if (result == Step::Complete || result == Step::Limited) {
+    set_pending_sync(this->catalog_->directory(), PendingSync::None);
+    this->resume_pending_ = false;
+    offline_resuming = false;
     this->repairs_ = {};
     this->scheduler_.finish(Finish::Completed, now);
     offline_photo_last_sync_minute = this->catalog_->completed_minute();
@@ -398,6 +435,8 @@ void OfflineAlbumCache::service(std::optional<OfflineSyncSlot> local, bool conne
   } else if (result == Step::CardError) {
     this->card_lost_(now);
   } else {
+    this->resume_pending_ = result == Step::Retry && this->sync_->photos() > 0;
+    offline_resuming = this->resume_pending_;
     this->key_revoked_ = result == Step::KeyRevoked;
     this->scheduler_.finish(Finish::Retry, now);
     ESP_LOGW(tag, "Album sync stopped (%d)", static_cast<int>(result));
@@ -461,6 +500,7 @@ uint32_t OfflineAlbumCache::count() const {
 
 void OfflineAlbumCache::publish_cache_status_() const {
   offline_photo_cached_count = this->count();
+  offline_average_bytes = this->count() ? (this->catalog_->bytes() + this->recent_->bytes()) / this->count() : 0;
   offline_photo_cached_mib = (this->catalog_->bytes() + this->recent_->bytes()) / (1024 * 1024);
 }
 
@@ -471,7 +511,16 @@ void OfflineAlbumCache::publish_sync_status_() const {
   offline_photo_downloaded_count = this->sync_ ? this->sync_->downloaded() : 0;
   const auto skipped = this->sync_ ? this->sync_->skipped() : 0;
   offline_photo_skipped_count = skipped;
-  offline_photo_processed_count = this->sync_ ? this->sync_->photos() + skipped : 0;
+  const auto processed = this->sync_ ? this->sync_->photos() + skipped : 0;
+  offline_photo_processed_count = processed;
+  offline_eta_seconds = 0;
+  if (this->syncing_ && this->sync_->photos())
+    offline_average_bytes = this->sync_->bytes() / this->sync_->photos();
+  if (this->syncing_ && processed >= 3 && estimate.photos > processed) {
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - this->sync_started_).count();
+    offline_eta_seconds = elapsed * (estimate.photos - processed) / processed / 1000;
+  }
 }
 
 bool OfflineAlbumCache::remember(OfflinePhoto photo, std::span<const uint8_t> data,

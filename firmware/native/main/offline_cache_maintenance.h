@@ -7,6 +7,10 @@
 
 namespace espframe::native {
 
+enum class PendingSync { None, Immediate, ScreenOff };
+PendingSync pending_sync(const std::string &directory);
+bool set_pending_sync(const std::string &directory, PendingSync mode);
+
 struct OfflineCleanupResult {
   uint32_t removed{};
   uint64_t reclaimed_bytes{};

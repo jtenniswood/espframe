@@ -513,7 +513,7 @@ class SlideLoader {
       Request request{};
       if (xQueueReceive(loader.requests_, &request, 0) != pdPASS) {
 #if NATIVE_OFFLINE_PHOTOS
-        if (maintain_tone || offline_card_format.load() == OfflineCardFormat::Queued) {
+        if (maintain_tone || offline_card.pending() != CardAction::None) {
           loader.source_.allow_offline_work();
           if (uxQueueMessagesWaiting(loader.requests_) == 0 &&
               !loader.pixel_work_deferred_.load(std::memory_order_acquire))
@@ -1517,7 +1517,11 @@ void run(void *) {
     if (live) {
       const bool first_photo = swipe.settled() == 0;
       const bool source_changed = source_anchor == swipe.settled();
-      const bool dwelling = wanted_rotation == rotation && visible_and_idle && !fade.running() && !fade.held() &&
+      const bool dwelling =
+#if NATIVE_OFFLINE_PHOTOS
+                            offline_card.pending() != CardAction::Format &&
+#endif
+                            wanted_rotation == rotation && visible_and_idle && !fade.running() && !fade.held() &&
                             !controls.target_open() && control_progress == 0 && last_control_progress == 0 &&
                             text_opacity == PhotoControls::opaque;
       // Keep the settled photo available for inspection during the touch replay.

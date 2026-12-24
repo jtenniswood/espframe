@@ -31,6 +31,7 @@ let offlineLanguage = 'fr'
 let offlineFormatStatus = 'idle'
 let needsOfflineFormat = false
 let offlineFormatRequests = 0
+let testedCard = false
 // Drive the timers directly so stale responses can arrive after an install POST.
 {
   const window = {}
@@ -612,18 +613,27 @@ const browserTest = String.raw`
         !frenchProgress.previousElementSibling.textContent.includes('Téléchargées : 2')) {
       throw new Error('The offline progress and status did not use the selected language')
     }
+    if (!frenchProgress.parentElement.textContent.includes('2 min') ||
+        !frenchProgress.parentElement.textContent.includes('Capacité estimée') ||
+        !frenchProgress.parentElement.textContent.includes('FAT32'))
+      throw new Error('Missing sync ETA or storage overview')
     await fetch('/test/offline-format/setup', { method: 'POST' })
     const offlinePanel = frenchProgress.parentElement
+    const management = offlinePanel.querySelector('details')
+    if (management.open) throw new Error('Destructive actions should be collapsed')
+    management.querySelector('summary').click()
     const format = button(offlinePanel, 'Formater la carte SD')
     await until(() => offlinePanel.querySelector('input[type=checkbox]').checked === false && !format.disabled,
       'formatting to be available for an unmounted card with caching off')
+    button(management, 'Tester la carte SD').click()
+    await until(() => management.textContent.includes('321 KiB/s') && !format.disabled, 'verified test speeds')
     const originalConfirm = window.confirm
     let confirmed = false
     let prompt = ''
     window.confirm = (message) => { prompt = message; return confirmed }
     try {
       format.click()
-      if (!prompt.includes('efface tous les fichiers') || await (await fetch('/test/offline-format/requests')).json() !== 0)
+      if (!prompt.includes('efface tous les fichiers') || !prompt.includes('32 GiB') || !prompt.includes('Libre') || await (await fetch('/test/offline-format/requests')).json() !== 0)
         throw new Error('SD formatting must explain the data loss and respect cancellation')
       confirmed = true
       format.click()
@@ -639,7 +649,7 @@ const browserTest = String.raw`
       await until(() => format.disabled && offlinePanel.querySelector('[role=status]').textContent.includes('Formatage'),
         'another format to be in progress')
       await fetch('/test/offline-format/failed', { method: 'POST' })
-      await until(() => !format.disabled && offlinePanel.querySelector('[role=status]').textContent.includes('Impossible de formater'),
+      await until(() => format.disabled && offlinePanel.querySelector('[role=status]').textContent.includes('Impossible de formater'),
         'SD format failure')
     } finally {
       window.confirm = originalConfirm
@@ -788,7 +798,12 @@ const server = createServer(async (req, res) => {
         const chunks = []
         for await (const chunk of req) chunks.push(chunk)
         assert.equal(req.headers.origin, 'http://' + req.headers.host)
-        assert.equal(Buffer.concat(chunks).toString(), 'format')
+        const command = Buffer.concat(chunks).toString()
+        if (command === 'test') {
+          testedCard = true
+          return res.writeHead(202).end()
+        }
+        assert.equal(command, 'format:5678')
         ++offlineFormatRequests
         offlineFormatStatus = 'formatting'
         return res.writeHead(202).end()
@@ -796,6 +811,11 @@ const server = createServer(async (req, res) => {
       assert.equal(req.method, 'GET')
       return json({
         language: offlineLanguage, labels: offlineLabels[offlineLanguage], format_status: offlineFormatStatus,
+        card_state: offlineFormatStatus === 'failed' ? 'changed' : 'ready',
+        card_action: offlineFormatStatus !== 'idle' ? 'format' : testedCard ? 'test' : 'probe',
+        format_token: offlineFormatStatus === 'failed' ? '' : testedCard ? '5678' : '1234',
+        card_capacity_mib: 32768, filesystem: 'FAT32', eta_seconds: 95,
+        read_kib_s: testedCard ? 321 : 0, write_kib_s: testedCard ? 123 : 0,
         enabled: !needsOfflineFormat, source_selected: !needsOfflineFormat,
         card_mounted: !needsOfflineFormat, syncing: !needsOfflineFormat,
         album_id: '', limit_gib: 4, frequency: 2, minute: 120, prefer_screen_off: true,

@@ -8,6 +8,8 @@
 #include <charconv>
 #include <cerrno>
 #include <dirent.h>
+#include <fcntl.h>
+#include <unistd.h>
 #include <memory>
 #include <sys/stat.h>
 
@@ -125,6 +127,45 @@ struct References {
 };
 
 }  // namespace
+
+// A small, scope-local marker survives reboots without persisting credentials
+// or an Immich pagination cursor. Only consume markers written by this feature.
+PendingSync pending_sync(const std::string &directory) {
+  const auto path = directory + "/SYNC.PND";
+  struct stat info{};
+  if (managed_stat(path, info) != 0 || !S_ISREG(info.st_mode) || info.st_size != 8)
+    return PendingSync::None;
+  char marker[8];
+  auto *file = std::fopen(path.c_str(), "rb");
+  if (!file)
+    return PendingSync::None;
+  const auto count = std::fread(marker, 1, sizeof(marker), file);
+  std::fclose(file);
+  const std::string_view contents{marker, count};
+  if (contents == "ESPFSYN1")
+    return PendingSync::Immediate;
+  return contents == "ESPFSYN2" ? PendingSync::ScreenOff : PendingSync::None;
+}
+
+bool set_pending_sync(const std::string &directory, PendingSync mode) {
+  const auto current = pending_sync(directory);
+  if (current == mode)
+    return true;
+  const auto path = directory + "/SYNC.PND";
+  if (current != PendingSync::None && std::remove(path.c_str()) != 0)
+    return false;
+  if (mode == PendingSync::None)
+    return true;
+  const int fd = ::open(path.c_str(), O_CREAT | O_EXCL | O_WRONLY, 0600);
+  if (fd < 0)
+    return false;
+  const auto marker = mode == PendingSync::ScreenOff ? "ESPFSYN2" : "ESPFSYN1";
+  const bool saved = ::write(fd, marker, 8) == 8 && fsync(fd) == 0;
+  const bool closed = ::close(fd) == 0;
+  if (!saved || !closed)
+    std::remove(path.c_str());
+  return saved && closed;
+}
 
 OfflineCleanupResult prune_offline_previews(const std::string &directory, OfflineCatalog &catalog,
                                             std::span<uint8_t> scratch, const std::atomic<bool> &interrupted,

@@ -14,6 +14,18 @@ int main() {
   const auto directory = fs::temp_directory_path() / ("espframe-prune-" +
       std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
   assert(fs::create_directory(directory));
+  const auto marker = directory / "SYNC.PND";
+  const auto path = directory.string();
+  assert(pending_sync(path) == PendingSync::None);
+  assert(set_pending_sync(path, PendingSync::ScreenOff));
+  assert(pending_sync(path) == PendingSync::ScreenOff);
+  assert(set_pending_sync(path, PendingSync::Immediate));
+  assert(pending_sync(path) == PendingSync::Immediate);
+  assert(set_pending_sync(path, PendingSync::None) && !fs::exists(marker));
+  std::ofstream(marker) << "unrelated";
+  assert(!set_pending_sync(path, PendingSync::Immediate));
+  assert(set_pending_sync(path, PendingSync::None) && fs::file_size(marker) == 9);
+  fs::remove(marker);
   OfflineCatalog catalog{directory.string()};
   OfflinePreviewFiles files{directory.string()};
   OfflinePhoto preview{.id{"03a5276c-f5d1-49db-b3b3-3c6036c5b1c5"}, .revision = 4, .bytes = 5};

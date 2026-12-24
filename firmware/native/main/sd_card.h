@@ -4,6 +4,8 @@
 #include "esp_err.h"
 #include "sd_pwr_ctrl.h"
 
+#include "offline_card_control.h"
+
 namespace espframe::native {
 
 // The owning worker must close all files before unmounting the volume.
@@ -18,7 +20,7 @@ class SdCard {
 
   esp_err_t mount();
   esp_err_t unmount();
-  esp_err_t format();
+  CardInfo inspect(CardAction action, const std::string &expected_identity = {});
   esp_err_t status() const;
 
  private:

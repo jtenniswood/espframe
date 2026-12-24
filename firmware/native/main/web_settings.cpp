@@ -731,15 +731,38 @@ esp_err_t configuration_reply(httpd_req_t *request, const ConfigurationUpdate &r
 #if NATIVE_OFFLINE_PHOTOS
 constexpr char offline_photo_path[] = "/espframe/api/v1/offline-photos";
 
-const char *offline_card_format_status(OfflineCardFormat state) {
+const char *card_state_name(CardState state) {
   switch (state) {
-    case OfflineCardFormat::Queued: return "queued";
-    case OfflineCardFormat::Formatting: return "formatting";
-    case OfflineCardFormat::Complete: return "complete";
-    case OfflineCardFormat::Failed: return "failed";
-    case OfflineCardFormat::Idle: return "idle";
+    case CardState::NoResponse: return "no_response";
+    case CardState::Unformatted: return "unformatted";
+    case CardState::Ready: return "ready";
+    case CardState::Full: return "full";
+    case CardState::Changed: return "changed";
+    case CardState::Error: return "error";
+    case CardState::Unknown: return "unknown";
   }
-  return "idle";
+  return "unknown";
+}
+
+bool add_card_status(cJSON *result) {
+  const auto report = offline_card.report();
+  const auto &card = report.info;
+  const auto format = report.action == CardAction::Format;
+  const auto test = report.action == CardAction::Test;
+  const auto status = report.busy ? "formatting" : card.readable() ? "complete" : "failed";
+  const bool mounted = offline_photo_card_mounted.load() && offline_photo_card_total_mib.load();
+  return cJSON_AddStringToObject(result, "format_status", format ? status : "idle") &&
+         cJSON_AddStringToObject(result, "card_state", card_state_name(card.state)) &&
+         cJSON_AddStringToObject(result, "card_action", format ? "format" : test ? "test" : "probe") &&
+         cJSON_AddBoolToObject(result, "card_busy", report.busy) &&
+         cJSON_AddStringToObject(result, "format_token", report.token.c_str()) &&
+         cJSON_AddStringToObject(result, "card_model", card.model.c_str()) &&
+         cJSON_AddStringToObject(result, "filesystem", card.filesystem) &&
+         cJSON_AddNumberToObject(result, "card_capacity_mib", card.capacity_mib) &&
+         cJSON_AddNumberToObject(result, "card_total_mib", mounted ? offline_photo_card_total_mib.load() : card.total_mib) &&
+         cJSON_AddNumberToObject(result, "card_free_mib", mounted ? offline_photo_card_free_mib.load() : card.free_mib) &&
+         cJSON_AddNumberToObject(result, "read_kib_s", card.read_kib_s) &&
+         cJSON_AddNumberToObject(result, "write_kib_s", card.write_kib_s);
 }
 
 esp_err_t offline_photos(httpd_req_t *request) {
@@ -762,19 +785,26 @@ esp_err_t offline_photos(httpd_req_t *request) {
       received += bytes;
     }
     const std::string_view body{command.data(), received};
-    if (body == "format") {
-      if (!request_offline_card_format()) {
+    if (body == "probe" || body == "test" || body.starts_with("format:")) {
+      const auto action = body == "probe" ? CardAction::Probe : body == "test" ? CardAction::Test : CardAction::Format;
+      const auto token = action == CardAction::Format ? body.substr(7) : std::string_view{};
+      if (!offline_card.request(action, token)) {
         httpd_resp_set_status(request, "409 Conflict");
-        return httpd_resp_sendstr(request, "The SD card is already being formatted.");
+        return httpd_resp_sendstr(request, "Check the card again before continuing.");
       }
       response_status = "202 Accepted";
-    } else if (offline_card_format_busy(offline_card_format.load())) {
+    } else if (offline_card.pending() != CardAction::None) {
       httpd_resp_set_status(request, "409 Conflict");
-      return httpd_resp_sendstr(request, "Wait for SD card formatting to finish.");
-    } else if (body == "sync" || body == "cancel" || body == "clear") {
+      return httpd_resp_sendstr(request, "Wait for the SD card operation to finish.");
+    } else if (body == "sync" || body == "screen_off" || body == "cancel" || body == "clear") {
       if (!offline_photo_source_selected.load() || !offline_photo_card_mounted.load())
         return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Set up a photo source and insert an SD card.");
+      if ((body == "sync" || body == "screen_off") && offline_photo_sync_running.load()) {
+        httpd_resp_set_status(request, "409 Conflict");
+        return httpd_resp_sendstr(request, "A sync is already running.");
+      }
       offline_photo_command = body == "sync" ? OfflinePhotoCommand::Sync :
+                              body == "screen_off" ? OfflinePhotoCommand::ScreenOff :
                               body == "cancel" ? OfflinePhotoCommand::Cancel : OfflinePhotoCommand::Clear;
     } else {
       const std::unique_ptr<cJSON, decltype(&cJSON_Delete)> update(cJSON_ParseWithOpts(command.data(), nullptr, true),
@@ -811,7 +841,11 @@ esp_err_t offline_photos(httpd_req_t *request) {
       !cJSON_AddBoolToObject(result.get(), "prefer_screen_off", preferences.schedule.prefer_screen_off) ||
       !cJSON_AddBoolToObject(result.get(), "source_selected", offline_photo_source_selected.load()) ||
       !cJSON_AddBoolToObject(result.get(), "card_mounted", offline_photo_card_mounted.load()) ||
-      !cJSON_AddStringToObject(result.get(), "format_status", offline_card_format_status(offline_card_format.load())) ||
+      !add_card_status(result.get()) ||
+      !cJSON_AddBoolToObject(result.get(), "waiting_screen", offline_waiting_screen.load()) ||
+      !cJSON_AddBoolToObject(result.get(), "resuming", offline_resuming.load()) ||
+      !cJSON_AddNumberToObject(result.get(), "eta_seconds", offline_eta_seconds.load()) ||
+      !cJSON_AddNumberToObject(result.get(), "average_bytes", offline_average_bytes.load()) ||
       !cJSON_AddBoolToObject(result.get(), "syncing", offline_photo_sync_running.load()) ||
       !cJSON_AddBoolToObject(result.get(), "playing_offline", offline_photo_playing.load()) ||
       !cJSON_AddNumberToObject(result.get(), "last_sync_minute", offline_photo_last_sync_minute.load()) ||
