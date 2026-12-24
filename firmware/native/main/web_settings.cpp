@@ -8,7 +8,7 @@
 #include "native_network.h"
 #include "native_release_updates.h"
 #include "screen_control.h"
-#include "web_logs.h"
+#include "web_log_json.h"
 #include "native_wireguard.h"
 #include "native_tailscale.h"
 
@@ -699,21 +699,8 @@ esp_err_t logs(httpd_req_t *request) {
   if (!entries)
     return send_configuration(request, nullptr);
   for (size_t i = 0; i < page.count; ++i) {
-    const auto &line = lines[i];
-    auto *entry = cJSON_CreateObject();
-    if (!entry || !cJSON_AddItemToArray(entries, entry)) {
-      cJSON_Delete(entry);
+    if (!append_web_log_entry(entries, lines[i]))
       return send_configuration(request, nullptr);
-    }
-    if (!cJSON_AddNumberToObject(entry, "id", line.id) || !cJSON_AddNumberToObject(entry, "level", line.level))
-      return send_configuration(request, nullptr);
-    // The snapshot outlives serialization. Let cJSON escape its text without
-    // allocating a second copy of each message or its literal key.
-    auto *message = cJSON_CreateStringReference(line.message.data());
-    if (!message || !cJSON_AddItemToObjectCS(entry, "message", message)) {
-      cJSON_Delete(message);
-      return send_configuration(request, nullptr);
-    }
   }
   return send_configuration(request, body.get());
 }

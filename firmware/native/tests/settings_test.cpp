@@ -12,6 +12,7 @@
 #include "slideshow_interval.h"
 #include "stock_connection_preferences.h"
 #include "stock_settings.h"
+#include "web_log_json.h"
 
 #include <cassert>
 #include <cstring>
@@ -1451,6 +1452,15 @@ int main() {
   using espframe::native::InitialPhotoTimeout;
   using espframe::native::immich_response;
   using espframe::native::PhotoSourceStatus;
+  {
+    const espframe::native::WebLogLine line{42, 3, {"a \"quoted\" message\n"}};
+    const Json entries(cJSON_CreateArray(), cJSON_Delete);
+    assert(entries && espframe::native::append_web_log_entry(entries.get(), line));
+    const auto *entry = cJSON_GetArrayItem(entries.get(), 0);
+    assert(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "message")) == line.message.data());
+    const std::unique_ptr<char, decltype(&cJSON_free)> body(cJSON_PrintUnformatted(entries.get()), cJSON_free);
+    assert(body && std::string_view(body.get()) == R"([{"id":42,"level":3,"message":"a \"quoted\" message\n"}])");
+  }
   FrameStatusStore status;
   assert(std::string_view(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(capabilities.get(), "status_path"))) ==
          "/espframe/api/v1/status");
