@@ -869,6 +869,30 @@ ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *pa
   const bool new_position = slide == this->history_.next();
   auto *existing = this->history_.find(slide);
   const bool remembered = existing != nullptr && existing->primary[0] != '\0';
+  const auto &captions = this->feed_().metadata;
+  if (preparation == Preparation::CaptionOnly) {
+    // The display already owns the photo. A caption request has no destination
+    // pixels, even when an interrupted request already populated the history.
+    if (!remembered)
+      return PrepareResult::NextCandidate;
+    if (this->needs_caption_details_(existing->metadata)) {
+      auto frame = *existing;
+      this->complete_caption_details_(frame);
+      if (this->cancelled_)
+        return PrepareResult::Retry;
+      if (!frame.metadata.location_known)
+        return PrepareResult::NextCandidate;
+      const auto &previous = existing->metadata;
+      const bool changed_location = captions.show_location &&
+                                    (frame.metadata.city != previous.city || frame.metadata.country != previous.country);
+      const bool changed_date = captions.show_date && frame.metadata.capture_day != previous.capture_day;
+      existing->metadata = frame.metadata;
+      if (!changed_location && !changed_date)
+        return PrepareResult::NextCandidate;
+    }
+    presentation = describe_cached_slide(slide, rotation);
+    return this->cancelled_ ? PrepareResult::Retry : PrepareResult::Ready;
+  }
   if (replacement && !remembered)
     return PrepareResult::NextCandidate;
   if (!new_position && existing == nullptr)
@@ -876,9 +900,8 @@ ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *pa
   const bool allows_pairing = !portrait_screen(rotation) && this->feed_().pairs_portraits();
   const bool reframing_pair = replacement && allows_pairing && existing->companion[0] != '\0';
   const bool pairs_only = allows_pairing && this->feed_().requires_portrait_pair();
-  const bool caption_only = preparation == Preparation::CaptionOnly;
   const bool refining = preparation == Preparation::RefineThumbnail;
-  const bool preserve_pair = pairs_only || (reframing_pair && (caption_only || refining));
+  const bool preserve_pair = pairs_only || (reframing_pair && refining);
   ImmichPhoto seed;
   PhotoSlide frame;
   if (remembered) {
@@ -897,22 +920,6 @@ ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *pa
     }
     frame.primary = seed.id;
     frame.metadata = seed.metadata;
-  }
-
-  const auto &captions = this->feed_().metadata;
-  if (caption_only && this->needs_caption_details_(frame.metadata)) {
-    this->complete_caption_details_(frame);
-    if (this->cancelled_)
-      return PrepareResult::Retry;
-    if (!frame.metadata.location_known)
-      return PrepareResult::NextCandidate;
-    const auto &previous = existing->metadata;
-    const bool changed_location = captions.show_location &&
-                                  (frame.metadata.city != previous.city || frame.metadata.country != previous.country);
-    const bool changed_date = captions.show_date && frame.metadata.capture_day != previous.capture_day;
-    existing->metadata = frame.metadata;
-    if (!changed_location && !changed_date)
-      return PrepareResult::NextCandidate;
   }
 
   const auto reject_candidate = [&](const AssetId &id) {
@@ -1020,7 +1027,7 @@ ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *pa
       lookahead = upcoming({});
     }
     auto primary_target = PreviewTarget::Slide;
-    if (reframing_pair && !caption_only)
+    if (reframing_pair)
       primary_target = PreviewTarget::PairPane;
     else if (pairs_only)
       primary_target = PreviewTarget::RequiredPair;
@@ -1105,7 +1112,7 @@ ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *pa
   const bool paired = frame.companion[0] != '\0';
   const bool fill_edges_match = !trial_replay_pair_fill || !new_position || !paired ||
                                 replay_pair_fills_panes(panel, this->rotation_);
-  if (replacement && !caption_only && !refining && !rotating)
+  if (replacement && !refining && !rotating)
     this->complete_caption_details_(frame);
   const auto &tone = this->feed_().tone;
   const auto clock = captions.needs_time() || tone.night_enabled ? local_clock_reading(std::time(nullptr)) : LocalClockReading{};
