@@ -432,6 +432,8 @@ static void test_scheduled_update_preferences() {
   stored.clear();
   stored_blobs.clear();
   // Missing or invalid settings disable automatic updates until a valid read.
+  Settings fresh;
+  assert(!fresh.read());
   assert(!Settings::scheduled_update_preferences());
   stored["settings_v1"] = R"({"firmware_updates":{"auto_update":true}})";
   assert(!Settings::scheduled_update_preferences());
@@ -442,14 +444,25 @@ static void test_scheduled_update_preferences() {
     assert(Settings::scheduled_update_preferences() == StockUpdatePreferences{});
   assert(settings_reads == before + 1);
 
-  // Installation checks still read and validate the full document.
-  Settings fresh;
-  assert(fresh.read() && settings_reads == before + 2);
+  // Installation checks still read and validate the full document. If it
+  // becomes unreadable, the next poll cannot use a stale enabled setting.
+  const auto valid = stored.at("settings_v1");
+  stored["settings_v1"] = "{}";
+  assert(!fresh.read() && settings_reads == before + 2);
+  assert(!Settings::scheduled_update_preferences() && settings_reads == before + 3);
+  stored["settings_v1"] = valid;
+  assert(fresh.read() && settings_reads == before + 4);
+  assert(Settings::scheduled_update_preferences() == StockUpdatePreferences{} && settings_reads == before + 4);
   const auto changed = update_configuration(
       R"({"values":{"auto_update":false,"update_frequency":"Weekly","c6_auto_update":true}})");
   assert(!changed.error && !changed.restart_required);
   const StockUpdatePreferences preferences{false, "Weekly", true};
-  assert(Settings::scheduled_update_preferences() == preferences);
+  const auto after_save = settings_reads;
+  assert(Settings::scheduled_update_preferences() == preferences && settings_reads == after_save);
+  // USB writes preserve the existing settings and force one fresh read.
+  assert(Settings::save(R"({"web_password":""})"));
+  const auto after_usb = settings_reads;
+  assert(Settings::scheduled_update_preferences() == preferences && settings_reads == after_usb + 1);
   fail_commit = true;
   assert(update_configuration(R"({"values":{"c6_auto_update":false}})").error);
   fail_commit = false;

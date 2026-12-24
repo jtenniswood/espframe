@@ -921,7 +921,12 @@ Settings::UpdateResult store_settings(Settings &settings, bool clear_legacy = fa
     cJSON_DeleteItemFromObjectCaseSensitive(updated.get(), "brightness_night");
   if (!parse_all(updated.get(), settings))
     return Result::Invalid;
-  return write_document(updated.get(), clear_legacy) ? Result::Saved : Result::Failed;
+  if (!write_document(updated.get(), clear_legacy))
+    return Result::Failed;
+  // The complete document was validated above and is now committed. Other
+  // write paths leave the cache empty until the next validated read.
+  cached_update_preferences = settings.stock_update_preferences;
+  return Result::Saved;
 }
 
 }  // namespace
@@ -1020,8 +1025,13 @@ std::optional<Settings> Settings::convert_esphome_migration(const std::string &s
 bool Settings::read() {
   Settings candidate;
   const std::lock_guard lock(storage_mutex);
-  if (!load(candidate))
+  if (!load(candidate)) {
+    cached_update_preferences.reset();
     return false;
+  }
+  // Share the boot or pre-install read with both schedulers. A failed
+  // validation must never leave an older automatic-update choice in use.
+  cached_update_preferences = candidate.stock_update_preferences;
   *this = std::move(candidate);
   return true;
 }
