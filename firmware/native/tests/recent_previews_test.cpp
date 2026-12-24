@@ -28,6 +28,15 @@ void test_thumbnail_staging() {
   previews.remember(id(2), previews.find(id(2)), true);
   assert(previews.can_skip_thumbnails(id(1), id(2), true));
   assert(!previews.can_skip_thumbnails(id(1), id(2), false));
+  // A full decode can run out of memory even for a previously accelerated
+  // JPEG. Stage again on retry without losing the cached bytes or its partner.
+  const auto cached = previews.find(id(2));
+  previews.note_decode_memory_pressure(id(2));
+  assert(previews.find(id(2)).data() == cached.data());
+  assert(previews.can_skip_thumbnails(id(1), {}, true));
+  assert(!previews.can_skip_thumbnails(id(1), id(2), true));
+  previews.remember(id(2), cached, true);
+  assert(previews.can_skip_thumbnails(id(1), id(2), true));
   // A late interruption must not demote a verified entry, but fallback to
   // software on the next successful decode should restore staging.
   previews.remember_interrupted(id(2), data);

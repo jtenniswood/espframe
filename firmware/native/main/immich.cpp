@@ -581,7 +581,11 @@ ImmichSource::PreviewStatus ImmichSource::load_preview_(const AssetId &id, Decod
                cached.size(), esp_timer_get_time() - start, preview.hardware_jpeg());
       return PreviewStatus::Ready;
     }
-    if (result == DecodedPreview::Result::NoMemory || result == DecodedPreview::Result::Interrupted)
+    if (result == DecodedPreview::Result::NoMemory) {
+      this->previews_.note_decode_memory_pressure(id);
+      return PreviewStatus::Retry;
+    }
+    if (result == DecodedPreview::Result::Interrupted)
       return PreviewStatus::Retry;
     if (result == DecodedPreview::Result::OrientationMismatch)
       return PreviewStatus::Missing;

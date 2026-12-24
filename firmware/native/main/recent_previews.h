@@ -54,6 +54,13 @@ class RecentPreviews {
     return accelerated(primary) && (companion[0] == '\0' || (pairs_only && accelerated(companion)));
   }
 
+  // Keep the encoded bytes for refinement, but let the next swipe use a
+  // smaller thumbnail until this preview decodes in hardware again.
+  void note_decode_memory_pressure(const AssetId &id) {
+    if (auto *entry = this->find_(id); entry && entry->decode == Decode::HardwareJpeg)
+      entry->decode = Decode::Ready;
+  }
+
   void remember(const Key &key, std::span<const uint8_t> data, bool hardware_jpeg = false) {
     this->remember_(key, data, hardware_jpeg ? Decode::HardwareJpeg : Decode::Ready);
   }
