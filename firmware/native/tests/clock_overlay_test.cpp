@@ -245,6 +245,19 @@ int main(int argc, char **argv) {
   verify_upside_down_clock(settings, atlas, summer);
   verify_portrait_clock(settings, atlas, summer);
   assert(local_clock_time(summer)->tm_hour == 13);
+  auto faded = plain;
+  clock.draw(faded.data(), false, 8);
+  assert(faded == plain);  // Even full coverage still rounds to transparent.
+  clock.draw(faded.data(), false, 9);
+  assert(faded != plain);
+  auto no_shadow = plain;
+  auto faint_shadow = plain;
+  clock.set_shadow_strength(0);
+  clock.draw(no_shadow.data(), false, 128);
+  clock.set_shadow_strength(1);
+  clock.draw(faint_shadow.data(), false, 128);
+  assert(no_shadow == faint_shadow);
+  clock.set_shadow_strength(default_text_shadow_level);
   clock.draw(baked.data(), true);
   expect_glyph(baked, atlas, 0, 1);
   expect_glyph(baked, atlas, 1, 3);
