@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cstdlib>
+#include <limits>
 
 using namespace espframe::native;
 using namespace std::chrono;
@@ -46,7 +47,7 @@ void test_unavailable_previews(const AssetId &first, const AssetId &second) {
   assert(!unavailable.contains(second, 30'000'005));
 }
 
-void test_random_search_batch() {
+void test_search_batch() {
   // Count live cJSON allocations separately from the retained photo metadata.
   static size_t live = 0;
   static size_t peak = 0;
@@ -66,6 +67,10 @@ void test_random_search_batch() {
 
   std::string batch = "[";
   size_t single_peak = 0;
+  size_t paged_peak = 0;
+  const auto as_page = [&] {
+    return R"({"albums":{"items":[]},"assets":{"nextPage":8,"items":)" + batch + R"(],"total":23}})";
+  };
   for (char suffix : std::string_view("0123456789abcdef")) {
     if (batch.size() > 1)
       batch += ",\n";
@@ -80,14 +85,23 @@ void test_random_search_batch() {
       assert(!live && peak);
       single_peak = peak;
       peak = 0;
+      assert(parse_photo_search(as_page(), photo_search_batch, true, false).photos.size() == 1);
+      assert(!live && peak);
+      paged_peak = peak;
+      peak = 0;
     }
   }
   const auto result = parse_photo_search(batch + ']', photo_search_batch, false, false);
+  assert(!live && peak == single_peak);
+  peak = 0;
+  const auto page = parse_photo_search(as_page(), photo_search_batch, true, false);
   cJSON_InitHooks(nullptr);
   assert(result.valid && result.photos.size() == photo_search_batch);
   assert(result.photos.front().id[35] == '0' && result.photos.back().id[35] == 'f');
   assert(std::string_view(result.photos.front().metadata.city.data()) == "London");
-  assert(!live && peak == single_peak);
+  assert(page.valid && page.next_page == 8 && page.photos.size() == photo_search_batch);
+  assert(page.photos.front().id == result.photos.front().id && page.photos.back().id == result.photos.back().id);
+  assert(!live && peak == paged_peak);
 
   // A good first record must not hide a malformed remainder after the limit.
   for (const auto *tail : {"", ",]", " {}]", ",{]", "] null", ",\xef\xbb\xbf{}]"}) {
@@ -96,10 +110,24 @@ void test_random_search_batch() {
   }
   assert(parse_photo_search("\xef\xbb\xbf [ \t ] \n", 1, false, false).valid);
   assert(parse_photo_search("[null,{},[1,2]]", 0, false, false).valid);
+
+  // Escaped keys and duplicate fields keep cJSON's first-match semantics.
+  const auto duplicates = parse_photo_search(
+      R"({"\u0061ssets":{"items":[],"items":null,"nextPage":"4","nextPage":7},"assets":null})", 1, true, false);
+  assert(duplicates.valid && duplicates.photos.empty() && duplicates.next_page == 4);
+  assert(duplicates.photos.capacity() == 0);
+  assert(parse_photo_search(as_page(), std::numeric_limits<size_t>::max(), true, false).photos.size() ==
+         photo_search_batch);
+  assert(!parse_photo_search(R"({"assets":{},"assets":{"items":[]}})", 1, true, false).valid);
+  assert(!parse_photo_search(R"({"assets":{"items":null,"items":[]}})", 1, true, false).valid);
+  for (const auto *tail : {",]}}", "]", "],}", "]},}", R"(]},"other":{"bad":}})", "]}} trailing"}) {
+    const auto invalid = parse_photo_search(R"({"assets":{"nextPage":8,"items":)" + batch + tail, 1, true, false);
+    assert(!invalid.valid && invalid.photos.empty() && !invalid.next_page);
+  }
 }
 
 int main() {
-  test_random_search_batch();
+  test_search_batch();
   constexpr std::string_view response = R"([
     {"id":"c48e2980-18ac-4d7d-876a-a636759a1aec","localDateTime":"2024-03-01T00:12:00.000Z","width":700,"height":900,
      "exifInfo":{"city":" São Paulo ","country":"Brazil","dateTimeOriginal":"2024-02-29T23:12:00Z"}},
