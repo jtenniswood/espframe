@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
+import { gzipSync } from 'node:zlib'
 
 const web = '../main/web/'
 const load = path => readFile(new URL(path, import.meta.url), 'utf8')
@@ -74,7 +75,7 @@ let lastConfiguration
 let unchangedReads = 0
 let release = { current: 'v0.1.0-preview.9', versions: [], status: 'idle', available: true }
 let wifi = { current: '2.12.8', latest: '', status: 'idle' }
-let wireguard = { running: false, connected: false, restart_required: false }
+let wireguard = { running: false, connected: false, via_wireguard: false, restart_required: false }
 let immichStatus = 'responding'
 let tailscale = { state: 'off', enabled: false, immich: 'needs_url' }
 let failFirstTailscaleRead = true
@@ -559,7 +560,18 @@ const browserTest = String.raw`
     const liveBadge = liveVpn.querySelector('#wireguard-status')
     const liveNotice = liveVpn.querySelector('.reset-backup-notice')
     await until(() => liveBadge.textContent.includes('Connected'), 'the connected WireGuard badge')
+    let disconnectPrompts = 0
+    window.confirm = message => {
+      if (!message.includes('Turn off WireGuard?')) throw new Error('Unexpected disconnect prompt')
+      return ++disconnectPrompts === 2
+    }
+    liveVpnSwitch.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    if (disconnectPrompts !== 1 || liveVpnSwitch.getAttribute('aria-checked') !== 'true' ||
+        badgeHidden(liveBadge) || !await savedValue('wireguard_enabled', true))
+      throw new Error('Canceling a remote disconnect must leave WireGuard enabled')
     liveVpnSwitch.click()
+    if (disconnectPrompts !== 2) throw new Error('Remote disconnect skipped confirmation')
+    window.confirm = confirm
     await until(async () => await savedValue('wireguard_enabled', false) &&
       badgeHidden(liveBadge) && badgeHidden(wireguardHeaderBadge()) && getComputedStyle(liveNotice).display === 'none',
       'the tunnel to disconnect and the restart notice to clear')
@@ -651,9 +663,9 @@ const server = createServer(async (req, res) => {
       res.setHeader('content-security-policy', "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; form-action 'none'")
       return send(html.replace('</body>', '<script defer src="/verify.js"></script></body>'), 'text/html')
     case '/espframe/admin.js':
-      return send(bundle, 'text/javascript')
     case '/espframe/admin-cards.js':
-      return send(cards, 'text/javascript')
+      res.setHeader('content-encoding', 'gzip')
+      return send(gzipSync(route.pathname === '/espframe/admin.js' ? bundle : cards), 'text/javascript')
     case '/verify.js':
       return send(browserTest, 'text/javascript')
     case '/espframe/style.css':
@@ -684,7 +696,7 @@ const server = createServer(async (req, res) => {
         if (api_key) snapshot.api_key_configured = true
         if (wireguard_private_key !== undefined) snapshot.secrets_configured.wireguard_private_key = !!wireguard_private_key
         if (values.wireguard_enabled === false) {
-          wireguard = { running: false, connected: false, restart_required: false }
+          wireguard = { running: false, connected: false, via_wireguard: false, restart_required: false }
         } else if (Object.keys(update.values).some(key => key.startsWith('wireguard_'))) {
           wireguard.restart_required = true
         }
@@ -722,7 +734,7 @@ const server = createServer(async (req, res) => {
       assert.equal(req.headers.origin, 'http://' + req.headers.host)
       deviceActions.push('reboot')
       if (snapshot.values.wireguard_enabled && snapshot.secrets_configured.wireguard_private_key) {
-        wireguard = { running: true, connected: true, handshake_age: 5, restart_required: false }
+        wireguard = { running: true, connected: true, via_wireguard: true, handshake_age: 5, restart_required: false }
       }
       return json({ status: 'accepted', restart_required: true })
     case '/espframe/api/v1/status':

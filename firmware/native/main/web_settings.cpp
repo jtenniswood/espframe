@@ -49,17 +49,10 @@ std::string authorization;
 
 extern const char admin_preview_start[] asm("_binary_admin_preview_html_start");
 extern const char admin_preview_end[] asm("_binary_admin_preview_html_end");
-#if NATIVE_TAILSCALE
 extern const char admin_cards_start[] asm("_binary_admin_cards_js_gz_start");
 extern const char admin_cards_end[] asm("_binary_admin_cards_js_gz_end");
 extern const char admin_app_start[] asm("_binary_admin_app_js_gz_start");
 extern const char admin_app_end[] asm("_binary_admin_app_js_gz_end");
-#else
-extern const char admin_cards_start[] asm("_binary_admin_cards_js_start");
-extern const char admin_cards_end[] asm("_binary_admin_cards_js_end");
-extern const char admin_app_start[] asm("_binary_app_js_start");
-extern const char admin_app_end[] asm("_binary_app_js_end");
-#endif
 extern const char shared_page_start[] asm("_binary_native_settings_html_start");
 extern const char shared_page_end[] asm("_binary_native_settings_html_end");
 extern const char shared_app_start[] asm("_binary_shared_settings_js_start");
@@ -169,7 +162,8 @@ bool from_hotspot_client(httpd_req_t *request) {
   return false;
 }
 
-bool authorize(httpd_req_t *request, const char *content_policy = default_content_policy) {
+bool authorize(httpd_req_t *request, const char *content_policy = default_content_policy,
+               bool *via_wireguard = nullptr) {
   set_response_headers(request, content_policy);
   const auto station = network(request).address().ipv4;
   const auto local = local_address(request);
@@ -181,6 +175,8 @@ bool authorize(httpd_req_t *request, const char *content_policy = default_conten
     if (httpd_req_get_hdr_value_str(request, "Host", host, sizeof(host)) == ESP_OK) {
       const auto peer = ntohl(peer_address(request));
       vpn = wireguard_allows_admin(network(request).station_lease(), ntohl(local), peer, host);
+      if (via_wireguard)
+        *via_wireguard = vpn;
 #if NATIVE_TAILSCALE
       vpn = vpn || tailscale_allows_admin(ntohl(local), peer, host);
 #endif
@@ -234,15 +230,11 @@ esp_err_t admin_page(httpd_req_t *request) {
 }
 
 esp_err_t serve_admin_script(httpd_req_t *request, const char *start, const char *end) {
-#if NATIVE_TAILSCALE
   if (!authorize(request))
     return ESP_OK;
   httpd_resp_set_type(request, "text/javascript");
   httpd_resp_set_hdr(request, "Content-Encoding", "gzip");
   return httpd_resp_send(request, start, end - start);
-#else
-  return serve(request, "text/javascript", start, end);
-#endif
 }
 
 esp_err_t admin_cards(httpd_req_t *request) {
@@ -510,7 +502,8 @@ esp_err_t capabilities(httpd_req_t *request) {
 }
 
 esp_err_t wireguard_state(httpd_req_t *request) {
-  if (!authorize(request))
+  bool via_wireguard = false;
+  if (!authorize(request, default_content_policy, &via_wireguard))
     return ESP_OK;
   static std::optional<uint32_t> wireguard_revision;
   static bool restart_required{};
@@ -526,6 +519,7 @@ esp_err_t wireguard_state(httpd_req_t *request) {
   const std::unique_ptr<cJSON, decltype(&cJSON_Delete)> body(cJSON_CreateObject(), cJSON_Delete);
   if (!body || !cJSON_AddBoolToObject(body.get(), "running", state.running) ||
       !cJSON_AddBoolToObject(body.get(), "connected", state.connected) ||
+      !cJSON_AddBoolToObject(body.get(), "via_wireguard", via_wireguard) ||
       (wireguard_revision == revision && !cJSON_AddBoolToObject(body.get(), "restart_required", restart_required)) ||
       (state.handshake_age && !cJSON_AddNumberToObject(body.get(), "handshake_age", *state.handshake_age)))
     return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "Unable to read WireGuard status.");

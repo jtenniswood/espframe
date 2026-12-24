@@ -460,7 +460,15 @@
 
     body.append(panel, status, restartNotice);
     nativeAdminOnly: if (nativeAdmin) {
+      // The saved address can differ from the active tunnel until restart.
+      var viaWireguard = location.hostname === S.wireguard_address;
+      enabled.toggle.addEventListener("click", function (event) {
+        if (viaWireguard && S.wireguard_enabled &&
+            !window.confirm("Turn off WireGuard? This will disconnect you from Settings. You’ll need access to the frame’s local Wi-Fi network to reconnect."))
+          event.stopImmediatePropagation();
+      }, true);
       refreshWireguardStatus = window["espframeWatchWireguard"](header?.card || body, function (state) {
+        if (typeof state.via_wireguard === "boolean") viaWireguard = state.via_wireguard;
         restartRequired = state.restart_required;
         if (restartRequired !== undefined) showRestart(restartRequired);
         var runningChanged = S.wireguard_tunnel_enabled !== state.running;
