@@ -2,6 +2,8 @@
 
 #include "wifi_credentials.h"
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <initializer_list>
 #include <span>
@@ -10,12 +12,16 @@ namespace espframe::native::improv {
 
 inline constexpr std::array<uint8_t, 7> header{'I', 'M', 'P', 'R', 'O', 'V', 1};
 inline constexpr size_t payload_offset = 9;
+inline constexpr size_t max_payload = 255;
 enum class Type : uint8_t { State = 1, Error = 2, Command = 3, Result = 4 };
 enum class Command : uint8_t { Wifi = 1, State = 2, Info = 3, Scan = 4, NetworkState = 7 };
 enum class Read { Partial, Complete, Invalid };
 
-struct Packet {
-  std::array<uint8_t, payload_offset + 255 + 2> bytes{};
+// State and error replies need only one payload byte. Keep their stack
+// buffers small while using the same framing and checksum as full packets.
+template<size_t Capacity = max_payload> struct Packet {
+  static_assert(Capacity <= max_payload);
+  std::array<uint8_t, payload_offset + Capacity + 2> bytes{};
   size_t size{};
 };
 
@@ -49,38 +55,48 @@ class Reader {
   std::span<const uint8_t> payload() const { return {data_.data() + payload_offset, data_[8]}; }
 
  private:
-  std::array<uint8_t, payload_offset + 255 + 1> data_{};
+  std::array<uint8_t, payload_offset + max_payload + 1> data_{};
   size_t length_{};
 };
 
-inline Packet encode(Type type, std::span<const uint8_t> payload) {
-  Packet packet;
-  if (payload.size() > 255)
-    return packet;
+template<size_t Capacity>
+inline void finish_packet(Packet<Capacity> &packet, Type type, uint8_t length) {
+  if (length > Capacity)
+    return;
   std::copy(header.begin(), header.end(), packet.bytes.begin());
   packet.bytes[7] = static_cast<uint8_t>(type);
-  packet.bytes[8] = payload.size();
-  std::copy(payload.begin(), payload.end(), packet.bytes.begin() + payload_offset);
-  const size_t end = payload_offset + payload.size();
+  packet.bytes[8] = length;
+  const size_t end = payload_offset + length;
   packet.bytes[end] = checksum({packet.bytes.data(), end});
   packet.bytes[end + 1] = '\n';
   packet.size = end + 2;
+}
+
+template<size_t Capacity = max_payload>
+inline Packet<Capacity> encode(Type type, std::span<const uint8_t> payload) {
+  Packet<Capacity> packet;
+  if (payload.size() > Capacity)
+    return packet;
+  std::copy(payload.begin(), payload.end(), packet.bytes.begin() + payload_offset);
+  finish_packet(packet, type, payload.size());
   return packet;
 }
 
-inline Packet result(Command command, std::initializer_list<std::string_view> fields) {
-  std::array<uint8_t, 255> payload{};
+inline Packet<> result(Command command, std::initializer_list<std::string_view> fields) {
+  Packet<> packet;
+  const auto payload = std::span(packet.bytes).subspan<payload_offset, max_payload>();
   payload[0] = static_cast<uint8_t>(command);
   size_t length = 2;
   for (const auto field : fields) {
     if (field.size() >= payload.size() - length)
-      return {};
+      return packet;
     payload[length++] = field.size();
     std::copy(field.begin(), field.end(), payload.begin() + length);
     length += field.size();
   }
   payload[1] = length - 2;
-  return encode(Type::Result, {payload.data(), length});
+  finish_packet(packet, Type::Result, length);
+  return packet;
 }
 
 inline bool valid_command(std::span<const uint8_t> payload) {
