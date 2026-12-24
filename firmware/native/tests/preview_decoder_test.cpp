@@ -376,6 +376,19 @@ void verify_scaled_jpeg(const char *path) {
       }
     }
   }
+
+  // Optional pairs keep a 533-pixel preview until the companion is ready.
+  // In a 640-pixel pane the two adjacent samples straddle the color boundary.
+  // In the full-width fallback they must both read the last red column.
+  assert(decoded.decode(photo.data(), photo.size(), {PreviewTarget::OptionalPair, DisplayMode::Fill}) == Decode::Ready);
+  assert(decoded.render(panel.data() + 1, &decoded, DisplayMode::Fill));
+  for (const int left : {0, portrait_pair_width})
+    assert(at(panel, left + 320, 200) == 0xf800 && at(panel, left + 321, 200) == 0x07e0);
+  expect_flipped(panel, decoded, &decoded, DisplayMode::Fill);
+  assert(decoded.render(panel.data() + 1));
+  assert(at(panel, 640, 200) == 0xf800 && at(panel, 641, 200) == 0xf800 && at(panel, 642, 200) == 0x07e0);
+  assert(panel.front() == guard && panel.back() == guard);
+  expect_flipped(panel, decoded);
   assert(decoded.decode(photo.data(), photo.size() / 2, pane) == Decode::Invalid);
   assert(decoded.decode(photo.data(), photo.size() - 8, pane) == Decode::Invalid);
 }
