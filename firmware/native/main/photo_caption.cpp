@@ -114,12 +114,9 @@ PhotoCaptionLine layout_line(std::span<const uint8_t> atlas, std::string_view va
 }
 
 void draw_line(uint16_t *frame, std::span<const uint8_t> atlas, const PhotoCaptionLine &line, int top,
-               ScreenRotation rotation, uint8_t opacity, uint8_t strength, bool shadow) {
-  if (!line.width || strength == 0)
+               ScreenRotation rotation, const std::array<unsigned, 16> &alphas, bool shadow) {
+  if (!line.width)
     return;
-  std::array<unsigned, 16> alphas;
-  for (unsigned coverage = 0; coverage < alphas.size(); ++coverage)
-    alphas[coverage] = text_alpha(coverage, opacity, PhotoCaptionFade::opaque, strength);
   const Viewport viewport{rotation};
   const int padding = shadow ? shadow_padding : 0;
   int x = viewport.width - side_margin - line.width - padding;
@@ -128,14 +125,24 @@ void draw_line(uint16_t *frame, std::span<const uint8_t> atlas, const PhotoCapti
     const auto *mask = glyph + glyph_header_size + (shadow ? mask_size(glyph + 1) : 0);
     const int stride = (bounds[2] + 1) / 2;
     const int y = top - padding + bounds[1];
-    for (int column = 0; column < bounds[2]; ++column) {
+    const uint16_t ink = shadow ? 0 : 0xffff;
+    const auto blend = [&](uint16_t &pixel, unsigned coverage) {
+      const auto alpha = alphas[coverage];
+      if (alpha)
+        pixel = alpha == PhotoCaptionFade::opaque ? ink : paint(pixel, alpha, !shadow);
+    };
+    // Each mask byte holds two columns. The final low nibble is padding
+    // when the glyph width is odd.
+    for (int column = 0; column < bounds[2]; column += 2) {
       auto *pixels = frame + viewport.offset(x + bounds[0] + column, y);
       for (int row = 0; row < bounds[3]; ++row) {
         const auto packed = mask[row * stride + column / 2];
-        const unsigned coverage = column % 2 ? packed & 15 : packed >> 4;
-        const unsigned alpha = alphas[coverage];
-        if (alpha)
-          pixels[row * viewport.y_stride] = paint(pixels[row * viewport.y_stride], alpha, !shadow);
+        if (!packed)
+          continue;
+        const int offset = row * viewport.y_stride;
+        blend(pixels[offset], packed >> 4);
+        if (column + 1 < bounds[2])
+          blend(pixels[offset + viewport.x_stride], packed & 15);
       }
     }
     x += glyph[0];
@@ -227,14 +234,22 @@ PhotoCaption prepare_photo_caption(std::span<const uint8_t> locations, std::span
 
 void paint_photo_caption(uint16_t *frame, std::span<const uint8_t> locations, std::span<const uint8_t> dates,
                          const PhotoCaption &caption, ScreenRotation rotation, uint8_t opacity, uint8_t shadow_strength) {
-  if (!opacity)
+  if (!opacity || (!caption.date.width && !caption.location.width))
     return;
   const int date_top = Viewport{rotation}.height - 50 - line_height;
   const int location_top = caption.date.width ? date_top - line_height - line_gap : date_top;
   for (const bool shadow : {true, false}) {
     const auto strength = shadow ? shadow_strength : uint8_t{default_text_shadow_level};
-    draw_line(frame, dates, caption.date, date_top, rotation, opacity, strength, shadow);
-    draw_line(frame, locations, caption.location, location_top, rotation, opacity, strength, shadow);
+    if (!strength)
+      continue;
+    std::array<unsigned, 16> alphas;
+    for (unsigned coverage = 0; coverage < alphas.size(); ++coverage)
+      alphas[coverage] = text_alpha(coverage, opacity, PhotoCaptionFade::opaque, strength);
+    // If full coverage rounds to zero, neither line has visible pixels in this layer.
+    if (!alphas.back())
+      continue;
+    draw_line(frame, dates, caption.date, date_top, rotation, alphas, shadow);
+    draw_line(frame, locations, caption.location, location_top, rotation, alphas, shadow);
   }
 }
 
