@@ -2,6 +2,7 @@
 #include "photo_zoom_packets.h"
 
 #include <cassert>
+#include <utility>
 #include <vector>
 
 using namespace espframe::native;
@@ -160,8 +161,14 @@ void zoom_packets_are_aligned_and_only_exposed_when_complete() {
     assert(clip.append(packet, PhotoZoomPackets::alignment));
   }
   assert(clip.ready() && clip.used_bytes() == PhotoZoomPackets::alignment * PhotoZoomPackets::frame_count);
+  // Publication moves the clip into the ready cache, then resets the worker.
+  const auto *first = clip.frame(0).data();
+  auto published = std::move(clip);
+  clip = {};
+  assert(!clip.ready() && !clip.used_bytes());
+  assert(published.frame(0).data() == first);
   for (size_t step = PhotoZoomPackets::frame_count; step > 0; --step) {
-    const auto packet = clip.frame(step - 1);
+    const auto packet = published.frame(step - 1);
     assert(reinterpret_cast<uintptr_t>(packet.data()) % PhotoZoomPackets::alignment == 0);
     assert(packet[2] == step - 1);
   }
