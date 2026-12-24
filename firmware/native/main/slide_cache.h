@@ -158,7 +158,7 @@ class SlideCache {
       return std::nullopt;
     size_t empty = capacity;
     size_t evict = capacity;
-    SlideIndex evict_distance{};
+    uint64_t evict_distance{};
     for (size_t index = 0; index < capacity; ++index) {
       if (!this->buffers_[index])
         continue;
@@ -170,9 +170,13 @@ class SlideCache {
         continue;
       if (entry.state == State::Empty) {
         empty = index;
-      } else if (entry.state == State::Ready && !replaces_ready &&
+      } else if (empty == capacity && entry.state == State::Ready && !replaces_ready &&
                  (entry.slide < keep_first || entry.slide > keep_last)) {
-        const auto distance = entry.slide < keep_first ? keep_first - entry.slide : entry.slide - keep_last;
+        // Subtract in unsigned space. The distance between two valid
+        // indices can be greater than INT64_MAX.
+        const auto distance = entry.slide < keep_first
+                                  ? static_cast<uint64_t>(keep_first) - static_cast<uint64_t>(entry.slide)
+                                  : static_cast<uint64_t>(entry.slide) - static_cast<uint64_t>(keep_last);
         if (evict == capacity || distance > evict_distance) {
           evict = index;
           evict_distance = distance;
