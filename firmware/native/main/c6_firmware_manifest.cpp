@@ -32,13 +32,16 @@ std::string hosted_version_text(const HostedVersion &version) {
 std::optional<C6Release> read_c6_release(std::string_view json, const HostedVersion &host) {
   if (json.empty() || json.size() > c6_manifest_limit || json.find('\0') != json.npos)
     return {};
-  const std::string terminated(json);
+  const char *end{};
   const std::unique_ptr<cJSON, decltype(&cJSON_Delete)> root(
-      cJSON_ParseWithOpts(terminated.c_str(), nullptr, true), cJSON_Delete);
+      cJSON_ParseWithLengthOpts(json.data(), json.size(), &end, false), cJSON_Delete);
+  if (!cJSON_IsObject(root.get()) || json.substr(end - json.data()).find_first_not_of(" \r\n\t") != json.npos)
+    return {};
   const auto *versions = cJSON_GetObjectItemCaseSensitive(root.get(), "versions");
   if (!cJSON_IsArray(versions))
     return {};
   std::optional<C6Release> best;
+  C6Release candidate{};
   const cJSON *entry;
   cJSON_ArrayForEach(entry, versions) {
     const auto *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "version"));
@@ -47,10 +50,15 @@ std::optional<C6Release> read_c6_release(std::string_view json, const HostedVers
       continue;
     const auto *url = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "url"));
     const auto *hash = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "sha256"));
-    auto expected_url = std::string(hosted_firmware_origin) + "v" + hosted_version_text(*version) + "/network_adapter_esp32c6.bin";
-    if (!url || url != expected_url || !hash || std::string_view(hash).size() != 64)
+    if (!url || !hash || std::string_view(hash).size() != 64)
       continue;
-    C6Release candidate{*version, std::move(expected_url), {}};
+    candidate.version = *version;
+    candidate.url = hosted_firmware_origin;
+    candidate.url += 'v';
+    candidate.url += hosted_version_text(*version);
+    candidate.url += "/network_adapter_esp32c6.bin";
+    if (url != candidate.url)
+      continue;
     bool valid = true;
     for (size_t i = 0; i < candidate.sha256.size(); ++i) {
       const auto *start = hash + 2 * i;
@@ -61,7 +69,8 @@ std::optional<C6Release> read_c6_release(std::string_view json, const HostedVers
       continue;
     if (best && best->version == candidate.version && best->sha256 != candidate.sha256)
       return {};
-    best = std::move(candidate);
+    // Copy so both strings can reuse their storage as newer versions appear.
+    best = candidate;
   }
   return best;
 }

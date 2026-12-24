@@ -96,6 +96,7 @@ std::optional<C6Release> fetch_release() {
   std::string json(length, '\0');
   if (!download.read(reinterpret_cast<uint8_t *>(json.data()), json.size(), esp_timer_get_time() + 15 * second))
     return {};
+  download.close();
   return read_c6_release(json, host_version);
 }
 
