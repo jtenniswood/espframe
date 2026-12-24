@@ -1,6 +1,7 @@
 #include "immich_memories.h"
 
 #include <cassert>
+#include <limits>
 
 using namespace espframe::native;
 using namespace std::chrono;
@@ -44,7 +45,15 @@ int main() {
   const auto only_landscape = parse_memories(mixed, 3, PhotoOrientation::Landscape);
   assert(only_landscape && only_landscape->size() == 2 && !only_landscape->front().portrait);
   assert(!only_landscape->back().orientation_known);
-  assert(parse_memories("[]", 16)->empty());
+  const auto empty = parse_memories("[]", 16);
+  assert(empty && empty->empty() && empty->capacity() == 0);
+  const auto skipped = parse_memories(R"([{"assets":[{"type":"VIDEO"}],"type":"on_this_day"}])", 16);
+  assert(skipped && skipped->empty() && skipped->capacity() == 0);
+  const auto unbounded = parse_memories(fixture, std::numeric_limits<size_t>::max());
+  assert(unbounded && unbounded->size() == photos->size());
+  assert(parse_memories(R"json([{"extra":"\\","type":"on_this_day","assets":[]}])json", 16));
+  assert(!parse_memories(R"json([{"extra":"unterminated\)json", 16));
+  assert(!parse_memories("[{\"extra\":\"raw\\\nnewline\"}]", 16));
   assert(!parse_memories("[] null", 16));
   assert(!parse_memories(R"([{"type":"on_this_day","assets":null}])", 16));
   assert(!parse_memories(fixture.substr(0, fixture.size() - 2), 16));
