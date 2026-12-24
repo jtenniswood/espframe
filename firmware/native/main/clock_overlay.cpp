@@ -3,6 +3,7 @@
 #include "esp_heap_caps.h"
 
 #include <algorithm>
+#include <bit>
 #include <cstring>
 
 namespace espframe::native {
@@ -116,9 +117,18 @@ void ClockOverlay::draw(uint16_t *frame, bool remember_underlay, uint8_t opacity
     const unsigned layer_strength = shadow ? shadow_strength_ : default_text_shadow_level;
     if (layer_strength == 0)
       continue;
-    std::array<const GlyphBlend *, 16> blends;
-    for (unsigned alpha = 0; alpha < blends.size(); ++alpha)
-      blends[alpha] = &palette[text_alpha(alpha, opacity, 255, layer_strength)];
+    // Fading and shadow strength can round nonzero coverage down to zero.
+    // Skip those pixels before touching the framebuffer in external RAM.
+    std::array<const GlyphBlend *, 16> blends{};
+    unsigned first_visible = 1;
+    for (unsigned coverage = 1; coverage < blends.size(); ++coverage) {
+      const auto alpha = text_alpha(coverage, opacity, 255, layer_strength);
+      blends[coverage] = &palette[alpha];
+      if (alpha == 0)
+        first_visible = coverage + 1;
+    }
+    if (first_visible == blends.size())
+      continue;
     const bool opaque_face = !shadow && opacity == 255;
     const int padding = shadow ? shadow_padding : 0;
     const int height = shadow ? shadow_height : glyph_height;
@@ -138,16 +148,26 @@ void ClockOverlay::draw(uint16_t *frame, bool remember_underlay, uint8_t opacity
       for (int x = 0; x < advance + 2 * padding; ++x) {
         auto *column = frame + viewport.offset(left + x, top);
         const auto *ink = mask + x * stride;
-        for (int pair = 0; pair < stride; ++pair) {
-          const auto packed = ink[pair];
-          if (packed == 0)
+        // Skip transparent runs four pixels at a time. Atlas columns
+        // contain an even number of bytes on both layers.
+        static_assert(glyph_height % 4 == 0 && shadow_height % 4 == 0);
+        for (int start = 0; start < stride; start += 2) {
+          uint16_t block;
+          std::memcpy(&block, ink + start, sizeof(block));
+          if (block == 0)
             continue;
-          for (int half = 0; half < 2; ++half) {
-            const unsigned alpha = half == 0 ? packed >> 4 : packed & 15;
-            if (alpha == 0)
+          const auto bytes = std::bit_cast<std::array<uint8_t, 2>>(block);
+          for (int pair = start; pair < start + 2; ++pair) {
+            const auto packed = bytes[pair - start];
+            if (packed == 0)
               continue;
-            auto &pixel = column[(2 * pair + half) * viewport.y_stride];
-            pixel = opaque_face && alpha == 15 ? 0xffff : blends[alpha]->apply(pixel);
+            for (int half = 0; half < 2; ++half) {
+              const unsigned coverage = half == 0 ? packed >> 4 : packed & 15;
+              if (coverage < first_visible)
+                continue;
+              auto &pixel = column[(2 * pair + half) * viewport.y_stride];
+              pixel = opaque_face && coverage == 15 ? 0xffff : blends[coverage]->apply(pixel);
+            }
           }
         }
       }
