@@ -12,6 +12,10 @@
 #include "recent_previews.h"
 #include "settings.h"
 #include "unavailable_previews.h"
+#if NATIVE_OFFLINE_PHOTOS
+#include "offline_access.h"
+#include "offline_album_cache.h"
+#endif
 
 #include <array>
 #include <atomic>
@@ -39,11 +43,15 @@ class ImmichSource {
     bool thumbnail{};
     bool thumbnail_pair{};
     bool paired{};
+#if NATIVE_OFFLINE_PHOTOS
+    uint32_t offline_generation{};
+#endif
   };
 
   ImmichSource(const Settings &settings, const NativeNetwork &network, const std::atomic<bool> &cancelled,
                PreparationCheckpoint checkpoint)
-      : cancelled_(cancelled), checkpoint_(checkpoint), settings_(settings), network_(network), http_(cancelled) {}
+      : cancelled_(cancelled), checkpoint_(checkpoint), settings_(settings), network_(network),
+        http_(cancelled, "x-api-key", NATIVE_OFFLINE_PHOTOS != 0) {}
   PrepareResult prepare(SlideIndex slide, uint16_t *panel, bool replacement, PendingPresentation &presentation,
                         Preparation preparation, ScreenRotation rotation);
   PendingPresentation describe_cached_slide(SlideIndex slide, ScreenRotation rotation);
@@ -59,6 +67,18 @@ class ImmichSource {
   DisplayMode display_mode() const { return this->feed_().display_mode; }
   ImmichResponse response() const { return this->response_; }
   void probe_filter_support();
+#if NATIVE_OFFLINE_PHOTOS
+  void defer_offline_work() { this->offline_interrupted_ = true; }
+  void allow_offline_work() { this->offline_interrupted_ = false; }
+  // True requests a short follow-up after a productive screen-off step.
+  bool service_offline(bool may_sync = true);
+  uint32_t offline_generation() const { return this->offline_generation_.load(); }
+  bool has_offline_photos() const {
+    return active_offline_developer_features.load() &&
+           OfflineCachePreferences::unpack(active_offline_preferences.load()).enabled &&
+           this->offline_available_.load() && offline_photo_card_mounted.load();
+  }
+#endif
 
  private:
   enum class PreviewStatus { Ready, Missing, Retry };
@@ -69,6 +89,14 @@ class ImmichSource {
     bool pending{};
   };
 
+#if NATIVE_OFFLINE_PHOTOS
+  void apply_offline_catalogue_change_();
+  bool load_offline_access_();
+  void observe_offline_access_(bool revoked);
+  PrepareResult prepare_offline_(SlideIndex slide, uint16_t *panel, const OfflinePhoto &photo,
+                                const std::optional<OfflinePhoto> &companion, bool replacement,
+                                PendingPresentation &presentation, ScreenRotation rotation);
+#endif
   bool online_();
   void reset_transfers_();
   bool allocate_download_();
@@ -94,7 +122,7 @@ class ImmichSource {
   void describe_slide_(PendingPresentation &presentation, const PhotoMetadata &metadata,
                        ScreenRotation rotation, const std::optional<std::tm> &local) const;
   PreviewStatus load_preview_(const AssetId &id, DecodedPreview &preview, PreviewTarget target, int64_t deadline_us,
-                              bool report_response, const AssetId &lookahead = {}, bool cached_only = false);
+                              bool report_response, const AssetId &lookahead = {}, bool cached_only = false, uint64_t cache_revision = 0);
   bool load_thumbnail_(const AssetId &id, DecodedPreview &preview, PreviewTarget target, PhotoOrientation orientation,
                        bool use_prefetch = false);
   PreparedPreview render_prepared_(const PhotoSlide &frame, uint16_t *panel, PhotoOrientation orientation);
@@ -141,6 +169,25 @@ class ImmichSource {
   bool pending_has_next_page_{};
   uint8_t *encoded_{};
   PhotoHistory history_;
+#if NATIVE_OFFLINE_PHOTOS
+  std::atomic<bool> offline_interrupted_{};
+  std::atomic<bool> offline_available_{};
+  std::atomic<uint32_t> offline_generation_{1};
+  OfflineAlbumCache offline_{offline_interrupted_, {
+      &history_,
+      [](void *context) { static_cast<PhotoHistory *>(context)->begin_offline_refresh(); },
+      [](void *context, const OfflinePhoto &photo) {
+        static_cast<PhotoHistory *>(context)->confirm_offline_preview(photo.id, photo.revision);
+      },
+  }};
+  OfflineAccess offline_access_;
+  int64_t next_online_attempt_{};
+  bool offline_rejected_{};
+  bool offline_configured_{};
+  uint32_t offline_config_revision_{};
+  std::string offline_album_override_;
+  std::optional<OfflinePhoto> pending_offline_photo_;
+#endif
   RecentPreviews previews_;
   UnavailablePreviews unavailable_;
   Daylight tone_daylight_{nullptr};

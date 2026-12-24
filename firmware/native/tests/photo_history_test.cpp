@@ -45,4 +45,43 @@ int main() {
   assert(!history.recently_seen(photo(5'000), PhotoHistory::capacity));
   history.append({photo(100), {}});
   assert(history.next() == 4'001 && history.find(4'000)->primary == photo(100));
+
+#if NATIVE_OFFLINE_PHOTOS
+  PhotoHistory offline;
+  offline.append({.primary = photo(1), .offline_revision = 11, .offline_bytes = 512});
+  offline.append({.primary = photo(2), .companion = photo(3), .offline_revision = 22, .offline_bytes = 512,
+                  .offline_companion_revision = 33, .offline_companion_bytes = 512});
+  offline.append({.primary = photo(4), .offline_revision = 44, .offline_bytes = 512, .offline_recent = true});
+  offline.append({.primary = photo(5)});
+  offline.begin_offline_refresh();
+  offline.confirm_offline_preview(photo(1), 11);
+  offline.confirm_offline_preview(photo(3), 33);
+  // No publication after an interrupted refresh. The old selection remains.
+  assert(offline.find(1)->primary == photo(1) && offline.find(2)->companion == photo(3));
+  offline.begin_offline_refresh();
+  offline.confirm_offline_preview(photo(1), 12);
+  offline.confirm_offline_preview(photo(2), 22);
+  offline.finish_offline_refresh(true, false);
+  assert(offline.find(1)->primary == AssetId{} && offline.find(1)->offline_bytes == 0);
+  assert(offline.find(2)->primary == photo(2) && offline.find(2)->companion == AssetId{});
+  assert(offline.find(4)->primary == photo(5) && offline.find(5) == nullptr);
+  assert(offline.find(3)->primary == photo(4) && offline.find(3)->offline_recent);
+
+  // A complete refresh keeps exact matches, while retiring an old recent
+  // preview and a required pair that lost one of its portraits.
+  *offline.find(1) = {.primary = photo(7), .companion = photo(8), .offline_revision = 77, .offline_bytes = 512,
+                      .offline_companion_revision = 88, .offline_companion_bytes = 512};
+  offline.append({.primary = photo(6), .offline_revision = 66, .offline_bytes = 512});
+  offline.begin_offline_refresh();
+  offline.confirm_offline_preview(photo(2), 22);
+  offline.confirm_offline_preview(photo(7), 77);
+  offline.confirm_offline_preview(photo(6), 66);
+  offline.finish_offline_refresh(false, true);
+  assert(offline.find(1)->primary == AssetId{} && offline.find(3)->primary == AssetId{});
+  assert(offline.find(2)->primary == photo(2) && offline.find(4)->primary == photo(5));
+  assert(offline.find(5)->primary == photo(6));
+  offline.revoke_offline_previews();
+  assert(offline.find(2)->primary == AssetId{} && offline.find(5)->primary == AssetId{});
+  assert(offline.find(4)->primary == photo(5));
+#endif
 }

@@ -209,7 +209,7 @@ jobs:
           c++ -std=c++20 -Wall -Wextra -Werror -Ifirmware/native/main \
             firmware/native/tests/improv_wire_test.cpp -o "$RUNNER_TEMP/improv-wire-test"
           "$RUNNER_TEMP/improv-wire-test"
-          c++ -std=c++20 -Wall -Wextra -Werror -Ifirmware/native/main \
+          c++ -std=c++20 -Wall -Wextra -Werror -DNATIVE_OFFLINE_PHOTOS=1 -Ifirmware/native/main \
             firmware/native/tests/photo_history_test.cpp -o "$RUNNER_TEMP/photo-history-test"
           "$RUNNER_TEMP/photo-history-test"
           python3 firmware/native/tools/rasterize_clock.py --check-dates firmware/native/assets/date_glyphs.bin
@@ -281,7 +281,7 @@ jobs:
           cjson=firmware/native/managed_components/espressif__cjson/cJSON
           zones=firmware/native/build/v3/esp-idf/main
           cc -c "$cjson/cJSON.c" -o "$RUNNER_TEMP/cjson.o"
-          c++ -std=c++20 -Wall -Wextra -Werror -Ifirmware/native/main -Ifirmware/native/tests/stubs -Icomponents/espframe -I"$cjson" -I"$zones" \
+          c++ -std=c++20 -Wall -Wextra -Werror -DNATIVE_OFFLINE_PHOTOS=1 -Ifirmware/native/main -Ifirmware/native/tests/stubs -Icomponents/espframe -I"$cjson" -I"$zones" \
             firmware/native/main/settings.cpp firmware/native/main/clock_settings.cpp firmware/native/main/native_configuration.cpp \
             firmware/native/main/stock_settings.cpp firmware/native/main/stock_frame_identity.cpp \
             firmware/native/tests/settings_test.cpp "$RUNNER_TEMP/cjson.o" \
@@ -321,13 +321,36 @@ jobs:
             firmware/native/main/firmware_update.cpp firmware/native/tests/firmware_update_test.cpp \
             -o "$RUNNER_TEMP/firmware-update-test"
           "$RUNNER_TEMP/firmware-update-test" firmware/native/build/v3/espframe_native_v3.bin
-      - name: Test Immich HTTP connection reuse
+      - name: Test Immich HTTP connection reuse and offline album sync
         if: matrix.board == 'v3'
         run: |
+          cjson=firmware/native/managed_components/espressif__cjson/cJSON
           c++ -std=c++20 -Wall -Wextra -Werror -Ifirmware/native/main -Ifirmware/native/tests/http_stubs \
-            firmware/native/main/immich_http.cpp firmware/native/tests/immich_http_test.cpp \
-            -o "$RUNNER_TEMP/immich-http-test"
+            -Ifirmware/native/tests/stubs -Icomponents/espframe -Itests/stubs -I"$cjson" \
+            firmware/native/main/immich_http.cpp firmware/native/main/immich_selection.cpp \
+            firmware/native/main/immich_memories.cpp firmware/native/main/offline_album_sync.cpp firmware/native/main/offline_catalog.cpp \
+            firmware/native/main/offline_preview_files.cpp firmware/native/main/offline_union_index.cpp firmware/native/tests/immich_http_test.cpp \
+            "$RUNNER_TEMP/cjson.o" -o "$RUNNER_TEMP/immich-http-test"
           "$RUNNER_TEMP/immich-http-test"
+          c++ -std=c++20 -Wall -Wextra -Werror -Ifirmware/native/main \
+            -Ifirmware/native/tests/access_stubs -Ifirmware/native/tests/stubs -Ifirmware/native/tests/ota_stubs \
+            firmware/native/main/offline_access.cpp firmware/native/tests/offline_access_test.cpp \
+            -o "$RUNNER_TEMP/offline-access-test"
+          "$RUNNER_TEMP/offline-access-test"
+          c++ -std=c++20 -Wall -Wextra -Werror -Ifirmware/native/main \
+            firmware/native/main/offline_cache_maintenance.cpp firmware/native/main/offline_catalog.cpp \
+            firmware/native/main/offline_preview_files.cpp firmware/native/tests/offline_cache_maintenance_test.cpp \
+            -o "$RUNNER_TEMP/offline-cache-maintenance-test"
+          "$RUNNER_TEMP/offline-cache-maintenance-test"
+          for unit in offline_catalog offline_preview_files offline_sync_schedule; do
+            sources=()
+            if [ -f "firmware/native/main/$unit.cpp" ]; then
+              sources+=("firmware/native/main/$unit.cpp")
+            fi
+            c++ -std=c++20 -Wall -Wextra -Werror -Ifirmware/native/main \
+              "${sources[@]}" "firmware/native/tests/${unit}_test.cpp" -o "$RUNNER_TEMP/$unit-test"
+            "$RUNNER_TEMP/$unit-test"
+          done
           c++ -std=c++20 -Wall -Wextra -Werror -Ifirmware/native/main -Ifirmware/native/tests/http_stubs \
             -Ifirmware/native/tests/prefetch_stubs -Ifirmware/native/tests/stubs \
             firmware/native/main/preview_prefetch.cpp firmware/native/tests/preview_prefetch_test.cpp \

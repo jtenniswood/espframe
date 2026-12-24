@@ -196,6 +196,15 @@ class SlideCache {
     return true;
   }
 
+  template <typename Predicate>
+  void discard_ready_slots(SlideIndex keep, const Predicate &discard) {
+    for (size_t slot = 0; slot < capacity; ++slot) {
+      auto &entry = this->entries_[slot];
+      if (entry.state == State::Ready && entry.slide != keep && discard(slot))
+        entry = {};
+    }
+  }
+
   void discard_other_ready_slides(SlideIndex keep) {
     for (auto &entry : this->entries_) {
       if (entry.state == State::Ready) {

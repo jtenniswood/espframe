@@ -23,9 +23,20 @@ if(SWIPE_TRIAL_IMMICH)
 endif()
 
 set(admin_text web/admin_cards.js web/admin/app.js)
-if(NATIVE_TAILSCALE)
+if(NATIVE_TAILSCALE OR NATIVE_OFFLINE_PHOTOS)
     set(admin_text "")
+endif()
+if(NATIVE_TAILSCALE)
     list(APPEND platform_source native_tailscale.cpp native_tailscale_peer.c)
+endif()
+
+if(NATIVE_SD_CARD_TEST)
+    list(APPEND platform_source sd_card.cpp sd_card_test.cpp)
+endif()
+
+if(NATIVE_OFFLINE_PHOTOS)
+    list(APPEND platform_source sd_card.cpp offline_access.cpp offline_album_cache.cpp offline_album_sync.cpp offline_catalog.cpp
+         offline_preview_files.cpp offline_cache_maintenance.cpp offline_union_index.cpp)
 endif()
 
 idf_component_register(
@@ -44,7 +55,7 @@ idf_component_register(
     PRIV_REQUIRES esp_lcd esp_hw_support esp_driver_dma esp_driver_gpio esp_driver_i2c esp_driver_ledc esp_timer esp_mm esp_driver_jpeg esp_driver_ppa
                   esp_driver_uart esp_event esp_http_client esp_http_server esp_netif esp_wifi mbedtls nvs_flash
                   app_update bootloader_support esp_app_format libjpeg-turbo-esp32 libwebp-esp32 home_assistant lwip
-                  esphome__libsodium
+                  esphome__libsodium esp_driver_sdmmc fatfs sdmmc
     EMBED_TXTFILES web/native_settings.html web/native_settings.css web/shared_settings.js
                    web/admin_preview.html ${admin_text}
                    web/recovery.html web/recovery.css web/recovery.js
@@ -59,7 +70,7 @@ target_link_options(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=ip4_route_src_hook")
 idf_component_get_property(wireguard_lib esphome__wireguard COMPONENT_LIB)
 # Four configured networks and the library's entry for the frame address.
 target_compile_definitions(${wireguard_lib} PRIVATE CONFIG_WIREGUARD_MAX_SRC_IPS=5)
-if(NATIVE_TAILSCALE)
+if(NATIVE_TAILSCALE OR NATIVE_OFFLINE_PHOTOS)
     idf_build_get_property(python PYTHON)
     function(embed_admin_script output)
         set(packer "${CMAKE_CURRENT_LIST_DIR}/../tools/pack_admin_script.py")
@@ -70,8 +81,14 @@ if(NATIVE_TAILSCALE)
             DEPENDS "${packer}" ${ARGN} VERBATIM)
         target_add_binary_data(${COMPONENT_LIB} "${asset}" BINARY)
     endfunction()
-    embed_admin_script(admin_cards.js.gz web/admin_cards.js web/tailscale_card.js)
+    set(card_scripts web/admin_cards.js)
+    if(NATIVE_TAILSCALE)
+        list(APPEND card_scripts web/tailscale_card.js)
+    endif()
+    embed_admin_script(admin_cards.js.gz ${card_scripts})
     embed_admin_script(admin_app.js.gz web/admin/app.js)
+endif()
+if(NATIVE_TAILSCALE)
     include(../tools/namespace_wireguard.cmake)
 endif()
 
@@ -109,6 +126,8 @@ else()
 endif()
 target_compile_definitions(${COMPONENT_LIB} PRIVATE NATIVE_BOARD="${SWIPE_BOARD}" SWIPE_TRACE=$<BOOL:${SWIPE_TRACE}>
                                                    NATIVE_LEGACY_MIGRATION=$<BOOL:${NATIVE_LEGACY_MIGRATION}>
+                                                   NATIVE_OFFLINE_PHOTOS=$<BOOL:${NATIVE_OFFLINE_PHOTOS}>
+                                                   NATIVE_SD_CARD_TEST=$<BOOL:${NATIVE_SD_CARD_TEST}>
                                                    NATIVE_MEMORY_TRACE=$<BOOL:${NATIVE_MEMORY_TRACE}>
                                                    NATIVE_TAILSCALE=$<BOOL:${NATIVE_TAILSCALE}>
                                                    SWIPE_LINKED_SCANOUT=$<BOOL:${SWIPE_LINKED_SCANOUT}>

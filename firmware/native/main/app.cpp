@@ -19,6 +19,9 @@
 #include "preview_decoder.h"
 #include "recovery_card.h"
 #include "screen_control.h"
+#if NATIVE_SD_CARD_TEST
+#include "sd_card_test.h"
+#endif
 #include "slide_cache.h"
 #include "slide_dwell.h"
 #include "slide_prefetch.h"
@@ -376,6 +379,9 @@ class SlideLoader {
     this->cancelled_ = false;
     const Request request{lease, source_revision, replace_source, preparation, rotation, cached};
     ESP_ERROR_CHECK(xQueueSend(this->requests_, &request, 0) == pdPASS ? ESP_OK : ESP_ERR_INVALID_STATE);
+#if NATIVE_OFFLINE_PHOTOS
+    this->interrupt_offline_work();
+#endif
     xTaskNotifyGive(this->task_);
   }
 
@@ -388,6 +394,11 @@ class SlideLoader {
       xSemaphoreGive(this->pixel_work_wake_);
   }
   bool yield_requested() const { return this->cancelled_.load(); }
+#if NATIVE_OFFLINE_PHOTOS
+  bool has_offline_photos() const { return this->source_.has_offline_photos(); }
+  uint32_t offline_generation() const { return this->source_.offline_generation(); }
+  void interrupt_offline_work() { this->source_.defer_offline_work(); }
+#endif
   bool promote_preview() {
     if (!this->source_.claim_preview_promotion())
       return false;
@@ -398,6 +409,10 @@ class SlideLoader {
     if (this->pixel_work_deferred_.load(std::memory_order_relaxed) == defer)
       return;
     this->pixel_work_deferred_.store(defer, std::memory_order_release);
+#if NATIVE_OFFLINE_PHOTOS
+    if (defer)
+      this->interrupt_offline_work();
+#endif
     if (!defer)
       xSemaphoreGive(this->pixel_work_wake_);
   }
@@ -452,13 +467,27 @@ class SlideLoader {
     jpeg_decoder_handle_t decoder{};
     uint32_t source_revision{};
     constexpr int64_t tone_check_interval_us = 60'000'000;
+#if NATIVE_OFFLINE_PHOTOS
+    bool offline_follow_up = false;
+#endif
     int64_t next_tone_check = esp_timer_get_time() + tone_check_interval_us;
     const bool maintain_tone = !esphome_trial && loader.live_;
     Daylight tone_daylight{nullptr};
     while (true) {
+#if NATIVE_OFFLINE_PHOTOS
+      // Yield between individual steps and let a slide request wake us
+      // immediately. Only productive screen-off work earns a short wait.
+      const int64_t offline_period_ms = offline_follow_up ? 10 : 200;
+      offline_follow_up = false;
+#endif
       if (maintain_tone) {
         const auto remaining_ms = (next_tone_check - esp_timer_get_time() + 999) / 1000;
-        ulTaskNotifyTake(pdTRUE, std::max<TickType_t>(1, pdMS_TO_TICKS(std::max<int64_t>(0, remaining_ms))));
+#if NATIVE_OFFLINE_PHOTOS
+        const auto wait = std::min(remaining_ms, offline_period_ms);
+#else
+        const auto wait = remaining_ms;
+#endif
+        ulTaskNotifyTake(pdTRUE, std::max<TickType_t>(1, pdMS_TO_TICKS(std::max<int64_t>(0, wait))));
         const auto now = esp_timer_get_time();
         if (now >= next_tone_check) {
           next_tone_check = now + tone_check_interval_us;
@@ -475,7 +504,11 @@ class SlideLoader {
           }
         }
       } else {
+#if NATIVE_OFFLINE_PHOTOS
+        ulTaskNotifyTake(pdTRUE, std::max<TickType_t>(1, pdMS_TO_TICKS(offline_period_ms)));
+#else
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+#endif
       }
       if constexpr (!trace_enabled) {
         GestureTiming timing;
@@ -484,8 +517,17 @@ class SlideLoader {
                    timing.gesture_to_scanout_us, timing.compose_and_submit_us);
       }
       Request request{};
-      if (xQueueReceive(loader.requests_, &request, 0) != pdPASS)
+      if (xQueueReceive(loader.requests_, &request, 0) != pdPASS) {
+#if NATIVE_OFFLINE_PHOTOS
+        if (maintain_tone || offline_card.pending() != CardAction::None) {
+          loader.source_.allow_offline_work();
+          if (uxQueueMessagesWaiting(loader.requests_) == 0 &&
+              !loader.pixel_work_deferred_.load(std::memory_order_acquire))
+            offline_follow_up = loader.source_.service_offline();
+        }
+#endif
         continue;
+      }
       const auto &lease = request.lease;
       auto connection = network.photo_connection();
       auto result = Result::Ready;
@@ -525,6 +567,12 @@ class SlideLoader {
             }
           }
         }
+#if NATIVE_OFFLINE_PHOTOS
+        if (source_ready) {
+          loader.source_.allow_offline_work();
+          loader.source_.service_offline(false);
+        }
+#endif
         result = source_ready ? loader.source_.prepare(lease.slide, lease.pixels, lease.replacement,
                                                        presentation, request.preparation, request.rotation) : Result::Retry;
         loader.source_.end_preview_promotion();
@@ -640,6 +688,9 @@ void run(void *) {
   // Caption layout travels with the cache lease, separate from scanout pixels.
   static std::array<PhotoCaption, SlideCache::capacity> captions;
   std::array<bool, SlideCache::capacity> paired_slots{};
+#if NATIVE_OFFLINE_PHOTOS
+  std::array<uint32_t, SlideCache::capacity> offline_slots{};
+#endif
   const std::span<const uint8_t> caption_glyphs{caption_atlas, static_cast<size_t>(caption_atlas_end - caption_atlas)};
   const std::span<const uint8_t> date_glyphs{date_atlas, static_cast<size_t>(date_atlas_end - date_atlas)};
   PhotoCaptionFade caption_fade;
@@ -689,6 +740,7 @@ void run(void *) {
   bool local_time_ready = false;
   std::optional<uint8_t> setup_language;
   uint32_t setup_ipv4{};
+  auto setup_rotation = rotation;
   int64_t setup_dim_at{};
   PhotoSourceStatus source_status = PhotoSourceStatus::None;
   PhotoSourceStatus painted_source_status = PhotoSourceStatus::None;
@@ -733,6 +785,9 @@ void run(void *) {
     trace.start(refresh_period_us);
   if constexpr (!esphome_trial || trial_immich)
     loader.start_network();
+#if NATIVE_SD_CARD_TEST
+  start_sd_card_test(network);
+#endif
   if constexpr (!SWIPE_TRIAL_BENCHMARK) {
     controls_renderer.start();
     if (!esphome_trial && live && !trial_fixtures && display.can_pin_frame() &&
@@ -794,6 +849,9 @@ void run(void *) {
       const bool awake = schedule.update(local_hour, now, gesturing);
       if (awake != input.awake()) {
         if (awake) {
+#if NATIVE_OFFLINE_PHOTOS
+          loader.interrupt_offline_work();
+#endif
           input.wake();
         } else {
           manual_brightness.reset();
@@ -924,11 +982,18 @@ void run(void *) {
         trace.frame(*scanout, submitted_stamp);
     }
 
+    bool preparing_with_setup = false;
     if constexpr (!esphome_trial) {
       const bool hotspot = network.setup_hotspot_active();
       const auto address = hotspot && network.busy() ? 0 : network.address().ipv4;
       const auto page = setup_page(hotspot, live, address);
-      if (page != SetupPage::None) {
+#if NATIVE_OFFLINE_PHOTOS
+      const auto setup = setup_display(page, loader.has_offline_photos(), showed_photo || cache.find(1));
+#else
+      const auto setup = setup_display(page, false, false);
+#endif
+      preparing_with_setup = setup == SetupDisplay::WhilePreparing;
+      if (setup != SetupDisplay::Hidden) {
         constexpr int64_t dim_delay_us = 120'000'000;
         if (!setup_language || setup_ipv4 != address) {
           setup_dim_at = now + dim_delay_us;
@@ -947,9 +1012,10 @@ void run(void *) {
             }
           }
         }
-        update_backlight(now, false, now >= setup_dim_at);
+        if (!preparing_with_setup)
+          update_backlight(now, false, now >= setup_dim_at);
         const auto language = active_device_language.load(std::memory_order_relaxed);
-        if (setup_language != language || setup_ipv4 != address) {
+        if (setup_language != language || setup_ipv4 != address || setup_rotation != rotation) {
           if (auto *output = display.writable_buffer()) {
             const StatusText text{{status_masks, static_cast<size_t>(status_masks_end - status_masks)}, language};
             if (page == SetupPage::Immich) {
@@ -969,13 +1035,15 @@ void run(void *) {
               }
               setup_language = language;
               setup_ipv4 = address;
+              setup_rotation = rotation;
             }
           }
         }
-        display.wait_for_frame_or_tick();
-        continue;
-      }
-      if (setup_language) {
+        if (!preparing_with_setup) {
+          display.wait_for_frame_or_tick();
+          continue;
+        }
+      } else if (setup_language) {
         setup_language.reset();
         last_submitted = -1;
       }
@@ -989,6 +1057,17 @@ void run(void *) {
                                    !controls.target_open() && last_control_progress == 0 &&
                                    !blend.pending() && !display.borrowing() &&
                                    display.presented_position() == center * viewport.width;
+#if NATIVE_OFFLINE_PHOTOS
+    const auto offline_generation = loader.offline_generation();
+    const auto retired_offline = [offline_generation](uint32_t generation) {
+      return generation && generation != offline_generation;
+    };
+    if (at_source_handoff) {
+      // Retain the current pixels until the next transition. Removed photos
+      // must not remain ready as neighbours after the catalogue is published.
+      cache.discard_ready_slots(center, [&](size_t slot) { return retired_offline(offline_slots[slot]); });
+    }
+#endif
     const bool discard_refresh = preparing_refresh &&
         (loader.yield_requested() || (preparing_rotation ? (*preparing_rotation != wanted_rotation || preparing != center)
                                                         : requested_revision != source_revision));
@@ -998,7 +1077,16 @@ void run(void *) {
     // Leave a completed replacement in the queue while a gesture can still
     // see the old crop. A superseded replacement can be released immediately.
     if ((!preparing_refresh || can_accept_refresh || discard_refresh) && loader.poll(completion)) {
-      const bool ready = completion.result == SlideLoader::Result::Ready && !discard_refresh;
+      bool discard_result = discard_refresh;
+#if NATIVE_OFFLINE_PHOTOS
+      auto slot_generation = completion.presentation.offline_generation;
+      discard_result |= slot_generation && slot_generation != loader.offline_generation();
+      if (completion.rotation_fallback) {
+        if (const auto previous = cache.ready_slot(completion.lease.slide))
+          slot_generation = offline_slots[*previous];
+      }
+#endif
+      const bool ready = completion.result == SlideLoader::Result::Ready && !discard_result;
       const bool next_candidate = completion.result == SlideLoader::Result::NextCandidate;
       const bool caption_only = completion.preparation == Preparation::CaptionOnly;
       const bool refining = completion.preparation == Preparation::RefineThumbnail;
@@ -1010,12 +1098,12 @@ void run(void *) {
       if constexpr (trace_enabled) {
         if (!caption_only) {
           const auto outcome = ready ? RefillOutcome::Ready
-                               : completion.cancelled || discard_refresh ? RefillOutcome::Cancelled : RefillOutcome::Retry;
+                               : completion.cancelled || discard_result ? RefillOutcome::Cancelled : RefillOutcome::Retry;
           trace.refill(esp_timer_get_time(), refill_started_us, slide, outcome);
         }
       }
       const bool time_available = local_time_ready && completion.source_status == PhotoSourceStatus::WaitingForTime;
-      retries[slide % retries.size()] = ready || completion.cancelled || discard_refresh || time_available
+      retries[slide % retries.size()] = ready || completion.cancelled || discard_result || time_available
                                            ? SlideRetry{}
                                            : SlideRetry::after(slide, now, completion.connection, next_candidate && !refining);
       if constexpr (trial_immich) {
@@ -1025,6 +1113,9 @@ void run(void *) {
       if (ready) {
         captions[completion.lease.slot] = completion.presentation.caption;
         paired_slots[completion.lease.slot] = completion.presentation.paired;
+#if NATIVE_OFFLINE_PHOTOS
+        offline_slots[completion.lease.slot] = slot_generation;
+#endif
         if constexpr (trial_detail_metrics) {
           if (completion.presentation.thumbnail)
             record_live_trial_thumbnail_ready(completion.presentation.thumbnail_pair);
@@ -1039,7 +1130,7 @@ void run(void *) {
             record_live_trial_photo(static_cast<uint32_t>(esp_timer_get_time() / 1000));
         }
       }
-      const bool completed_source_work = completion.source_ready && !discard_refresh && !caption_only && !refining;
+      const bool completed_source_work = completion.source_ready && !discard_result && !caption_only && !refining;
       if (completed_source_work) {
         first_photo = completion.first_photo;
         next_photo = completion.next_photo;
@@ -1069,7 +1160,7 @@ void run(void *) {
           if (!showed_photo || source_anchor >= 0)
             initial_photo_timeout.observe(now, ready, completion.response);
         }
-        if (completion.lease.replacement && !discard_refresh) {
+        if (completion.lease.replacement && !discard_result) {
           if (next_candidate && !refining) {
             if (caption_only)
               cache.stop_caption_details(slide);
@@ -1222,6 +1313,9 @@ void run(void *) {
         schedule.sleep();
         suspend_fade();
       } else if (effect == SwipeInput::Effect::Wake) {
+#if NATIVE_OFFLINE_PHOTOS
+        loader.interrupt_offline_work();
+#endif
         manual_brightness.reset();
         schedule.wake(report.sampled_us);
       }
@@ -1241,7 +1335,7 @@ void run(void *) {
     }
 
     now = esp_timer_get_time();
-    update_backlight(now, input.engaged() || !swipe.idle(), false);
+    update_backlight(now, input.engaged() || !swipe.idle(), preparing_with_setup && now >= setup_dim_at);
     if ((controls.target_open() || last_control_progress != 0) &&
         (!input.awake() || network.recovery_status() != NativeNetwork::RecoveryStatus::Off))
       controls.reset();
@@ -1385,12 +1479,26 @@ void run(void *) {
         }
       }
     }
+    // A mounted catalogue may have no usable preview yet. Leave recovery
+    // instructions on screen while the usual loader prepares the first photo.
+    if (preparing_with_setup) {
+      display.wait_for_frame_or_tick();
+      continue;
+    }
     const bool was_settling = swipe.settling();
     swipe.tick(now);
     auto position = swipe.position();
     const bool photo_at_rest = backlight_ready && (input.awake() || sleeping_trial) && !display.borrowing() &&
                                position == display.presented_position();
     const bool visible_and_idle = photo_at_rest && swipe.idle() && !input.engaged();
+#if NATIVE_OFFLINE_PHOTOS
+    if (visible_and_idle) {
+      const auto slot = cache.ready_slot(swipe.settled());
+      offline_photo_playing.store(slot && offline_slots[*slot], std::memory_order_relaxed);
+    } else if (!input.awake()) {
+      offline_photo_playing.store(false, std::memory_order_relaxed);
+    }
+#endif
     if constexpr (track_physical_drags) {
       if (visible_and_idle)
         record_landing();
@@ -1415,7 +1523,11 @@ void run(void *) {
     if (live) {
       const bool first_photo = swipe.settled() == 0;
       const bool source_changed = source_anchor == swipe.settled();
-      const bool dwelling = wanted_rotation == rotation && visible_and_idle && !fade.running() && !fade.held() &&
+      const bool dwelling =
+#if NATIVE_OFFLINE_PHOTOS
+                            offline_card.pending() != CardAction::Format &&
+#endif
+                            wanted_rotation == rotation && visible_and_idle && !fade.running() && !fade.held() &&
                             !controls.target_open() && control_progress == 0 && last_control_progress == 0 &&
                             text_opacity == PhotoControls::opaque;
       // Keep the settled photo available for inspection during the touch replay.

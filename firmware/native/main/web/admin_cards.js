@@ -28,7 +28,7 @@ window.espframeNativeUrl = function (url) {
   return hasPath && url.endsWith("/api") ? url : url + "/api";
 };
 
-function watchAdminStatus(card, path, receive, interval, unavailable) {
+function watchAdminStatus(card, path, receive, interval, unavailable, headers) {
   let timer;
   let reading = false;
   let refreshRequested = false;
@@ -45,7 +45,7 @@ function watchAdminStatus(card, path, receive, interval, unavailable) {
     try {
       if (document.hidden || !card.offsetWidth) return;
       const response = await fetch(path, {
-        cache: "no-store", signal: AbortSignal.timeout(2500),
+        headers, cache: "no-store", signal: AbortSignal.timeout(2500),
       });
       if (response.ok) {
         const values = await response.json();
@@ -457,4 +457,340 @@ window.espframeNativeFirmware = function (card, state, refreshUi, compareVersion
   // Rendering attaches the card to its tab before the first status read.
   setTimeout(read, 0);
   return { request, isAvailable: () => supported };
+};
+
+window.espframeOfflineControls = function (container) {
+  const path = "/espframe/api/v1/offline-photos";
+  const section = document.createElement("div");
+  container.append(section);
+
+  const headers = {};
+  let language;
+  let strings = {};
+  const translations = [];
+  const text = (key, english, values = {}) => (strings[key] || english)
+    .replace(/\{([a-z_]+)\}/g, (match, name) => values[name] ?? match);
+  const bindText = (node, key, english) => {
+    const update = () => { node.textContent = text(key, english); };
+    translations.push(update);
+    update();
+  };
+
+  const heading = document.createElement("h4");
+  bindText(heading, "title", "Offline photos");
+  const form = document.createElement("form");
+  const field = (key, label, type, options) => {
+    const row = document.createElement("label");
+    row.className = "field";
+    const control = document.createElement(options ? "select" : "input");
+    if (options) {
+      for (const [value, optionKey, name] of options) {
+        const option = document.createElement("option");
+        option.value = value;
+        if (optionKey) bindText(option, optionKey, name);
+        else option.textContent = name;
+        control.append(option);
+      }
+    } else {
+      control.type = type;
+    }
+    const caption = document.createTextNode("");
+    bindText(caption, key, label);
+    row.append(caption, control);
+    form.append(row);
+    return control;
+  };
+  const enabled = field("enable", "Enable offline caching", "checkbox");
+  const source = field("source", "Offline photo source", "", [
+    ["current", "current", "Current photo selection"], ["album", "album", "Selected album"],
+  ]);
+  const album = field("album_input", "Immich album link or ID", "text");
+  album.autocomplete = "off";
+  const updateAlbum = () => {
+    album.parentElement.hidden = source.value !== "album";
+    album.required = source.value === "album";
+  };
+  const storage = field("limit", "Cache limit", "", [
+    ...[1, 2, 4, 8, 16].map((gib) => [gib, null, gib + " GiB"]),
+    [0, "available", "Available space"],
+  ]);
+  const frequency = field("frequency", "Refresh frequency", "", [
+    [0, "manual", "Manual"], [1, "hourly", "Hourly"], [2, "daily", "Daily"],
+    [3, "weekly", "Weekly on Monday"], [4, "monthly", "Monthly on the 1st"],
+  ]);
+  const time = field("time", "Refresh time on the frame", "time");
+  time.required = true;
+  const preferScreenOff = field("sleep", "Prefer syncing while screen is off", "checkbox");
+  const save = document.createElement("button");
+  save.className = "btn";
+  save.type = "submit";
+  bindText(save, "save", "Save offline settings");
+  save.disabled = true;
+  form.append(save);
+
+  const status = document.createElement("p");
+  status.setAttribute("role", "status");
+  const progress = document.createElement("progress");
+  translations.push(() => progress.setAttribute("aria-label", text("progress", "Offline sync progress")));
+  progress.setAttribute("aria-label", text("progress", "Offline sync progress"));
+  const action = document.createElement("button");
+  action.className = "btn";
+  action.type = "button";
+  const clear = document.createElement("button");
+  clear.className = "btn";
+  clear.type = "button";
+  bindText(clear, "clear", "Clear offline cache");
+  const formatCard = document.createElement("button");
+  formatCard.className = "btn btn-danger";
+  formatCard.type = "button";
+  bindText(formatCard, "format", "Format SD card");
+  const manage = document.createElement("details");
+  const summary = document.createElement("summary");
+  summary.style.cursor = "pointer";
+  bindText(summary, "manage", "Manage card");
+  const overview = document.createElement("div");
+  const description = document.createElement("p");
+  const bar = document.createElement("div");
+  bar.style.cssText = "height:8px;border-radius:4px;margin:8px 0;";
+  const usage = document.createElement("div");
+  const fit = document.createElement("p");
+  overview.append(description, bar, usage, fit);
+  const cardButton = (key, label) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn";
+    bindText(button, key, label);
+    return button;
+  };
+  const probe = cardButton("probe", "Check again");
+  const test = cardButton("test", "Test SD card");
+  const later = cardButton("later", "Sync while screen is off");
+  const results = document.createElement("p");
+  results.setAttribute("aria-live", "polite");
+  manage.append(summary, probe, test, results, formatCard);
+  let current;
+  let waiting = false;
+  let syncing = false;
+  let formatting = false;
+  let busy = false;
+  let dirty = false;
+
+  const number = (value, options) => value.toLocaleString(language, options);
+  const formatSpace = (mib) => mib >= 1024
+    ? number(mib / 1024, { maximumFractionDigits: 1 }) + " GiB"
+    : number(mib, { maximumFractionDigits: 1 }) + " MiB";
+
+  const updateCapacity = () => {
+    const total = current.card_total_mib;
+    const free = current.card_free_mib;
+    const available = Math.max(0, free - 32 - Math.min(64, total / 16)) + (current.cached_mib || 0);
+    const budget = Math.min(available, Number(storage.value) * 1024 || Infinity);
+    const average = current.average_bytes || 256 * 1024;
+    const count = Math.min(200000, Math.floor(budget * 1024 * 1024 / (average + 256)));
+    fit.hidden = !total;
+    fit.textContent = text("fit", "Estimated capacity") + " ≈ " + number(count) + " × " +
+      number(Math.ceil(average / 1024)) + " KiB";
+  };
+  storage.addEventListener("change", updateCapacity);
+
+  const showCard = (state) => {
+    const labels = {
+      unknown: text("checking", "Checking SD card…"),
+      no_response: text("missing", "No response from the SD card. Check that it is inserted."),
+      unformatted: text("unsupported", "Unsupported or damaged filesystem."),
+      ready: text("ready", "Ready"),
+      full: text("full", "SD card full"),
+      changed: text("changed", "Card changed. Check again."),
+      error: text("io_error", "SD card read or write error."),
+    };
+    const total = state.card_total_mib || 0;
+    const used = Math.max(0, total - state.card_free_mib);
+    const cached = Math.min(used, state.cached_mib || 0);
+    const title = [state.card_model || "microSD", state.card_capacity_mib && formatSpace(state.card_capacity_mib),
+      state.filesystem, labels[state.card_state]].filter(Boolean).join(" · ");
+    description.textContent = title;
+    bar.hidden = usage.hidden = !total;
+    if (total) {
+      const cachedEnd = 100 * cached / total;
+      const usedEnd = 100 * used / total;
+      bar.style.background = "linear-gradient(to right, #228c77 0% " + cachedEnd + "%, #8595ab " +
+        cachedEnd + "% " + usedEnd + "%, #dbe3ea " + usedEnd + "% 100%)";
+      usage.textContent = [text("cache", "Cached") + " " + formatSpace(cached),
+        text("other", "Other") + " " + formatSpace(used - cached),
+        text("free", "Free") + " " + formatSpace(state.card_free_mib)].join(" · ");
+    }
+    updateCapacity();
+    const verified = state.read_kib_s && state.write_kib_s && !state.card_busy;
+    results.hidden = !verified;
+    if (verified) results.textContent = [text("verified", "Verified"),
+      text("read", "Read") + " " + number(state.read_kib_s) + " KiB/s",
+      text("write", "Write") + " " + number(state.write_kib_s) + " KiB/s"].join(" · ");
+    probe.disabled = busy || formatting;
+    test.disabled = busy || formatting || state.card_state !== "ready";
+    formatCard.disabled = busy || formatting || !state.format_token;
+    formatCard.hidden = !state.card_state;
+    manage.hidden = overview.hidden = !state.card_state;
+    if (state.card_state === "unknown" && !formatting && !busy) post("probe");
+  };
+
+  const refresh = watchAdminStatus(section, path, (state) => {
+    if (state.language && state.language !== language) {
+      language = state.language;
+      strings = state.labels || {};
+      if (state.labels) headers["X-Espframe-Offline-Labels"] = language;
+      section.lang = language;
+      section.dir = language === "he" ? "rtl" : "ltr";
+      for (const update of translations) update();
+    }
+    if (!heading.isConnected) section.append(heading, overview, form, status, progress, action, later, clear, manage);
+    if (!dirty) {
+      enabled.checked = state.enabled;
+      source.value = state.album_id ? "album" : "current";
+      album.value = state.album_id || "";
+      updateAlbum();
+      storage.value = state.limit_gib;
+      frequency.value = state.frequency;
+      time.value = String(Math.floor(state.minute / 60)).padStart(2, "0") + ":" + String(state.minute % 60).padStart(2, "0");
+      preferScreenOff.checked = state.prefer_screen_off;
+    }
+    current = state;
+    syncing = state.syncing;
+    waiting = state.waiting_screen;
+    formatting = state.card_busy || state.format_status === "queued" || state.format_status === "formatting";
+    showCard(state);
+    progress.hidden = !syncing || formatting || waiting;
+    if (syncing && state.estimated_photos > 0) {
+      progress.max = state.estimated_photos;
+      progress.value = Math.min(state.processed_photos || 0, progress.max);
+    } else {
+      progress.removeAttribute("value");
+    }
+    action.textContent = syncing || waiting ? text("cancel", "Cancel sync") : text("start", "Sync now");
+    action.disabled = busy || formatting || !state.enabled || !state.source_selected || !state.card_mounted;
+    later.hidden = !state.card_state || syncing || waiting;
+    later.disabled = action.disabled;
+    clear.disabled = action.disabled || (!state.cached_photos && state.card_state !== "full");
+    save.disabled = busy || formatting || !dirty;
+    const messages = [];
+    if (formatting) {
+      messages.push(state.card_action === "format" ? text("formatting", "Formatting the SD card…") :
+        text("checking", "Checking SD card…"));
+    } else if (!state.enabled) {
+      messages.push(text("disabled", "Offline caching is off."));
+    } else if (!state.source_selected) {
+      messages.push(text("no_source", "Set up a photo source."));
+    } else if (!state.card_mounted) {
+      if (!state.card_state) messages.push(text("insert", "Insert a FAT32 microSD card."));
+    } else if (waiting) {
+      messages.push(text("waiting", "Waiting for the screen to turn off."));
+    } else if (syncing) {
+      if (state.resuming) messages.push(text("resume", "Resuming sync…"));
+      messages.push(text("syncing", "Syncing. Downloaded: {downloaded}. Skipped: {skipped}.", {
+        downloaded: number(state.downloaded_photos), skipped: number(state.skipped_photos || 0),
+      }));
+      if (state.eta_seconds > 0) messages.push(text("eta", "About {minutes} min remaining.", {
+        minutes: number(Math.ceil(state.eta_seconds / 60)),
+      }));
+      if (state.estimated_download_kib > 0) {
+        messages.push(text("estimate", "Estimated download: {size}.", {
+          size: formatSpace(state.estimated_download_kib / 1024),
+        }));
+      }
+    } else {
+      if (state.playing_offline) messages.push(text("playing", "Playing offline."));
+      messages.push(text("cached", "Cached photos: {count} · {size}", {
+        count: number(state.cached_photos), size: formatSpace(state.cached_mib),
+      }));
+      if (state.last_sync_minute) {
+        const date = new Date(state.last_sync_minute * 60000).toLocaleString(language, { timeZone: "UTC" });
+        messages.push(text("last", "Last sync: {date} (frame time).", { date }));
+      }
+    }
+    if (!state.card_state && state.enabled && state.card_mounted && state.card_total_mib > 0) {
+      messages.push(text("space", "Card space: {free} free of {total}.", {
+        free: formatSpace(state.card_free_mib), total: formatSpace(state.card_total_mib),
+      }));
+    }
+    if (state.card_mounted && (syncing || waiting)) {
+      messages.push(text("cached", "Cached photos: {count} · {size}", {
+        count: number(state.cached_photos), size: formatSpace(state.cached_mib),
+      }));
+    }
+    if (state.format_status === "complete") {
+      messages.unshift(text("format_complete", "SD card formatted."));
+    } else if (state.format_status === "failed") {
+      messages.unshift(text("format_failed", "Could not format the SD card. Check that it is inserted and try again."));
+    }
+    status.textContent = messages.join(" ");
+  }, 2000, () => {
+    if (heading.isConnected) status.textContent = text("unavailable", "Offline cache status is unavailable.");
+  }, headers);
+
+  async function post(body) {
+    busy = true;
+    probe.disabled = true;
+    test.disabled = true;
+    later.disabled = true;
+    action.disabled = true;
+    clear.disabled = true;
+    formatCard.disabled = true;
+    save.disabled = true;
+    try {
+      const response = await fetch(path, { method: "POST", headers, body });
+      if (!response.ok) throw new Error("Offline album request failed");
+      return true;
+    } catch (_) {
+      status.textContent = text("failed", "Could not update offline photos.");
+      return false;
+    } finally {
+      busy = false;
+      refresh();
+    }
+  }
+
+  form.addEventListener("input", () => {
+    album.setCustomValidity("");
+    updateAlbum();
+    dirty = true;
+    save.disabled = busy || formatting;
+  });
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (busy || formatting || !form.reportValidity()) return;
+    const [hours, minutes] = time.value.split(":").map(Number);
+    let albumId = "";
+    if (source.value === "album") {
+      const entered = album.value.trim().toLowerCase();
+      const match = entered.match(/(?:^|\/albums\/)([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?=$|[/?#])/);
+      if (!match) {
+        album.setCustomValidity(text("invalid_album", "Enter an Immich album link or ID."));
+        album.reportValidity();
+        return;
+      }
+      albumId = match[1];
+    }
+    if (await post(JSON.stringify({
+      offline_cache_enabled: enabled.checked,
+      offline_album_id: albumId,
+      offline_cache_limit_gib: Number(storage.value),
+      offline_sync_frequency: Number(frequency.value),
+      offline_sync_minute: hours * 60 + minutes,
+      offline_sync_screen_off: preferScreenOff.checked,
+    }))) dirty = false;
+  });
+  probe.addEventListener("click", () => post("probe"));
+  test.addEventListener("click", () => post("test"));
+  later.addEventListener("click", () => post("screen_off"));
+  action.addEventListener("click", () => { if (!busy && !formatting) post(syncing || waiting ? "cancel" : "sync"); });
+  clear.addEventListener("click", () => {
+    if (!busy && !formatting && window.confirm(text("confirm", "Remove the offline copies for this photo source from the SD card?"))) {
+      post("clear");
+    }
+  });
+  formatCard.addEventListener("click", () => {
+    if (busy || formatting || !current?.format_token) return;
+    const details = [description.textContent, usage.hidden ? "" : usage.textContent,
+      text("format_confirm", "This erases every file on the SD card. Format it now?")];
+    if (window.confirm(details.filter(Boolean).join("\n\n"))) post("format:" + current.format_token);
+  });
 };

@@ -5,6 +5,9 @@
 #include "clock_settings.h"
 #include "photo_framing.h"
 #include "photo_filters.h"
+#if NATIVE_OFFLINE_PHOTOS
+#include "offline_cache_preferences.h"
+#endif
 #include "photo_metadata.h"
 #include "photo_orientation.h"
 #include "photo_source.h"
@@ -36,6 +39,10 @@ struct ScreenBrightness {
   bool operator==(const ScreenBrightness &) const = default;
 };
 inline std::atomic<ScreenBrightness> active_screen_brightness{};
+#if NATIVE_OFFLINE_PHOTOS
+inline std::atomic<bool> active_offline_developer_features{};
+inline std::atomic<uint32_t> offline_preferences_revision{};
+#endif
 inline std::atomic<uint32_t> active_screen_schedule{ScreenScheduleSettings{}.packed()};
 
 inline constexpr const char *screen_rotation_name(ScreenRotation rotation) {
@@ -140,6 +147,10 @@ struct Settings : PhotoFeedSettings, PhotoConnectionSettings {
   ScreenBrightness screen_brightness() const;
   ScreenRotation screen_rotation{ScreenRotation::Normal};
   bool developer_features_enabled{};
+#if NATIVE_OFFLINE_PHOTOS
+  OfflineCachePreferences offline_cache;
+  std::string offline_album_id;
+#endif
   ClockSettings clock;
   uint8_t text_shadow_level{default_text_shadow_level};
   ScreenScheduleSettings schedule;

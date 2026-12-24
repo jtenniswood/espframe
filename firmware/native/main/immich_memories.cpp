@@ -67,66 +67,98 @@ std::string_view value(std::string_view &input) {
   return result;
 }
 
-template <typename Visit>
-bool visit_array(std::string_view input, Visit visit) {
-  if (!take(input, '['))
-    return false;
-  if (!take(input, ']')) {
-    do {
-      const auto entry = value(input);
-      if (entry.empty() || !visit(entry))
-        return false;
-    } while (take(input, ','));
-    if (!take(input, ']'))
-      return false;
-  }
-  skip_space(input);
-  return input.empty();
-}
-
-bool visit_memory(std::string_view group, std::vector<ImmichPhoto> &photos, size_t limit, PhotoOrientation orientation) {
+std::optional<std::string_view> memory_assets(std::string_view group) {
   if (!take(group, '{'))
-    return false;
+    return std::nullopt;
   std::string_view assets;
   bool on_this_day = false;
   if (!take(group, '}')) {
     do {
       const auto key = value(group);
       if (!key.starts_with('"') || !take(group, ':'))
-        return false;
+        return std::nullopt;
       const auto field = value(group);
       if (field.empty())
-        return false;
+        return std::nullopt;
       if (key == "\"assets\"")
         assets = field;
       else if (key == "\"type\"")
         on_this_day = field == "\"on_this_day\"";
     } while (take(group, ','));
     if (!take(group, '}'))
-      return false;
+      return std::nullopt;
   }
   if (!group.empty())
-    return false;
+    return std::nullopt;
   if (!on_this_day)
-    return true;
-  return visit_array(assets, [&](std::string_view asset) {
-    constexpr size_t max_asset_bytes = 16 * 1024;
-    if (photos.size() < limit && asset.size() <= max_asset_bytes) {
-      const auto photo = parse_photo_asset(asset);
-      if (photo && photo->may_match_orientation(orientation) &&
-          std::none_of(photos.begin(), photos.end(), [&](const ImmichPhoto &other) { return other.id == photo->id; }))
-        photos.push_back(*photo);
-    }
-    return true;
-  });
+    return std::string_view{};
+  return assets.empty() ? std::nullopt : std::optional{assets};
 }
 
 }  // namespace
 
+ImmichMemoryReader::ImmichMemoryReader(std::string_view json) : valid_(this->open_(this->groups_, json)) {}
+
+bool ImmichMemoryReader::open_(Array &array, std::string_view input) {
+  if (!take(input, '['))
+    return false;
+  const bool empty = take(input, ']');
+  skip_space(input);
+  array = {input, empty};
+  return !empty || input.empty();
+}
+
+std::string_view ImmichMemoryReader::next_(Array &array) {
+  const auto entry = value(array.input);
+  if (entry.empty()) {
+    this->valid_ = false;
+    return {};
+  }
+  if (take(array.input, ']')) {
+    skip_space(array.input);
+    array.done = true;
+    this->valid_ = array.input.empty();
+  } else {
+    this->valid_ = take(array.input, ',');
+  }
+  return this->valid_ ? entry : std::string_view{};
+}
+
+std::optional<std::string_view> ImmichMemoryReader::next() {
+  while (this->valid_) {
+    if (!this->assets_.done) {
+      const auto asset = this->next_(this->assets_);
+      if (!asset.empty())
+        return asset;
+      break;
+    }
+    if (this->groups_.done)
+      break;
+    const auto group = this->next_(this->groups_);
+    const auto assets = memory_assets(group);
+    this->valid_ = assets && (assets->empty() || this->open_(this->assets_, *assets));
+  }
+  return {};
+}
+
+std::optional<ImmichPhoto> parse_memory_asset(std::string_view asset) {
+  constexpr size_t max_asset_bytes = 16 * 1024;
+  return asset.size() <= max_asset_bytes ? parse_photo_asset(asset) : std::nullopt;
+}
+
 std::optional<std::vector<ImmichPhoto>> parse_memories(std::string_view json, size_t limit, PhotoOrientation orientation) {
   std::vector<ImmichPhoto> photos;
   photos.reserve(limit);
-  if (!visit_array(json, [&](std::string_view group) { return visit_memory(group, photos, limit, orientation); }))
+  ImmichMemoryReader reader{json};
+  while (const auto asset = reader.next()) {
+    if (photos.size() >= limit)
+      continue;
+    const auto photo = parse_memory_asset(*asset);
+    if (photo && photo->may_match_orientation(orientation) &&
+        std::none_of(photos.begin(), photos.end(), [&](const ImmichPhoto &other) { return other.id == photo->id; }))
+      photos.push_back(*photo);
+  }
+  if (!reader.valid())
     return {};
   return photos;
 }
