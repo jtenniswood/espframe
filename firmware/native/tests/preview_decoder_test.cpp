@@ -355,6 +355,27 @@ void verify_scaled_jpeg(const char *path) {
   assert(at(panel, 0, 799) == 0x001f && at(panel, 635, 799) == 0xffff);
   assert(replay_pair_fills_panes(panel.data() + 1, ScreenRotation::Normal));
   expect_flipped(panel, decoded, &decoded, DisplayMode::Fill);
+  // Fit yields a 533x800 preview. Render the same odd-width pixels in
+  // each orientation, including the unpaired last column and both margins.
+  assert(decoded.decode(photo.data(), photo.size()) == Decode::Ready);
+  assert(decoded.render(panel.data() + 1));
+  constexpr int right = (slide_width - 533) / 2 + 532;
+  assert(at(panel, right, 200) == 0x07e0 && at(panel, right + 1, 200) == 0);
+  expect_flipped(panel, decoded);
+  std::vector<uint16_t> portrait(pixel_count + 2, guard);
+  for (const auto rotation : {ScreenRotation::Clockwise, ScreenRotation::Counterclockwise}) {
+    const Viewport viewport{rotation};
+    std::fill(portrait.begin(), portrait.end(), guard);
+    assert(decoded.render(portrait.data() + 1, nullptr, DisplayMode::Fit, rotation));
+    assert(portrait.front() == guard && portrait.back() == guard);
+    const int margin = (viewport.height - slide_height) / 2;
+    for (int y = 0; y < viewport.height; ++y) {
+      for (int x = 0; x < viewport.width; ++x) {
+        const auto expected = y < margin || y >= margin + slide_height ? 0 : at(panel, x + margin, y - margin);
+        assert(portrait[1 + viewport.offset(x, y)] == expected);
+      }
+    }
+  }
   assert(decoded.decode(photo.data(), photo.size() / 2, pane) == Decode::Invalid);
   assert(decoded.decode(photo.data(), photo.size() - 8, pane) == Decode::Invalid);
 }
@@ -414,18 +435,22 @@ void verify_interruption(const char *jpeg_path, const char *progressive_path, co
   assert(panel.front() == 0 && panel.back() == 0xffff);
   assert(decoded.render(panel.data()));
 
-  assert(decoded.decode(jpeg.data(), jpeg.size(), {PreviewTarget::Slide, DisplayMode::Fill}) == Decode::Ready);
   constexpr uint16_t untouched = 0x43cd;
   std::vector<uint16_t> complete(pixel_count);
-  for (const auto rotation : {ScreenRotation::Normal, ScreenRotation::UpsideDown}) {
+  for (const auto rotation : {ScreenRotation::Normal, ScreenRotation::UpsideDown,
+                              ScreenRotation::Clockwise, ScreenRotation::Counterclockwise}) {
+    const Viewport viewport{rotation};
+    const PreviewLayout layout{PreviewTarget::Slide, DisplayMode::Fill, DisplayMode::Fill, rotation};
+    assert(decoded.decode(jpeg.data(), jpeg.size(), layout) == Decode::Ready);
     assert(decoded.render(complete.data(), nullptr, DisplayMode::Fill, rotation));
     std::fill(panel.begin(), panel.end(), untouched);
     remaining = 1;
     assert(!decoded.render(panel.data(), nullptr, DisplayMode::Fill, rotation, checkpoint));
-    for (int x = 0; x < slide_width; ++x) {
-      for (int y = 0; y < slide_height; ++y) {
-        const auto pixel = panel_offset(x, panel_width - 1 - y, rotation);
-        assert(panel[pixel] == (y < 32 && x < 256 ? complete[pixel] : untouched));
+    for (int x = 0; x < viewport.width; ++x) {
+      for (int y = 0; y < viewport.height; ++y) {
+        const auto pixel = viewport.offset(x, y);
+        const bool painted = viewport.portrait ? y < 8 : y < 32 && x < 256;
+        assert(panel[pixel] == (painted ? complete[pixel] : untouched));
       }
     }
   }

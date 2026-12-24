@@ -423,8 +423,22 @@ bool DecodedPreview::paint_(uint16_t *panel, int left, int max_width, DisplayMod
       const int source_y = crop.y + ((y * scale_y) >> 16);
       const auto *source = this->pixels_ + source_y * this->width_ + crop.x;
       auto *row = panel + viewport.offset(photo_left, top + y);
-      for (int x = 0; x < size.width; ++x)
-        row[x * viewport.x_stride] = source[(x * scale_x) >> 16];
+      // Most previews are already at the destination width. Copy those
+      // rows directly, reversing pairs of pixels for a clockwise panel.
+      if (crop.width != size.width) {
+        for (int x = 0; x < size.width; ++x)
+          row[x * viewport.x_stride] = source[(x * scale_x) >> 16];
+      } else if (viewport.x_stride > 0) {
+        std::copy_n(source, size.width, row);
+      } else {
+        int x = 0;
+        for (; x + 1 < size.width; x += 2) {
+          row[-x - 1] = source[x + 1];
+          row[-x] = source[x];
+        }
+        if (x < size.width)
+          row[-x] = source[x];
+      }
     }
     return true;
   }
@@ -444,7 +458,21 @@ bool DecodedPreview::paint_(uint16_t *panel, int left, int max_width, DisplayMod
       if (!checkpoint())
         return false;
       const int x_end = std::min(x0 + columns_per_checkpoint, size.width);
-      for (int x = x0; x < x_end; ++x) {
+      // Read each source row pointer once for two adjacent columns.
+      // Keep independent sample positions for scaled portrait pairs.
+      int x = x0;
+      for (; x + 1 < x_end; x += 2) {
+        auto *column = panel + viewport.offset(x + photo_left, top + y0);
+        auto *next = column + viewport.x_stride;
+        const int source_x = crop.x + ((x * scale_x) >> 16);
+        const int next_x = crop.x + (((x + 1) * scale_x) >> 16);
+        for (int row = 0; row < rows; ++row) {
+          const auto *source = source_rows[row];
+          column[row * viewport.y_stride] = source[source_x];
+          next[row * viewport.y_stride] = source[next_x];
+        }
+      }
+      if (x < x_end) {
         auto *column = panel + viewport.offset(x + photo_left, top + y0);
         const int source_x = crop.x + ((x * scale_x) >> 16);
         for (int row = 0; row < rows; ++row)
