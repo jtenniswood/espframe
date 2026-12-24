@@ -742,8 +742,10 @@ void run(void *) {
   const auto submit_frame = [&](PixelPosition position, bool moving = true, bool resisted = false,
                                 const ScanoutFrame *frame = nullptr, std::optional<SlideRange> sources = {},
                                 const uint16_t *prepared = nullptr) {
-    if (!display.submit(position, frame, sources, prepared))
+    if (!display.submit(position, frame, sources, prepared)) {
+      display.invalidate_scene();
       return false;
+    }
     if constexpr (trial_detail_metrics) {
       if (detail_to_submit && position == detail_to_submit->slide * viewport.width)
         detail_submitted = detail_to_submit;
@@ -929,6 +931,7 @@ void run(void *) {
       const auto address = hotspot && network.busy() ? 0 : network.address().ipv4;
       const auto page = setup_page(hotspot, live, address);
       if (page != SetupPage::None) {
+        display.invalidate_scene();
         constexpr int64_t dim_delay_us = 120'000'000;
         if (!setup_language || setup_ipv4 != address) {
           setup_dim_at = now + dim_delay_us;
@@ -1007,6 +1010,8 @@ void run(void *) {
                                     completion.presentation.thumbnail) ? ESP_OK : ESP_ERR_INVALID_STATE);
       refresh_waiting_captions |= local_time_ready && waiting_caption;
       const auto slide = completion.lease.slide;
+      if (ready && slide == center)
+        display.invalidate_scene();
       if constexpr (trace_enabled) {
         if (!caption_only) {
           const auto outcome = ready ? RefillOutcome::Ready
@@ -1483,6 +1488,8 @@ void run(void *) {
       continue;
     }
     if (fade.running()) {
+      // A blend may write a framebuffer even if touch cancels its submission.
+      display.invalidate_scene();
       const auto opacity = fade.opacity(now);
       auto *output = display.writable_buffer();
       if (output != nullptr && opacity > fade.submitted_opacity()) {
@@ -1577,15 +1584,22 @@ void run(void *) {
       caption_sample = {};
     const bool shadow_changed = text_shadow_level != last_text_shadow_level &&
                                 ((show_clock && clock.visible()) || caption);
+    const bool scene_changed = position != last_submitted || inside != last_inside ||
+                               control_progress != last_control_progress ||
+                               (control_progress == 0 &&
+                                (source_notice != painted_source_status || connection_notice != painted_connection_notice ||
+                                 notice_language != painted_notice_language || (display.borrowing() && !sliding) ||
+                                 clock_changed || caption_sample != last_caption || shadow_changed));
     if (auto *output = display.writable_buffer(); output != nullptr &&
-        (position != last_submitted || inside != last_inside || control_progress != last_control_progress ||
-         (control_progress == 0 &&
-          (source_notice != painted_source_status || connection_notice != painted_connection_notice ||
-           notice_language != painted_notice_language ||
-           (display.borrowing() && !sliding) || clock_changed || caption_sample != last_caption || shadow_changed ||
-           ring_progress != last_ring_progress)))) {
+        (scene_changed || (control_progress == 0 && ring_progress != last_ring_progress))) {
       const auto index = inside / viewport.width;
       const int offset = inside % viewport.width;
+      // Only the top-right ring changes between idle ticks. Clock and caption
+      // pixels stay intact at the bottom of each owned framebuffer.
+      const bool ring_frame = ring_progress >= 0 && !use_edge && offset == 0 && !snapshot;
+      if (scene_changed || !ring_frame || last_ring_progress < 0)
+        display.invalidate_scene();
+      const bool reuse_scene = ring_frame && display.writable_has_scene();
       const auto slide_pixels = [&](SlideIndex slide) {
         return control_progress == 0 && snapshot != nullptr && slide == fade.anchor() ? snapshot : cache.find(slide);
       };
@@ -1631,6 +1645,8 @@ void run(void *) {
           continue;
         }
         const auto render_owned = [&] {
+          if (reuse_scene)
+            return;
           if (use_edge) {
             blitter.edge(output, left, pull, viewport.portrait);
             if (left == snapshot)
@@ -1681,11 +1697,13 @@ void run(void *) {
           render_owned();
         if (pause_for_copy)
           loader.defer_pixel_work(false);
-        if (show_clock) {
-          clock.draw(output, false, text_opacity);
-          clock_dirty = false;
+        if (!reuse_scene) {
+          if (show_clock) {
+            clock.draw(output, false, text_opacity);
+            clock_dirty = false;
+          }
+          paint_caption();
         }
-        paint_caption();
         const StatusText status_text{{status_masks, static_cast<size_t>(status_masks_end - status_masks)}, notice_language};
         if (connection_notice != ImmichResponse::Pending)
           draw_connection_notice(output, status_text, connection_notice, rotation);
@@ -1712,8 +1730,9 @@ void run(void *) {
 #endif
         if (!submitted) {
           if (ring_progress >= 0)
-            paint_slideshow_progress_ring(output, viewport, ring_progress);
-          submit_frame(position, position != last_submitted, use_edge);
+            paint_slideshow_progress_ring(output, viewport, ring_progress, reuse_scene ? left : output);
+          if (submit_frame(position, position != last_submitted, use_edge) && ring_frame)
+            display.remember_submitted_scene();
         }
         last_ring_progress = ring_progress;
         last_caption = caption_sample;

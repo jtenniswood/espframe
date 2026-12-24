@@ -7,7 +7,12 @@
 
 namespace espframe::native {
 
-inline void paint_slideshow_progress_ring(uint16_t *frame, const Viewport &viewport, int progress_tenths) {
+inline void paint_slideshow_progress_ring(uint16_t *frame, const Viewport &viewport, int progress_tenths,
+                                          const uint16_t *photo = nullptr) {
+  // On a reused frame the old ring is still present. Always blend from the
+  // original photo so the track and partially covered edges never accumulate.
+  if (!photo)
+    photo = frame;
   constexpr int diameter = 32;
   constexpr int margin = 24;
   constexpr float outer_radius = 16;
@@ -45,13 +50,14 @@ inline void paint_slideshow_progress_ring(uint16_t *frame, const Viewport &viewp
       constexpr unsigned track_opacity = 51;  // 20% opaque black.
       const unsigned black_coverage = ((pixel.coverage - white_coverage) * track_opacity + 127) / 255;
       const auto photo_coverage = 255 - white_coverage - black_coverage;
-      auto &background = frame[viewport.offset(viewport.width - margin - diameter + x, margin + y)];
+      const auto offset = viewport.offset(viewport.width - margin - diameter + x, margin + y);
+      const auto background = photo[offset];
       const auto blend = [white_coverage, photo_coverage](unsigned channel, unsigned white) {
         return (channel * photo_coverage + white * white_coverage + 127) / 255;
       };
-      background = static_cast<uint16_t>((blend(background >> 11, 31) << 11) |
-                                        (blend((background >> 5) & 63, 63) << 5) |
-                                        blend(background & 31, 31));
+      frame[offset] = static_cast<uint16_t>((blend(background >> 11, 31) << 11) |
+                                            (blend((background >> 5) & 63, 63) << 5) |
+                                            blend(background & 31, 31));
     }
   }
 }

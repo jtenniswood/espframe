@@ -1,3 +1,4 @@
+#include "frame_slots.h"
 #include "slide_blit.h"
 #include "slide_dwell.h"
 #include "slideshow_progress_ring.h"
@@ -11,6 +12,59 @@ using espframe::native::Swipe;
 using espframe::native::SlideIndex;
 using espframe::native::PixelPosition;
 using espframe::native::SlideDwell;
+
+void verify_ring_redraw(const espframe::native::Viewport &view, unsigned count) {
+  using namespace espframe::native;
+  FrameSlots slots{count};
+  std::vector<uint16_t> photo(pixel_count);
+  for (int i = 0; i < pixel_count; ++i)
+    photo[i] = static_cast<uint16_t>(i * 13);
+  auto scene = photo;
+  scene[view.offset(60, view.height - 100)] = 0xffff;  // A clock pixel
+  std::array<std::vector<uint16_t>, FrameSlots::none> buffers;
+  const auto tick = [&](int progress, bool expect_reuse) {
+    const auto index = slots.writable();
+    assert(index != FrameSlots::none && slots.writable_has_scene() == expect_reuse);
+    auto &output = buffers[index];
+    if (!slots.writable_has_scene())
+      output = scene;
+    paint_slideshow_progress_ring(output.data(), view, progress, photo.data());
+    auto reference = scene;
+    paint_slideshow_progress_ring(reference.data(), view, progress);
+    assert(output == reference);
+    slots.submit(index);
+    slots.remember_submitted_scene();
+    assert(!slots.writable_has_scene());  // Never paint the queued frame.
+    slots.latch();
+  };
+  tick(0, false);
+  tick(20, false);
+  for (int progress : {90, 900, 1800, 3599, 3600, 0})
+    tick(progress, true);
+
+  // A new overlay invalidates both copies, even at the same slide position.
+  slots.invalidate_scene();
+  scene[view.offset(60, view.height - 100)] = 0;
+  tick(100, false);
+  tick(200, false);
+  tick(300, true);
+
+  // Zoom decode can overwrite a writable slot without ever submitting it.
+  const auto scratch = slots.preparation_slot();
+  buffers[scratch].assign(pixel_count, 0xdead);
+  tick(400, false);
+  tick(500, true);
+  if (count == 3) {
+    const auto reserved = slots.reserve_preparation();
+    assert(reserved != FrameSlots::none && reserved != slots.writable());
+    buffers[reserved].assign(pixel_count, 0xbeef);
+    tick(600, false);  // First use of the third buffer.
+    tick(700, true);
+    assert(slots.release_preparation(reserved));
+    tick(800, false);
+    tick(900, true);
+  }
+}
 
 int main() {
   constexpr int width = 1280;
@@ -416,6 +470,8 @@ int main() {
   for (auto rotation : {ScreenRotation::Normal, ScreenRotation::UpsideDown,
                         ScreenRotation::Clockwise, ScreenRotation::Counterclockwise}) {
     const Viewport view(rotation);
+    verify_ring_redraw(view, 2);
+    verify_ring_redraw(view, 3);
     const int ring_left = view.width - 24 - 32;
     const auto ring_pixel = [&](int x, int y) { return frame[view.offset(ring_left + x, 24 + y)]; };
     std::fill(frame.begin(), frame.end(), 0xffff);

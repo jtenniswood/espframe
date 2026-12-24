@@ -30,6 +30,9 @@ class Display {
   // from that frame so taking over doesn't visibly undo the pending swap.
   PixelPosition handoff_position() const { return slots_.queued() ? pending_position_ : position_; }
   uint16_t *writable_buffer();
+  void invalidate_scene() { slots_.invalidate_scene(); }
+  bool writable_has_scene() const { return slots_.writable_has_scene(); }
+  void remember_submitted_scene() { slots_.remember_submitted_scene(); }
   uint16_t *preparation_buffer();
   uint16_t *reserve_preparation_buffer();
   void release_preparation_buffer(const uint16_t *buffer);
