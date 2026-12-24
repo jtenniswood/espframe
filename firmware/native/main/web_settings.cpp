@@ -8,7 +8,7 @@
 #include "native_network.h"
 #include "native_release_updates.h"
 #include "screen_control.h"
-#include "web_logs.h"
+#include "web_log_json.h"
 #include "native_wireguard.h"
 #include "native_tailscale.h"
 
@@ -686,22 +686,17 @@ esp_err_t logs(httpd_req_t *request) {
 
   std::array<WebLogLine, 12> lines{};
   const auto page = read_web_logs(after, lines);
+  if (!page.count) {
+    const auto response = empty_web_log_response(page.boot);
+    httpd_resp_set_type(request, "application/json");
+    return httpd_resp_sendstr(request, response.data());
+  }
   const std::unique_ptr<cJSON, decltype(&cJSON_Delete)> body(cJSON_CreateObject(), cJSON_Delete);
-  if (!body || !cJSON_AddNumberToObject(body.get(), "boot", page.boot) ||
-      !cJSON_AddBoolToObject(body.get(), "more", page.more))
-    return send_configuration(request, nullptr);
-  auto *entries = cJSON_AddArrayToObject(body.get(), "lines");
+  auto *entries = start_web_log_page(body.get(), page);
   if (!entries)
     return send_configuration(request, nullptr);
   for (size_t i = 0; i < page.count; ++i) {
-    const auto &line = lines[i];
-    auto *entry = cJSON_CreateObject();
-    if (!entry || !cJSON_AddItemToArray(entries, entry)) {
-      cJSON_Delete(entry);
-      return send_configuration(request, nullptr);
-    }
-    if (!cJSON_AddNumberToObject(entry, "id", line.id) || !cJSON_AddNumberToObject(entry, "level", line.level) ||
-        !cJSON_AddStringToObject(entry, "message", line.message.data()))
+    if (!append_web_log_entry(entries, lines[i]))
       return send_configuration(request, nullptr);
   }
   return send_configuration(request, body.get());

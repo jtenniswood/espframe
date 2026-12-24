@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cinttypes>
 #include <cstdint>
+#include <cstdio>
 #include <span>
 #include <string_view>
 
@@ -24,6 +26,14 @@ struct WebLogPage {
   size_t count{};
   bool more{};
 };
+
+// The browser polls once a second even when the log is quiet. It still
+// needs the boot ID to recognize a restart and reset its cursor.
+inline auto empty_web_log_response(uint32_t boot) {
+  std::array<char, sizeof(R"({"boot":4294967295,"more":false,"lines":[]})")> response{};
+  std::snprintf(response.data(), response.size(), "{\"boot\":%" PRIu32 ",\"more\":false,\"lines\":[]}", boot);
+  return response;
+}
 
 // The native web admin displays application logs. SDK and third-party logs
 // still go to the console, where debug output can include connection details.
