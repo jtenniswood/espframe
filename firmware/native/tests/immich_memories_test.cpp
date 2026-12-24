@@ -49,6 +49,22 @@ int main() {
   assert(!parse_memories(R"([{"type":"on_this_day","assets":null}])", 16));
   assert(!parse_memories(fixture.substr(0, fixture.size() - 2), 16));
 
+  // Validate delimiters and later groups even after filling the batch.
+  const std::string first =
+      R"([{"assets":[{"id":"eb492926-9046-408b-be47-a959620753bb","type":"IMAGE"}],"type":"on_this_day"})";
+  for (const char *tail : {" {}]", ",]", R"(,{"assets":[{}],}])", R"(,{"extra":{]}])",
+                           R"(,{"type":"on_this_day","assets":[{},]}])"})
+    assert(!parse_memories(first + tail, 1));
+  const auto complete = parse_memories(first + R"( , {} , {"assets":[],"type":"on_this_day"} ] )", 1);
+  assert(complete && complete->size() == 1 && complete->front().id == photos->back().id);
+
+  // The memory object itself counts toward the 32-level scan limit.
+  const auto nested = [](size_t depth) {
+    return R"([{"extra":)" + std::string(depth, '[') + std::string(depth, ']') + "}]";
+  };
+  assert(parse_memories(nested(31), 1));
+  assert(!parse_memories(nested(32), 1));
+
   // A response can be bigger than a normal search batch. A single large or
   // deeply nested asset must not cause an unbounded parse allocation.
   const std::string large_asset = R"({"type":"IMAGE","note":")" + std::string(100 * 1024, 'a') + R"("})";

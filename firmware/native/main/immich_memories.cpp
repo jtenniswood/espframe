@@ -18,9 +18,10 @@ bool take(std::string_view &input, char token) {
   return true;
 }
 
+// The outer memory object already occupies one of the 32 nesting levels.
 std::string_view value(std::string_view &input) {
   skip_space(input);
-  std::array<char, 32> closures{};
+  std::array<char, 31> closures{};
   size_t depth = 0;
   bool in_string = false;
   size_t end = 0;
@@ -67,14 +68,13 @@ std::string_view value(std::string_view &input) {
   return result;
 }
 
-template <typename Visit>
-bool visit_array(std::string_view input, Visit visit) {
+template <typename Consume>
+bool visit_array(std::string_view input, Consume consume) {
   if (!take(input, '['))
     return false;
   if (!take(input, ']')) {
     do {
-      const auto entry = value(input);
-      if (entry.empty() || !visit(entry))
+      if (!consume(input))
         return false;
     } while (take(input, ','));
     if (!take(input, ']'))
@@ -84,7 +84,9 @@ bool visit_array(std::string_view input, Visit visit) {
   return input.empty();
 }
 
-bool visit_memory(std::string_view group, std::vector<ImmichPhoto> &photos, size_t limit, PhotoOrientation orientation) {
+// Consume the object in place instead of scanning it once to find its end
+// and then scanning the same fields again. The assets may precede the type.
+bool visit_memory(std::string_view &group, std::vector<ImmichPhoto> &photos, size_t limit, PhotoOrientation orientation) {
   if (!take(group, '{'))
     return false;
   std::string_view assets;
@@ -105,11 +107,12 @@ bool visit_memory(std::string_view group, std::vector<ImmichPhoto> &photos, size
     if (!take(group, '}'))
       return false;
   }
-  if (!group.empty())
-    return false;
   if (!on_this_day)
     return true;
-  return visit_array(assets, [&](std::string_view asset) {
+  return visit_array(assets, [&](std::string_view &remaining) {
+    const auto asset = value(remaining);
+    if (asset.empty())
+      return false;
     constexpr size_t max_asset_bytes = 16 * 1024;
     if (photos.size() < limit && asset.size() <= max_asset_bytes) {
       const auto photo = parse_photo_asset(asset);
@@ -126,7 +129,7 @@ bool visit_memory(std::string_view group, std::vector<ImmichPhoto> &photos, size
 std::optional<std::vector<ImmichPhoto>> parse_memories(std::string_view json, size_t limit, PhotoOrientation orientation) {
   std::vector<ImmichPhoto> photos;
   photos.reserve(limit);
-  if (!visit_array(json, [&](std::string_view group) { return visit_memory(group, photos, limit, orientation); }))
+  if (!visit_array(json, [&](std::string_view &group) { return visit_memory(group, photos, limit, orientation); }))
     return {};
   return photos;
 }
