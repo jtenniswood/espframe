@@ -79,10 +79,22 @@ class SlideCache {
   }
 
   SlideRange ready_range(SlideIndex center, SlideRange available) const {
+    // Even if the center is missing, at most capacity consecutive neighbors
+    // can be ready on either side. Put the center at bit capacity.
+    static_assert(2 * capacity < 32);
+    uint32_t occupied = 0;
+    for (const auto &entry : entries_) {
+      if (entry.state != State::Ready)
+        continue;
+      // Unsigned subtraction also rejects distant slides across the sign boundary.
+      const auto bit = static_cast<uint64_t>(entry.slide) - static_cast<uint64_t>(center) + capacity;
+      if (bit <= 2 * capacity)
+        occupied |= uint32_t{1} << bit;
+    }
     SlideRange ready{center, center};
-    while (ready.first > available.first && this->find(ready.first - 1))
+    for (uint32_t bit = 1u << (capacity - 1); ready.first > available.first && (occupied & bit); bit >>= 1)
       --ready.first;
-    while (ready.last < available.last && this->find(ready.last + 1))
+    for (uint32_t bit = 1u << (capacity + 1); ready.last < available.last && (occupied & bit); bit <<= 1)
       ++ready.last;
     return ready;
   }

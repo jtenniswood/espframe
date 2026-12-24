@@ -179,4 +179,31 @@ int main() {
   const auto next_zoom = cache.pin_ready(9);
   assert(next_zoom && !cache.release(*zoom) && cache.is_current(9, *next_zoom));
   assert(cache.release(*next_zoom));
+
+  // Compare every partial window with a direct walk. Unfinished leases
+  // must stop the range, even with more ready photos on the other side.
+  uint16_t frames[SlideCache::capacity]{};
+  SlideCache::Buffers full{};
+  for (size_t i = 0; i < full.size(); ++i)
+    full[i] = &frames[i];
+  for (unsigned mask = 0; mask < (1u << full.size()); ++mask) {
+    SlideCache window{full};
+    for (int i = 0; i < static_cast<int>(full.size()); ++i) {
+      const auto lease = window.reserve(i - 4, -4, 4);
+      assert(lease);
+      if (mask & (1u << i))
+        assert(window.complete(*lease, true));
+    }
+    for (int center = -5; center <= 5; ++center) {
+      const auto ready = window.ready_range(center, {-6, 6});
+      int low = center, high = center;
+      while (window.find(low - 1))
+        --low;
+      while (window.find(high + 1))
+        ++high;
+      assert(ready.first == low && ready.last == high);
+      const auto clipped = window.ready_range(center, {center - 1, center + 1});
+      assert(clipped.first == std::max(low, center - 1) && clipped.last == std::min(high, center + 1));
+    }
+  }
 }
