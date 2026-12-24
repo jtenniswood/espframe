@@ -1454,12 +1454,16 @@ int main() {
   using espframe::native::PhotoSourceStatus;
   {
     const espframe::native::WebLogLine line{42, 3, {"a \"quoted\" message\n"}};
-    const Json entries(cJSON_CreateArray(), cJSON_Delete);
-    assert(entries && espframe::native::append_web_log_entry(entries.get(), line));
-    const auto *entry = cJSON_GetArrayItem(entries.get(), 0);
+    const Json page(cJSON_CreateObject(), cJSON_Delete);
+    auto *entries = espframe::native::start_web_log_page(page.get(), {UINT32_MAX, 1, true});
+    assert(entries && espframe::native::append_web_log_entry(entries, line));
+    for (const auto *field = page->child; field; field = field->next)
+      assert(field->type & cJSON_StringIsConst);
+    const auto *entry = cJSON_GetArrayItem(entries, 0);
     assert(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "message")) == line.message.data());
-    const std::unique_ptr<char, decltype(&cJSON_free)> body(cJSON_PrintUnformatted(entries.get()), cJSON_free);
-    assert(body && std::string_view(body.get()) == R"([{"id":42,"level":3,"message":"a \"quoted\" message\n"}])");
+    const std::unique_ptr<char, decltype(&cJSON_free)> body(cJSON_PrintUnformatted(page.get()), cJSON_free);
+    assert(body && std::string_view(body.get()) ==
+                       R"({"boot":4294967295,"more":true,"lines":[{"id":42,"level":3,"message":"a \"quoted\" message\n"}]})");
   }
   FrameStatusStore status;
   assert(std::string_view(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(capabilities.get(), "status_path"))) ==

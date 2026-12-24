@@ -692,10 +692,7 @@ esp_err_t logs(httpd_req_t *request) {
     return httpd_resp_sendstr(request, response.data());
   }
   const std::unique_ptr<cJSON, decltype(&cJSON_Delete)> body(cJSON_CreateObject(), cJSON_Delete);
-  if (!body || !cJSON_AddNumberToObject(body.get(), "boot", page.boot) ||
-      !cJSON_AddBoolToObject(body.get(), "more", page.more))
-    return send_configuration(request, nullptr);
-  auto *entries = cJSON_AddArrayToObject(body.get(), "lines");
+  auto *entries = start_web_log_page(body.get(), page);
   if (!entries)
     return send_configuration(request, nullptr);
   for (size_t i = 0; i < page.count; ++i) {
