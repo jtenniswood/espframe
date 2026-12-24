@@ -3,8 +3,8 @@
 #include "driver/uart.h"
 #include "esp_netif_ip_addr.h"
 
+#include <array>
 #include <cstdio>
-#include <string>
 
 namespace espframe::native {
 namespace {
@@ -23,12 +23,12 @@ void send(const improv::Packet &packet) {
 void single(Type type, uint8_t value) { send(improv::encode(type, {&value, 1})); }
 void error(Error value) { single(Type::Error, static_cast<uint8_t>(value)); }
 
-std::string settings_url(NativeNetwork::Address address) {
-  if (!address.ipv4 || address.web != NativeNetwork::WebStatus::Ready)
-    return {};
-  const esp_ip4_addr_t ip{address.ipv4};
-  char url[32]{};
-  std::snprintf(url, sizeof(url), "http://" IPSTR "/", IP2STR(&ip));
+auto settings_url(NativeNetwork::Address address) {
+  std::array<char, sizeof("http://255.255.255.255/")> url{};
+  if (address.ipv4 && address.web == NativeNetwork::WebStatus::Ready) {
+    const esp_ip4_addr_t ip{address.ipv4};
+    std::snprintf(url.data(), url.size(), "http://" IPSTR "/", IP2STR(&ip));
+  }
   return url;
 }
 
@@ -54,7 +54,7 @@ void ImprovSerial::state_() {
 
 void ImprovSerial::send_url_(Command command) {
   const auto url = settings_url(network_.address());
-  send(url.empty() ? improv::result(command, {}) : improv::result(command, {url}));
+  send(url[0] ? improv::result(command, {url.data()}) : improv::result(command, {}));
 }
 
 void ImprovSerial::command_(std::span<const uint8_t> payload) {
@@ -87,7 +87,8 @@ void ImprovSerial::command_(std::span<const uint8_t> payload) {
         send_url_(Command::State);
       return;
     case Command::Info: {
-      const auto firmware = std::string("Native Espframe V") + NATIVE_BOARD[1];
+      char firmware[] = "Native Espframe V0";
+      firmware[sizeof(firmware) - 2] = NATIVE_BOARD[1];
       send(improv::result(command, {firmware, "prototype", "ESP32-P4", "Espframe"}));
       return;
     }
@@ -101,7 +102,7 @@ void ImprovSerial::command_(std::span<const uint8_t> payload) {
       const auto address = network_.address();
       const auto url = settings_url(address);
       const auto flags = address.ipv4 ? "3" : "2";
-      send(url.empty() ? improv::result(command, {flags}) : improv::result(command, {flags, url}));
+      send(url[0] ? improv::result(command, {flags, url.data()}) : improv::result(command, {flags}));
       return;
     }
   }

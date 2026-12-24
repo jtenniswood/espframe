@@ -41,4 +41,22 @@ int main() {
   assert(std::equal(expected.begin(), expected.end(), networks.bytes.begin() + payload_offset));
   const auto end = result(Command::Scan, {});
   assert(end.bytes[8] == 2 && end.bytes[9] == 4 && end.bytes[10] == 0);
+
+  const auto fields = result(Command::Info, {"", std::string_view("a\0b", 3), ""});
+  const std::array<uint8_t, 8> info_payload{3, 6, 0, 3, 'a', 0, 'b', 0};
+  const auto info = encode(Type::Result, info_payload);
+  assert(fields.size == info.size && fields.bytes == info.bytes);
+
+  std::array<char, 253> field;
+  field.fill('X');
+  const std::string_view full(field.data(), 252);
+  const auto largest = result(Command::State, {full});
+  assert(largest.size == 266 && largest.bytes[8] == 255);
+  assert(largest.bytes[9] == 2 && largest.bytes[10] == 253 && largest.bytes[11] == 252);
+  assert(std::equal(full.begin(), full.end(), largest.bytes.begin() + 12));
+  assert(largest.bytes[264] == checksum({largest.bytes.data(), 264}) && largest.bytes[265] == '\n');
+  assert(result(Command::State, {full, ""}).size == 0);
+  assert(result(Command::State, {std::string_view(field.data(), field.size())}).size == 0);
+  const std::array<uint8_t, 256> oversized{};
+  assert(encode(Type::Result, oversized).size == 0);
 }
