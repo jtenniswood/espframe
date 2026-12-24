@@ -1916,6 +1916,20 @@
       details: panel,
       onChange: function() {
         updateWireguardStatus(tunnelStatus, header == null ? void 0 : header.wireguard);
+        nativeAdminOnly: if (viaWireguard && !S2.wireguard_enabled) {
+          saveSettingValues({ wireguard_enabled: false }).then(function() {
+            saved();
+            showBanner("WireGuard is off. Reconnect to Settings over Wi-Fi.", "info", 0);
+          }, function(error) {
+            if (error instanceof EspframeApiError && (error.kind === "offline" || error.kind === "timeout" || error.status === 200 && error.message === "invalid_server_response")) {
+              showBanner("No confirmation received. Check WireGuard in Settings over Wi-Fi.", "info", 0);
+              renderSettingsAfterEditing();
+              return;
+            }
+            reportSettingSaveFailure();
+          });
+          return;
+        }
         saveSetting("wireguard_enabled", !!S2.wireguard_enabled).then(function() {
           saved();
           nativeAdminOnly: if (refreshWireguardStatus) refreshWireguardStatus();
@@ -2079,7 +2093,13 @@
     detailsBody.appendChild(keyField);
     body.append(panel, status, restartNotice);
     nativeAdminOnly: if (nativeAdmin) {
+      var viaWireguard = location.hostname === S2.wireguard_address;
+      enabled.toggle.addEventListener("click", function(event) {
+        if (viaWireguard && S2.wireguard_enabled && !window.confirm("Turn off WireGuard? This will disconnect you from Settings. You\u2019ll need access to the frame\u2019s local Wi-Fi network to reconnect."))
+          event.stopImmediatePropagation();
+      }, true);
       refreshWireguardStatus = window["espframeWatchWireguard"]((header == null ? void 0 : header.card) || body, function(state) {
+        if (typeof state.via_wireguard === "boolean") viaWireguard = state.via_wireguard;
         restartRequired = state.restart_required;
         if (restartRequired !== void 0) showRestart(restartRequired);
         var runningChanged = S2.wireguard_tunnel_enabled !== state.running;

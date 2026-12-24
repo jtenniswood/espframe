@@ -49,17 +49,10 @@ std::string authorization;
 
 extern const char admin_preview_start[] asm("_binary_admin_preview_html_start");
 extern const char admin_preview_end[] asm("_binary_admin_preview_html_end");
-#if NATIVE_TAILSCALE
 extern const char admin_cards_start[] asm("_binary_admin_cards_js_gz_start");
 extern const char admin_cards_end[] asm("_binary_admin_cards_js_gz_end");
 extern const char admin_app_start[] asm("_binary_admin_app_js_gz_start");
 extern const char admin_app_end[] asm("_binary_admin_app_js_gz_end");
-#else
-extern const char admin_cards_start[] asm("_binary_admin_cards_js_start");
-extern const char admin_cards_end[] asm("_binary_admin_cards_js_end");
-extern const char admin_app_start[] asm("_binary_app_js_start");
-extern const char admin_app_end[] asm("_binary_app_js_end");
-#endif
 extern const char shared_page_start[] asm("_binary_native_settings_html_start");
 extern const char shared_page_end[] asm("_binary_native_settings_html_end");
 extern const char shared_app_start[] asm("_binary_shared_settings_js_start");
@@ -169,25 +162,31 @@ bool from_hotspot_client(httpd_req_t *request) {
   return false;
 }
 
-bool authorize(httpd_req_t *request, const char *content_policy = default_content_policy) {
+bool authorize(httpd_req_t *request, const char *content_policy = default_content_policy,
+               bool *via_wireguard = nullptr) {
   set_response_headers(request, content_policy);
   const auto station = network(request).address().ipv4;
   const auto local = local_address(request);
   const bool lan = station && local == station && !hotspot_socket(request) &&
                    (!authorization.empty() || matches_station_host(request, station));
-  bool tailnet = false;
-#if NATIVE_TAILSCALE
-  if (!lan && station && local != station && !hotspot_socket(request)) {
+  bool vpn = false;
+  if (station && local != station && !hotspot_socket(request)) {
     char host[258]{};
-    tailnet = httpd_req_get_hdr_value_str(request, "Host", host, sizeof(host)) == ESP_OK &&
-              tailscale_allows_admin(ntohl(local), ntohl(peer_address(request)), host);
-  }
+    if (httpd_req_get_hdr_value_str(request, "Host", host, sizeof(host)) == ESP_OK) {
+      const auto peer = ntohl(peer_address(request));
+      vpn = wireguard_allows_admin(network(request).station_lease(), ntohl(local), peer, host);
+      if (via_wireguard)
+        *via_wireguard = vpn;
+#if NATIVE_TAILSCALE
+      vpn = vpn || tailscale_allows_admin(ntohl(local), peer, host);
 #endif
-  if (!lan && !tailnet) {
+    }
+  }
+  if (!lan && !vpn) {
     httpd_resp_send_err(request, HTTPD_404_NOT_FOUND, "Settings are unavailable on this connection.");
     return false;
   }
-  if ((tailnet || authorization.empty()) && request->method == HTTP_POST && !same_origin(request)) {
+  if ((vpn || authorization.empty()) && request->method == HTTP_POST && !same_origin(request)) {
     httpd_resp_send_err(request, HTTPD_403_FORBIDDEN, "Open settings on the frame to make changes.");
     return false;
   }
@@ -231,15 +230,11 @@ esp_err_t admin_page(httpd_req_t *request) {
 }
 
 esp_err_t serve_admin_script(httpd_req_t *request, const char *start, const char *end) {
-#if NATIVE_TAILSCALE
   if (!authorize(request))
     return ESP_OK;
   httpd_resp_set_type(request, "text/javascript");
   httpd_resp_set_hdr(request, "Content-Encoding", "gzip");
   return httpd_resp_send(request, start, end - start);
-#else
-  return serve(request, "text/javascript", start, end);
-#endif
 }
 
 esp_err_t admin_cards(httpd_req_t *request) {
@@ -455,7 +450,8 @@ esp_err_t current(httpd_req_t *request) {
 }
 
 esp_err_t update(httpd_req_t *request) {
-  if (!authorize(request))
+  bool via_wireguard = false;
+  if (!authorize(request, default_content_policy, &via_wireguard))
     return ESP_OK;
   char mime[40]{};
   if (httpd_req_get_hdr_value_str(request, "Content-Type", mime, sizeof(mime)) != ESP_OK ||
@@ -476,11 +472,11 @@ esp_err_t update(httpd_req_t *request) {
     received += bytes;
   }
   body[received] = '\0';
+  const WireguardSettingsReply reply(via_wireguard ? httpd_req_to_sockfd(request) : -1);
   const auto previous_ntp_revision = ntp_settings_revision.load(std::memory_order_relaxed);
   bool restart_required = false;
   if (std::memchr(body.get(), '\0', received) || !Settings::save_playback(body.get(), &restart_required))
     return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Check the Immich connection and playback settings.");
-  apply_wireguard_disable();
   if (restart_required && esp_timer_start_once(restart_timer, 800'000) != ESP_OK)
     return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "Saved. Restart the frame to apply settings.");
   if (!restart_required && previous_ntp_revision != ntp_settings_revision.load(std::memory_order_relaxed))
@@ -507,7 +503,8 @@ esp_err_t capabilities(httpd_req_t *request) {
 }
 
 esp_err_t wireguard_state(httpd_req_t *request) {
-  if (!authorize(request))
+  bool via_wireguard = false;
+  if (!authorize(request, default_content_policy, &via_wireguard))
     return ESP_OK;
   static std::optional<uint32_t> wireguard_revision;
   static bool restart_required{};
@@ -523,6 +520,7 @@ esp_err_t wireguard_state(httpd_req_t *request) {
   const std::unique_ptr<cJSON, decltype(&cJSON_Delete)> body(cJSON_CreateObject(), cJSON_Delete);
   if (!body || !cJSON_AddBoolToObject(body.get(), "running", state.running) ||
       !cJSON_AddBoolToObject(body.get(), "connected", state.connected) ||
+      !cJSON_AddBoolToObject(body.get(), "via_wireguard", via_wireguard) ||
       (wireguard_revision == revision && !cJSON_AddBoolToObject(body.get(), "restart_required", restart_required)) ||
       (state.handshake_age && !cJSON_AddNumberToObject(body.get(), "handshake_age", *state.handshake_age)))
     return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "Unable to read WireGuard status.");
@@ -840,7 +838,8 @@ esp_err_t change_screen(httpd_req_t *request) {
 }
 
 esp_err_t save_configuration(httpd_req_t *request) {
-  if (!authorize(request))
+  bool via_wireguard = false;
+  if (!authorize(request, default_content_policy, &via_wireguard))
     return ESP_OK;
   if (!same_origin(request))
     return configuration_reply(request, {"403 Forbidden", "invalid_origin", {}});
@@ -861,10 +860,9 @@ esp_err_t save_configuration(httpd_req_t *request) {
   const auto json = decode_configuration_form(form);
   if (!json)
     return configuration_reply(request, {"400 Bad Request", "invalid_configuration", {}});
+  const WireguardSettingsReply reply(via_wireguard ? httpd_req_to_sockfd(request) : -1);
   const auto previous_ntp_revision = ntp_settings_revision.load(std::memory_order_relaxed);
   const auto result = update_configuration(json->c_str());
-  if (!result.error)
-    apply_wireguard_disable();
   if (!result.error && result.restart_required && esp_timer_start_once(restart_timer, 800'000) != ESP_OK)
     return configuration_reply(request, {"500 Internal Server Error", "restart_required", {}});
   if (!result.error && !result.restart_required &&
