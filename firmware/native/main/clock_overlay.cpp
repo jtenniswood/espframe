@@ -3,6 +3,7 @@
 #include "esp_heap_caps.h"
 
 #include <algorithm>
+#include <bit>
 #include <cstring>
 
 namespace espframe::native {
@@ -155,8 +156,9 @@ void ClockOverlay::draw(uint16_t *frame, bool remember_underlay, uint8_t opacity
           std::memcpy(&block, ink + start, sizeof(block));
           if (block == 0)
             continue;
+          const auto bytes = std::bit_cast<std::array<uint8_t, 2>>(block);
           for (int pair = start; pair < start + 2; ++pair) {
-            const auto packed = ink[pair];
+            const auto packed = bytes[pair - start];
             if (packed == 0)
               continue;
             for (int half = 0; half < 2; ++half) {

@@ -85,9 +85,14 @@ void expect_glyph(const std::vector<uint16_t> &frame, const std::vector<uint8_t>
 }
 
 void verify_antialiasing() {
-  std::vector<uint8_t> atlas(ClockOverlay::atlas_size);
-  // Two different coverage values in the first column of the glyph for 1.
-  atlas[ClockOverlay::glyph_width * ClockOverlay::glyph_height / 2] = 0x87;
+  // Atlas bytes need not be aligned to the word size used to skip empty pixels.
+  std::vector<uint8_t> storage(ClockOverlay::atlas_size + 1);
+  auto *atlas = storage.data() + 1;
+  constexpr int face_index = ClockOverlay::glyph_width * ClockOverlay::glyph_height / 2;
+  atlas[face_index] = 0x87;
+  // Leave the first byte of the final block empty. Both nibbles in the
+  // last byte of the digit's advance must still be considered.
+  atlas[face_index + ClockOverlay::digit_advance * ClockOverlay::glyph_height / 2 - 1] = 0xef;
   constexpr int stride = ClockOverlay::shadow_height / 2;
   constexpr int shadow_index = ClockOverlay::face_atlas_size + ClockOverlay::shadow_width * stride;
   constexpr int padding = ClockOverlay::shadow_padding;
@@ -95,7 +100,7 @@ void verify_antialiasing() {
   ClockSettings settings;
   settings.show = true;
   ClockOverlay clock;
-  assert(clock.init(settings, atlas.data(), false));
+  assert(clock.init(settings, atlas, false));
   std::tm time{};
   time.tm_hour = 13;
   time.tm_min = 34;
@@ -108,6 +113,14 @@ void verify_antialiasing() {
   assert(pixel(0, 0) == 0xa534 && pixel(0, 1) == 0x94b2);
   assert(pixel(2, 2) == 0x31a6 && pixel(2, 3) == 0x39c7);
   assert(pixel(0, 2) == 0x39e7 && pixel(2, 4) == 0x39e7);
+  constexpr int last_x = ClockOverlay::digit_advance - 1;
+  constexpr int last_y = ClockOverlay::glyph_height - 1;
+  assert(pixel(last_x, last_y - 1) != 0x39e7 && pixel(last_x, last_y) == 0xffff);
+
+  // At opacity 9, coverage 14 rounds to zero and coverage 15 remains visible.
+  std::fill(frame.begin(), frame.end(), 0x39e7);
+  clock.draw(frame.data(), false, 9);
+  assert(pixel(last_x, last_y - 1) == 0x39e7 && pixel(last_x, last_y) == 0x4a49);
 
   std::fill(frame.begin(), frame.end(), 0x39e7);
   clock.set_shadow_strength(35);
