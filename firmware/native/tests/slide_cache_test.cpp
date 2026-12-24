@@ -24,11 +24,15 @@ int main() {
     auto lease = cache.reserve(slide, 0, 5);
     assert(lease && cache.complete(*lease, true));
   }
+  assert(cache.window_ready({0, 5}));
+  assert(cache.window_ready({1, 4}));
+  assert(!cache.window_ready({1, 6}));
   assert(!cache.reserve(6, 0, 5));
 
   auto shifted = cache.reserve(6, 1, 6);
   assert(shifted && cache.find(0) == nullptr && cache.find(1) != nullptr);
   assert(cache.find(6) == nullptr);
+  assert(!cache.window_ready({1, 6}));
 
   // Moving the retention window cannot evict a buffer the worker is still
   // writing. Failed preparation returns that buffer to the empty pool.
@@ -41,6 +45,7 @@ int main() {
   assert(cache.find(6) == nullptr);
   assert(cache.complete(*retry, true));
   assert(cache.find(6) == retry->pixels);
+  assert(cache.window_ready({1, 6}));
 
   auto pending = cache.reserve(7, 2, 7);
   assert(pending);
@@ -61,6 +66,7 @@ int main() {
   const auto *previous_photo = cache.find(3);
   const auto *next_photo = cache.find(5);
   assert(cache.needs_refresh(3) && cache.needs_refresh(4) && cache.needs_refresh(5));
+  assert(!cache.window_ready({3, 5}));
   auto redraw = cache.reserve(4, 3, 5, true);
   assert(redraw && redraw->replacement && redraw->pixels != old_crop);
   assert(cache.find(4) == old_crop && cache.find(3) && cache.find(5));
@@ -79,8 +85,10 @@ int main() {
   SlideCache staged{buffers};
   const auto thumbnail = staged.reserve(8, 7, 9);
   assert(thumbnail && staged.complete(*thumbnail, true, false, false, true));
+  assert(staged.window_ready({8, 8}));
   const auto failed_detail = staged.reserve(8, 7, 9, true);
   assert(failed_detail && staged.has_thumbnail(8) && staged.find(8) == thumbnail->pixels);
+  assert(staged.window_ready({8, 8}) && !staged.window_ready({8, 9}));
   assert(staged.complete(*failed_detail, false) && staged.has_thumbnail(8));
   const auto full_detail = staged.reserve(8, 7, 9, true);
   assert(full_detail && !staged.complete(*failed_detail, true));
@@ -93,12 +101,14 @@ int main() {
   assert(cache.find(5) == next_crop->pixels && !cache.needs_refresh(5));
   cache.stop_refresh(3);
   assert(cache.find(3) == previous_photo && !cache.needs_refresh(3));
+  assert(cache.window_ready({3, 5}));
 
   // After retiring a feed, the current photo remains readable while its new
   // neighbor can reuse any released slot at the same logical index.
   const auto *anchor = cache.find(4);
   cache.mark_ready_for_refresh();
   cache.discard_other_ready_slides(4);
+  assert(!cache.window_ready({3, 5}));
   assert(cache.find(4) == anchor && !cache.find(3) && !cache.find(5));
   assert(!cache.needs_refresh(4) && !cache.needs_refresh(5));
   const auto replacement = cache.reserve(5, 4, 9);
@@ -114,6 +124,7 @@ int main() {
     const auto lease = roomy.reserve(slide, 0, 8);
     assert(lease && roomy.complete(*lease, true));
   }
+  assert(roomy.window_ready({0, 8}));
   assert(!roomy.reserve(9, 0, 8));
   roomy.mark_ready_for_refresh();
   const auto near_redraw = roomy.reserve(2, 1, 3, true);
@@ -132,6 +143,7 @@ int main() {
   assert(!captions.needs_refresh(10) && !captions.needs_refresh(11));
   assert(captions.complete(*waiting, true, true));
   captions.mark_waiting_captions_for_refresh();
+  assert(!captions.window_ready({10, 11}));
   assert(captions.needs_refresh(10) && !captions.needs_refresh(11));
   assert(captions.find(10) == waiting->pixels && captions.find(11) == dated->pixels);
   captions.stop_refresh(10);
@@ -148,9 +160,11 @@ int main() {
   // read. Failed and cancelled lookups leave the visible pixels untouched.
   const auto without_details = captions.reserve(13, 12, 13);
   assert(without_details && captions.complete(*without_details, true, false, true));
+  assert(captions.window_ready({12, 13}));
   assert(captions.find(13) == without_details->pixels && captions.needs_caption_details(13));
   const auto cancelled_details = captions.reserve(13, 12, 13, true);
   assert(cancelled_details && captions.complete(*cancelled_details, false));
+  assert(captions.window_ready({12, 13}));
   assert(captions.find(13) == without_details->pixels && captions.needs_caption_details(13));
   const auto new_caption = captions.reserve(13, 12, 13, true);
   assert(new_caption && captions.complete(*new_caption, true));

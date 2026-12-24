@@ -87,6 +87,17 @@ class SlideCache {
     return ready;
   }
 
+  // Each slide has at most one ready slot, even during a replacement.
+  // Count the whole window once instead of trying to reserve each hit.
+  bool window_ready(SlideRange window) const {
+    SlideIndex ready = 0;
+    for (const auto &entry : entries_) {
+      if (entry.state == State::Ready && !entry.needs_refresh && window.contains(entry.slide))
+        ++ready;
+    }
+    return ready == window.last - window.first + 1;
+  }
+
   bool has_thumbnail(SlideIndex slide) const {
     for (const auto &entry : entries_) {
       if (entry.state == State::Ready && entry.slide == slide)

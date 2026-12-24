@@ -1356,24 +1356,26 @@ void run(void *) {
             detail_request_us = now;
         }
       }
-      for (const auto candidate : prefetch.candidates(keep)) {
-        if (preparing >= 0)
-          break;
-        if (!eligible(candidate))
-          continue;
-        const bool refresh = !esphome_trial && cache.needs_refresh(candidate);
-        if (refresh && (!at_source_handoff || contact_engaged))
-          continue;
-        // Apply a visible change promptly, but keep upcoming swipes ready
-        // before redrawing offscreen slides that already have pixels.
-        if (refresh && candidate != center && prefetch.has_nearby_refill(cache, eligible))
-          continue;
-        const auto retained = refresh ? prefetch.nearby_window() : retained_during_motion;
-        const bool staged = !refresh && (stage_all_pairs ||
-                            (stage_at_edge && source_anchor < 0 && requested_revision == source_revision &&
-                             prefetch.should_stage_forward(candidate, ready, now)));
-        if (submit(candidate, retained, refresh, staged ? Preparation::AllowThumbnail : Preparation::FullPreview))
-          break;
+      // Edge requests can reach outside the window. Thumbnail and caption
+      // upgrades run separately even when all prefetch candidates are ready.
+      if (preparing < 0 && (prefetch.requested() || !cache.window_ready(keep))) {
+        for (const auto candidate : prefetch.candidates(keep)) {
+          if (!eligible(candidate))
+            continue;
+          const bool refresh = !esphome_trial && cache.needs_refresh(candidate);
+          if (refresh && (!at_source_handoff || contact_engaged))
+            continue;
+          // Apply a visible change promptly, but keep upcoming swipes ready
+          // before redrawing offscreen slides that already have pixels.
+          if (refresh && candidate != center && prefetch.has_nearby_refill(cache, eligible))
+            continue;
+          const auto retained = refresh ? prefetch.nearby_window() : retained_during_motion;
+          const bool staged = !refresh && (stage_all_pairs ||
+                              (stage_at_edge && source_anchor < 0 && requested_revision == source_revision &&
+                               prefetch.should_stage_forward(candidate, ready, now)));
+          if (submit(candidate, retained, refresh, staged ? Preparation::AllowThumbnail : Preparation::FullPreview))
+            break;
+        }
       }
       if constexpr (!esphome_trial) {
         if (preparing < 0 && at_source_handoff && !contact_engaged && active_connection && eligible(center) &&
