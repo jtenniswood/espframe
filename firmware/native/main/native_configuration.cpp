@@ -107,17 +107,21 @@ const char *photo_notice_name(PhotoSourceStatus notice) {
 }  // namespace
 
 bool add_clock_timezones(cJSON *document) {
-  auto *zones = cJSON_AddObjectToObject(document, "clock_timezones");
+  Json zones(cJSON_CreateObject(), cJSON_Delete);
   if (!zones)
     return false;
   // The generated catalogue lives in flash for the life of the firmware.
   // Borrow both strings rather than allocating two copies for each zone.
   for (const auto &zone : clock_zones()) {
     Json label(cJSON_CreateStringReference(zone.label), cJSON_Delete);
-    if (!label || !cJSON_AddItemToObjectCS(zones, zone.option, label.get()))
+    if (!label || !cJSON_AddItemToObjectCS(zones.get(), zone.option, label.get()))
       return false;
     label.release();
   }
+  // Only publish a complete catalogue. On failure the local tree owns all labels.
+  if (!cJSON_AddItemToObjectCS(document, "clock_timezones", zones.get()))
+    return false;
+  zones.release();
   return true;
 }
 

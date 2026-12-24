@@ -14,6 +14,7 @@
 #include "stock_settings.h"
 
 #include <cassert>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <memory>
@@ -158,6 +159,68 @@ void nvs_close(nvs_handle_t handle) {
   }
   staged.clear();
   staged_blobs.clear();
+}
+
+void test_clock_timezones() {
+  using namespace espframe::native;
+  using Json = std::unique_ptr<cJSON, decltype(&cJSON_Delete)>;
+  using Text = std::unique_ptr<char, decltype(&cJSON_free)>;
+
+  // Use the original copying serializer as the wire-format reference.
+  const Json original(cJSON_CreateObject(), cJSON_Delete);
+  auto *copied = cJSON_AddObjectToObject(original.get(), "clock_timezones");
+  assert(copied);
+  for (const auto &zone : clock_zones())
+    assert(cJSON_AddStringToObject(copied, zone.option, zone.label));
+  const Text expected(cJSON_PrintUnformatted(original.get()), cJSON_free);
+  assert(expected);
+
+  static size_t calls{}, fail_at{}, live{};
+  cJSON_Hooks hooks{
+      [](size_t size) -> void * {
+        if (++calls == fail_at)
+          return nullptr;
+        auto *ptr = std::malloc(size);
+        assert(ptr);
+        ++live;
+        return ptr;
+      },
+      [](void *ptr) {
+        if (ptr)
+          --live;
+        std::free(ptr);
+      }};
+  cJSON_InitHooks(&hooks);
+  const auto serialize = []() -> Text {
+    const Json response(cJSON_CreateObject(), cJSON_Delete);
+    if (!response || !add_clock_timezones(response.get())) {
+      assert(!response || !response->child);
+      return Text(nullptr, cJSON_free);
+    }
+    // Just the response, the catalogue object, and one node per zone.
+    assert(calls == clock_zones().size() + 2);
+    const auto *zones = cJSON_GetObjectItemCaseSensitive(response.get(), "clock_timezones");
+    assert(cJSON_IsObject(zones));
+    const auto *label = zones->child;
+    for (const auto &zone : clock_zones()) {
+      assert(label && label->string == zone.option && cJSON_GetStringValue(label) == zone.label);
+      label = label->next;
+    }
+    assert(!label);
+    return Text(cJSON_PrintUnformatted(response.get()), cJSON_free);
+  };
+  {
+    const auto actual = serialize();
+    assert(actual && std::strcmp(expected.get(), actual.get()) == 0);
+  }
+  assert(!live);
+  const auto total = calls;
+  for (fail_at = 1; fail_at <= total; ++fail_at) {
+    calls = 0;
+    assert(!serialize());
+    assert(calls == fail_at && !live);
+  }
+  cJSON_InitHooks(nullptr);
 }
 
 void assert_new_setup_preferences(const espframe::native::Settings &settings) {
@@ -641,18 +704,7 @@ int main() {
   using espframe::native::ResetMode;
   using espframe::native::update_configuration;
   using Json = std::unique_ptr<cJSON, decltype(&cJSON_Delete)>;
-  {
-    const Json response(cJSON_CreateObject(), cJSON_Delete);
-    assert(response && espframe::native::add_clock_timezones(response.get()));
-    const auto *zones = cJSON_GetObjectItemCaseSensitive(response.get(), "clock_timezones");
-    assert(cJSON_IsObject(zones));
-    const auto *label = zones->child;
-    for (const auto &zone : espframe::native::clock_zones()) {
-      assert(label && label->string == zone.option && cJSON_GetStringValue(label) == zone.label);
-      label = label->next;
-    }
-    assert(!label);
-  }
+  test_clock_timezones();
   const Json capabilities(configuration_capabilities(), cJSON_Delete);
   assert(capabilities && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(capabilities.get(), "configuration_write")));
   assert(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(capabilities.get(), "legacy_entity_api")));
