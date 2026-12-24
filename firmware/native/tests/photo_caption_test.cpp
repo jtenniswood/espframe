@@ -39,6 +39,16 @@ void verify_packed_masks() {
         assert(frame[viewport.offset(left + x, top + y)] == expected[y][x]);
     }
     assert(std::count(frame.begin(), frame.end(), background) == pixel_count - 6);
+
+    // At the first fade step, a strength of 34 rounds even the darkest
+    // shadow to zero. At 35 only the fully covered shadow pixel appears.
+    std::fill(frame.begin(), frame.end(), background);
+    paint_photo_caption(frame.data(), glyphs, {}, caption, rotation, 1, 34);
+    assert(frame[viewport.offset(left + 1, top)] == background);
+    assert(frame[viewport.offset(left, top)] != background);
+    std::fill(frame.begin(), frame.end(), background);
+    paint_photo_caption(frame.data(), glyphs, {}, caption, rotation, 1, 35);
+    assert(frame[viewport.offset(left + 1, top)] < background);
   }
 }
 
