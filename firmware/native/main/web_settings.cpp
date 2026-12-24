@@ -686,6 +686,11 @@ esp_err_t logs(httpd_req_t *request) {
 
   std::array<WebLogLine, 12> lines{};
   const auto page = read_web_logs(after, lines);
+  if (!page.count) {
+    const auto response = empty_web_log_response(page.boot);
+    httpd_resp_set_type(request, "application/json");
+    return httpd_resp_sendstr(request, response.data());
+  }
   const std::unique_ptr<cJSON, decltype(&cJSON_Delete)> body(cJSON_CreateObject(), cJSON_Delete);
   if (!body || !cJSON_AddNumberToObject(body.get(), "boot", page.boot) ||
       !cJSON_AddBoolToObject(body.get(), "more", page.more))
@@ -700,9 +705,15 @@ esp_err_t logs(httpd_req_t *request) {
       cJSON_Delete(entry);
       return send_configuration(request, nullptr);
     }
-    if (!cJSON_AddNumberToObject(entry, "id", line.id) || !cJSON_AddNumberToObject(entry, "level", line.level) ||
-        !cJSON_AddStringToObject(entry, "message", line.message.data()))
+    if (!cJSON_AddNumberToObject(entry, "id", line.id) || !cJSON_AddNumberToObject(entry, "level", line.level))
       return send_configuration(request, nullptr);
+    // The snapshot outlives serialization. Let cJSON escape its text without
+    // allocating a second copy of each message or its literal key.
+    auto *message = cJSON_CreateStringReference(line.message.data());
+    if (!message || !cJSON_AddItemToObjectCS(entry, "message", message)) {
+      cJSON_Delete(message);
+      return send_configuration(request, nullptr);
+    }
   }
   return send_configuration(request, body.get());
 }

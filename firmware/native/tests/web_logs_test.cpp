@@ -35,9 +35,15 @@ int main() {
   test_release_warnings();
   using espframe::native::WebLogBuffer;
   using espframe::native::WebLogLine;
+  using espframe::native::empty_web_log_response;
   WebLogBuffer buffer;
   std::array<WebLogLine, 3> lines{};
   assert(buffer.read(17, 0, lines).count == 0);
+  assert(std::string_view(empty_web_log_response(0).data()) == R"({"boot":0,"more":false,"lines":[]})");
+  const auto restarted = buffer.read(UINT32_MAX, 99, lines);
+  assert(!restarted.count && !restarted.more);
+  assert(std::string_view(empty_web_log_response(restarted.boot).data()) ==
+         R"({"boot":4294967295,"more":false,"lines":[]})");
   buffer.append("W (1) http_transport: SDK diagnostics");
   buffer.append("I (broken tag prefix");
   buffer.append("E (12) immich: Preview failed\n");
