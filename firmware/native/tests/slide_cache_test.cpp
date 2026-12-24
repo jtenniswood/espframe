@@ -4,7 +4,36 @@
 
 using espframe::native::SlideCache;
 
+void caption_updates_keep_ready_pixels(size_t slots) {
+  uint16_t pixels[SlideCache::capacity]{};
+  SlideCache::Buffers buffers{};
+  for (size_t i = 0; i < slots; ++i)
+    buffers[i] = &pixels[i];
+  SlideCache cache{buffers};
+  for (int slide = 1; slide <= static_cast<int>(slots); ++slide) {
+    const auto lease = cache.reserve(slide, 1, slots);
+    assert(lease);
+    *lease->pixels = slide;
+    assert(cache.complete(*lease, true, false, slide == 3));
+  }
+  const auto zoom = cache.pin_ready(3);
+  assert(zoom && !cache.reserve(3, 1, slots, true));
+  const auto request = cache.caption_request(3);
+  assert(request && !request->pixels && request->slot == zoom->slot);
+  // A cancelled lookup can simply be dropped. A retry uses the same pixels.
+  const auto retry = cache.caption_request(3);
+  assert(retry && cache.complete_caption(*retry, true, true));
+  assert(!cache.complete_caption(*request, true, false) && !cache.caption_request(3));
+  assert(cache.is_current(3, *zoom) && cache.release(*zoom));
+  for (int slide = 1; slide <= static_cast<int>(slots); ++slide)
+    assert(cache.find(slide) && *cache.find(slide) == slide);
+  cache.mark_waiting_captions_for_refresh();
+  assert(cache.needs_refresh(3));
+}
+
 int main() {
+  caption_updates_keep_ready_pixels(SlideCache::minimum_capacity);
+  caption_updates_keep_ready_pixels(SlideCache::capacity);
   uint16_t pixels[SlideCache::minimum_capacity]{};
   SlideCache::Buffers buffers{};
   for (size_t i = 0; i < SlideCache::minimum_capacity; ++i)
@@ -139,10 +168,12 @@ int main() {
   assert(!captions.needs_refresh(10));
   const auto old_source = captions.reserve(12, 10, 12);
   assert(old_source && captions.complete(*old_source, true, true, true));
-  assert(captions.needs_caption_details(12));
+  const auto retired = captions.caption_request(12);
+  assert(retired);
   captions.discard_other_ready_slides(12);
+  assert(!captions.complete_caption(*retired, true, true));
   captions.mark_waiting_captions_for_refresh();
-  assert(captions.find(12) == old_source->pixels && !captions.needs_refresh(12) && !captions.needs_caption_details(12));
+  assert(captions.find(12) == old_source->pixels && !captions.needs_refresh(12) && !captions.caption_request(12));
 
   // Missing asset details do not prevent the uncaptioned slide from being
   // read. Failed and cancelled lookups leave the visible pixels untouched.
@@ -152,13 +183,27 @@ int main() {
   const auto cancelled_details = captions.reserve(13, 12, 13, true);
   assert(cancelled_details && captions.complete(*cancelled_details, false));
   assert(captions.find(13) == without_details->pixels && captions.needs_caption_details(13));
-  const auto new_caption = captions.reserve(13, 12, 13, true);
-  assert(new_caption && captions.complete(*new_caption, true));
-  assert(captions.find(13) == new_caption->pixels && !captions.needs_caption_details(13));
+
+  // A late response cannot update a replacement at the same slide index.
+  const auto stale = captions.caption_request(13);
+  const auto replaced = captions.reserve(13, 12, 13, true);
+  assert(stale && replaced && captions.complete(*replaced, true, true, true));
+  assert(!captions.complete_caption(*stale, false, false));
+  const auto missing = captions.caption_request(13);
+  assert(missing && captions.complete_caption(*missing, false, false));
+  assert(!captions.caption_request(13) && captions.find(13) == replaced->pixels);
+  captions.mark_waiting_captions_for_refresh();
+  assert(captions.needs_refresh(13));  // No details, keep the fallback date pending.
+
   const auto another = captions.reserve(14, 12, 14);
   assert(another && captions.complete(*another, true, false, true));
-  captions.stop_caption_details(14);
-  assert(captions.find(14) == another->pixels && !captions.needs_caption_details(14));
+  const auto in_flight = captions.caption_request(14);
+  captions.mark_ready_for_refresh();
+  assert(in_flight && captions.needs_caption_details(14) && !captions.caption_request(14));
+  assert(captions.complete_caption(*in_flight, true, false) && captions.needs_refresh(14));
+  const auto small = captions.reserve(15, 12, 15);
+  assert(small && captions.complete(*small, true, false, true, true));
+  assert(!captions.caption_request(15) && captions.has_thumbnail(15));
 
   // A worker reading the previous pixels can finish after a new crop or
   // feed replaces the photo. Its result then fails the current-source check.

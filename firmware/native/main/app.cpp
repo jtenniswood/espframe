@@ -528,6 +528,9 @@ class SlideLoader {
         result = source_ready ? loader.source_.prepare(lease.slide, lease.pixels, lease.replacement,
                                                        presentation, request.preparation, request.rotation) : Result::Retry;
         loader.source_.end_preview_promotion();
+      } else if (request.preparation == Preparation::CaptionOnly) {
+        // A caption request carries no writable buffer for the fixture decoder.
+        result = Result::NextCandidate;
       } else {
         const int fixture = lease.slide % fixture_count;
         const auto &photo = photos[fixture];
@@ -548,7 +551,7 @@ class SlideLoader {
       // The worker owns every pixel until it publishes the lease. Sync it
       // here so scanout can borrow immutable rows without a per-frame flush.
       if constexpr (linked_scanout) {
-        if (result == Result::Ready &&
+        if (lease.pixels && result == Result::Ready &&
             esp_cache_msync(lease.pixels, pixel_count * sizeof(*lease.pixels), ESP_CACHE_MSYNC_FLAG_DIR_C2M) != ESP_OK)
           result = Result::Retry;
       }
@@ -998,13 +1001,20 @@ void run(void *) {
     // Leave a completed replacement in the queue while a gesture can still
     // see the old crop. A superseded replacement can be released immediately.
     if ((!preparing_refresh || can_accept_refresh || discard_refresh) && loader.poll(completion)) {
-      const bool ready = completion.result == SlideLoader::Result::Ready && !discard_refresh;
-      const bool next_candidate = completion.result == SlideLoader::Result::NextCandidate;
       const bool caption_only = completion.preparation == Preparation::CaptionOnly;
       const bool refining = completion.preparation == Preparation::RefineThumbnail;
+      const bool prepared = completion.result == SlideLoader::Result::Ready;
+      const bool next_candidate = completion.result == SlideLoader::Result::NextCandidate;
+      bool discarded = discard_refresh || (caption_only && wanted_rotation != rotation);
+      // Cancellation leaves the lookup eligible for a later idle period.
+      if (caption_only && !discarded && (prepared || next_candidate))
+        discarded = !cache.complete_caption(completion.lease, prepared, completion.presentation.caption_time);
+      const bool ready = prepared && !discarded;
       const bool waiting_caption = ready && completion.presentation.caption_time;
-      ESP_ERROR_CHECK(cache.complete(completion.lease, ready, waiting_caption, completion.presentation.caption_details,
-                                    completion.presentation.thumbnail) ? ESP_OK : ESP_ERR_INVALID_STATE);
+      if (!caption_only) {
+        ESP_ERROR_CHECK(cache.complete(completion.lease, ready, waiting_caption, completion.presentation.caption_details,
+                                      completion.presentation.thumbnail) ? ESP_OK : ESP_ERR_INVALID_STATE);
+      }
       refresh_waiting_captions |= local_time_ready && waiting_caption;
       const auto slide = completion.lease.slide;
       if constexpr (trace_enabled) {
@@ -1015,15 +1025,16 @@ void run(void *) {
         }
       }
       const bool time_available = local_time_ready && completion.source_status == PhotoSourceStatus::WaitingForTime;
-      retries[slide % retries.size()] = ready || completion.cancelled || discard_refresh || time_available
+      retries[slide % retries.size()] = ready || completion.cancelled || discarded || time_available
                                            ? SlideRetry{}
                                            : SlideRetry::after(slide, now, completion.connection, next_candidate && !refining);
       if constexpr (trial_immich) {
         if (next_candidate && !completion.cancelled)
           record_live_trial_candidate_retry();
       }
-      if (ready) {
+      if (ready)
         captions[completion.lease.slot] = completion.presentation.caption;
+      if (ready && !caption_only) {
         paired_slots[completion.lease.slot] = completion.presentation.paired;
         if constexpr (trial_detail_metrics) {
           if (completion.presentation.thumbnail)
@@ -1069,13 +1080,9 @@ void run(void *) {
           if (!showed_photo || source_anchor >= 0)
             initial_photo_timeout.observe(now, ready, completion.response);
         }
-        if (completion.lease.replacement && !discard_refresh) {
-          if (next_candidate && !refining) {
-            if (caption_only)
-              cache.stop_caption_details(slide);
-            else
-              cache.stop_refresh(slide);
-          }
+        if (completion.lease.replacement && !discarded) {
+          if (next_candidate && !refining && !caption_only)
+            cache.stop_refresh(slide);
           if (ready && slide == center) {
             last_submitted = -1;
             if (!caption_only && !refining)
@@ -1377,11 +1384,13 @@ void run(void *) {
       }
       if constexpr (!esphome_trial) {
         if (preparing < 0 && at_source_handoff && !contact_engaged && active_connection && eligible(center) &&
-            !cache.has_thumbnail(center) && cache.needs_caption_details(center) &&
-            !prefetch.has_nearby_refill(cache, eligible)) {
-          // A detail lookup may paint a richer caption once nearby photos
-          // are ready. Initial playback never waits for this request.
-          submit(center, prefetch.nearby_window(), true, Preparation::CaptionOnly);
+            source_anchor < 0 && wanted_rotation == rotation && requested_revision == source_revision) {
+          if (const auto request = cache.caption_request(center);
+              request && !prefetch.has_nearby_refill(cache, eligible)) {
+            loader.submit(*request, source_revision, false, Preparation::CaptionOnly, rotation, {});
+            preparing = center;
+            preparing_refresh = true;
+          }
         }
       }
     }
