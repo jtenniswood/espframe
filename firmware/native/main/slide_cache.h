@@ -79,10 +79,22 @@ class SlideCache {
   }
 
   SlideRange ready_range(SlideIndex center, SlideRange available) const {
+    // Even if the center is missing, at most capacity consecutive neighbors
+    // can be ready on either side. Put the center at bit capacity.
+    static_assert(2 * capacity < 32);
+    uint32_t occupied = 0;
+    for (const auto &entry : entries_) {
+      if (entry.state != State::Ready)
+        continue;
+      // Unsigned subtraction also rejects distant slides across the sign boundary.
+      const auto bit = static_cast<uint64_t>(entry.slide) - static_cast<uint64_t>(center) + capacity;
+      if (bit <= 2 * capacity)
+        occupied |= uint32_t{1} << bit;
+    }
     SlideRange ready{center, center};
-    while (ready.first > available.first && this->find(ready.first - 1))
+    for (uint32_t bit = 1u << (capacity - 1); ready.first > available.first && (occupied & bit); bit >>= 1)
       --ready.first;
-    while (ready.last < available.last && this->find(ready.last + 1))
+    for (uint32_t bit = 1u << (capacity + 1); ready.last < available.last && (occupied & bit); bit <<= 1)
       ++ready.last;
     return ready;
   }
@@ -146,7 +158,7 @@ class SlideCache {
       return std::nullopt;
     size_t empty = capacity;
     size_t evict = capacity;
-    SlideIndex evict_distance{};
+    uint64_t evict_distance{};
     for (size_t index = 0; index < capacity; ++index) {
       if (!this->buffers_[index])
         continue;
@@ -158,9 +170,13 @@ class SlideCache {
         continue;
       if (entry.state == State::Empty) {
         empty = index;
-      } else if (entry.state == State::Ready && !replaces_ready &&
+      } else if (empty == capacity && entry.state == State::Ready && !replaces_ready &&
                  (entry.slide < keep_first || entry.slide > keep_last)) {
-        const auto distance = entry.slide < keep_first ? keep_first - entry.slide : entry.slide - keep_last;
+        // Subtract in unsigned space. The distance between two valid
+        // indices can be greater than INT64_MAX.
+        const auto distance = entry.slide < keep_first
+                                  ? static_cast<uint64_t>(keep_first) - static_cast<uint64_t>(entry.slide)
+                                  : static_cast<uint64_t>(entry.slide) - static_cast<uint64_t>(keep_last);
         if (evict == capacity || distance > evict_distance) {
           evict = index;
           evict_distance = distance;
