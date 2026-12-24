@@ -36,6 +36,7 @@ TickType_t last_wait_ms{};
 std::atomic<bool> slide_cancelled{};
 const std::string base_url = "https://photos.test/api";
 const std::string key = "test-key";
+std::string expected_url;
 
 AssetId asset(char label) {
   AssetId id{};
@@ -113,6 +114,8 @@ int ImmichHttp::read(const std::string &url, const char *api_key, std::string_vi
   if (cancelled_)
     return 0;
   const bool thumbnail = url.ends_with("/thumbnail?size=thumbnail");
+  if (!expected_url.empty())
+    assert(url == expected_url);
   assert(url.starts_with(base_url + "/assets/") && (thumbnail || url.ends_with("/thumbnail?size=preview")));
   assert(api_key == key && query.empty() && deadline > esp_timer_get_time());
   assert(output.size() == (thumbnail ? PreviewPrefetch::thumbnail_capacity : PreviewPrefetch::capacity));
@@ -342,5 +345,19 @@ int main() {
   assert(prefetch.start(asset('a'), 2, base_url, key));
   assert(prefetch.take(asset('a'), 2, buffer) == 1 && buffer[0] == 'a');
   fail_heap_allocations = false;
+
+  // The worker owns the request URL until completion. A shorter preview
+  // request must replace the previous thumbnail path in the reused storage.
+  AssetId id{};
+  constexpr char uuid[] = "c48e2980-18ac-4d7d-876a-a636759a1aec";
+  std::memcpy(id.data(), uuid, sizeof(uuid));
+  auto transient_url = base_url;
+  expected_url = base_url + "/assets/" + uuid + "/thumbnail?size=thumbnail";
+  assert(prefetch.start(id, 3, transient_url, key, thumbnail));
+  transient_url.clear();
+  assert(prefetch.take(id, 3, buffer, 0, thumbnail) == 1 && buffer[0] == 'c');
+  expected_url = base_url + "/assets/b/thumbnail?size=preview";
+  assert(prefetch.start(asset('b'), 3, base_url, key));
+  assert(prefetch.take(asset('b'), 3, buffer) == 1 && buffer[0] == 'b');
   prefetch.release_on_memory_pressure();
 }
