@@ -3,6 +3,8 @@
 #include "clock_overlay.h"
 #include "date_utils.h"
 
+#include <initializer_list>
+
 namespace espframe::native {
 namespace {
 
@@ -93,24 +95,30 @@ uint16_t paint(uint16_t old, unsigned opacity, unsigned light) {
       (channel((old >> 5) & 63, 63) << 5) | channel(old & 31, 31));
 }
 
-PhotoCaptionLine layout_line(std::span<const uint8_t> atlas, std::string_view value, int line_width) {
-  PhotoCaptionLine line;
+void layout_line(PhotoCaptionLine &line, std::span<const uint8_t> atlas, int line_width,
+                 std::initializer_list<std::string_view> parts) {
   const auto *ellipsis = find_glyph(atlas, 0x2026);
   const int tail = ellipsis ? ellipsis[0] : 0;
-  auto remaining = value;
-  while (!remaining.empty()) {
-    const auto *glyph = find_glyph(atlas, read_codepoint(remaining));
-    const auto length = value.size() - remaining.size();
-    if (!glyph || length > line.text.size() || line.width + glyph[0] + (remaining.empty() ? 0 : tail) > line_width)
+  for (auto part = parts.begin(); part != parts.end(); ++part) {
+    auto remaining = *part;
+    const auto start = line.length;
+    while (!remaining.empty()) {
+      const auto *glyph = find_glyph(atlas, read_codepoint(remaining));
+      const auto length = start + part->size() - remaining.size();
+      const bool last = remaining.empty() && part + 1 == parts.end();
+      if (!glyph || length > line.text.size() || line.width + glyph[0] + (last ? 0 : tail) > line_width)
+        break;
+      line.width += glyph[0];
+      line.length = static_cast<uint8_t>(length);
+    }
+    const size_t fitted = line.length - start;
+    std::copy_n(part->begin(), fitted, line.text.begin() + start);
+    if (fitted < part->size()) {
+      line.ellipsis = ellipsis != nullptr;
+      line.width += tail;
       break;
-    line.width += glyph[0];
-    line.length = static_cast<uint8_t>(length);
+    }
   }
-  std::copy_n(value.begin(), line.length, line.text.begin());
-  line.ellipsis = ellipsis && line.length < value.size();
-  if (line.ellipsis)
-    line.width += tail;
-  return line;
 }
 
 void draw_line(uint16_t *frame, std::span<const uint8_t> atlas, const PhotoCaptionLine &line, int top,
@@ -209,22 +217,14 @@ PhotoCaption prepare_photo_caption(std::span<const uint8_t> locations, std::span
   const int left = (show_clock ? ClockOverlay::first_row + ClockOverlay::rows + clock_gap : side_margin) + shadow_padding;
   const int line_width = Viewport{rotation}.width - side_margin - left;
   PhotoCaption caption;
-  caption.date = layout_line(dates, photo_caption_date(metadata, settings, local), line_width);
+  layout_line(caption.date, dates, line_width, {photo_caption_date(metadata, settings, local)});
   if (settings.show_location) {
     const auto city = supported(locations, metadata.city.data());
     const auto country = supported(locations, metadata.country.data());
-    if (!city.empty() && !country.empty() && city != country) {
-      // The two terminating NULs leave room for the separator. The layout
-      // takes a view, so even a full-length pair needs no heap allocation.
-      std::array<char, sizeof(metadata.city) + sizeof(metadata.country)> place;
-      auto end = std::copy(city.begin(), city.end(), place.begin());
-      *end++ = ',';
-      *end++ = ' ';
-      end = std::copy(country.begin(), country.end(), end);
-      caption.location = layout_line(locations, {place.data(), static_cast<size_t>(end - place.begin())}, line_width);
-    } else {
-      caption.location = layout_line(locations, city.empty() ? country : city, line_width);
-    }
+    if (!city.empty() && !country.empty() && city != country)
+      layout_line(caption.location, locations, line_width, {city, ", ", country});
+    else
+      layout_line(caption.location, locations, line_width, {city.empty() ? country : city});
   }
   return caption;
 }
