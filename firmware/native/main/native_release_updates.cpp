@@ -196,9 +196,9 @@ void run(void *context) {
     const auto now = esp_timer_get_time();
     const auto revision = Settings::storage_revision();
     if (now >= refresh_preferences || revision != preferences_revision) {
-      Settings prefs;
-      const bool enabled = prefs.read() && prefs.stock_update_preferences.auto_update.value_or(true);
-      schedule.configure(now, enabled, prefs.stock_update_preferences.frequency.value_or("Daily"));
+      const auto prefs = Settings::scheduled_update_preferences();
+      const bool enabled = prefs && prefs->auto_update.value_or(true);
+      schedule.configure(now, enabled, prefs && prefs->frequency ? *prefs->frequency : "Daily");
       preferences_revision = revision;
       refresh_preferences = now + 15 * second;
     }
