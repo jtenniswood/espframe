@@ -14,13 +14,67 @@ namespace {
 
 using Json = std::unique_ptr<cJSON, decltype(&cJSON_Delete)>;
 
-Json parse_json(std::string_view json) {
+Json take_json_value(std::string_view &json) {
   const char *end{};
   Json result(cJSON_ParseWithLengthOpts(json.data(), json.size(), &end, false), cJSON_Delete);
-  if (result && std::string_view(end, json.data() + json.size() - end).find_first_not_of(" \t\r\n") !=
-                    std::string_view::npos)
+  if (result)
+    json.remove_prefix(end - json.data());
+  return result;
+}
+
+Json parse_json(std::string_view json) {
+  auto result = take_json_value(json);
+  if (result && json.find_first_not_of(" \t\r\n") != json.npos)
     result.reset();
   return result;
+}
+
+constexpr std::string_view bom = "\xef\xbb\xbf";
+
+bool take(std::string_view &json, char token) {
+  const auto pos = json.find_first_not_of(" \t\r\n");
+  if (pos == json.npos || json[pos] != token)
+    return false;
+  json.remove_prefix(pos + 1);
+  return true;
+}
+
+Json take_field(std::string_view &json) {
+  // cJSON would accept a byte order mark at the start of each value.
+  if (json.starts_with(bom))
+    return Json(nullptr, cJSON_Delete);
+  return take_json_value(json);
+}
+
+// Both /search/random and the items in /search/metadata can include full
+// EXIF. Keep only one asset tree live alongside the HTTP buffer.
+template <typename Visit>
+bool visit_items(std::string_view &json, Visit visit) {
+  if (!take(json, '['))
+    return false;
+  if (take(json, ']'))
+    return true;
+  do {
+    const auto record = take_field(json);
+    if (!record)
+      return false;
+    visit(record.get());
+  } while (take(json, ','));
+  return take(json, ']');
+}
+
+template <typename Visit>
+bool visit_fields(std::string_view &json, Visit visit) {
+  if (!take(json, '{'))
+    return false;
+  if (take(json, '}'))
+    return true;
+  do {
+    const auto key = take_field(json);
+    if (!cJSON_IsString(key.get()) || !take(json, ':') || !visit(std::string_view(key->valuestring)))
+      return false;
+  } while (take(json, ','));
+  return take(json, '}');
 }
 
 std::optional<std::chrono::sys_days> read_day(const char *date) {
@@ -56,16 +110,15 @@ int get_integer(const cJSON *object, const char *key, int fallback) {
   return cJSON_IsNumber(value) && value->valueint == value->valuedouble ? value->valueint : fallback;
 }
 
-uint32_t next_metadata_page(const cJSON *assets) {
-  const auto *field = cJSON_GetObjectItemCaseSensitive(assets, "nextPage");
+uint32_t next_metadata_page(const cJSON *field) {
   if (const auto *value = cJSON_GetStringValue(field)) {
     uint32_t page{};
     const auto *end = value + std::strlen(value);
     const auto parsed = std::from_chars(value, end, page);
     return parsed.ec == std::errc{} && parsed.ptr == end ? page : 0;
   }
-  const int page = get_integer(assets, "nextPage", 0);
-  return page > 0 ? static_cast<uint32_t>(page) : 0;
+  return cJSON_IsNumber(field) && field->valueint > 0 && field->valueint == field->valuedouble
+             ? static_cast<uint32_t>(field->valueint) : 0;
 }
 
 std::optional<ImmichPhoto> read_asset(const cJSON *record) {
@@ -230,31 +283,59 @@ PhotoSearchRequest make_filtered_photo_search(size_t count, const PhotoFilters &
 PhotoSearchResult parse_photo_search(std::string_view json, size_t limit, bool paged, bool favorites_only,
                                      CaptureDateRange dates, bool exclude_favorites, PhotoOrientation orientation) {
   PhotoSearchResult result;
-  const auto document = parse_json(json);
-  const auto *assets = paged ? cJSON_GetObjectItemCaseSensitive(document.get(), "assets") : nullptr;
-  const auto *items = paged ? cJSON_GetObjectItemCaseSensitive(assets, "items") : document.get();
-  if (!cJSON_IsArray(items))
-    return result;
-
-  result.valid = true;
-  result.next_page = paged ? next_metadata_page(assets) : 0;
   auto &photos = result.photos;
-  photos.reserve(limit);
-  const cJSON *record;
-  cJSON_ArrayForEach(record, items) {
+  const auto consider = [&](const cJSON *record) {
     if (photos.size() == limit)
-      break;
+      return;
     if (favorites_only && !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(record, "isFavorite")))
-      continue;
+      return;
     if (exclude_favorites && !cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(record, "isFavorite")))
-      continue;
+      return;
     if (const auto *visibility = get_text(record, "visibility"); visibility && std::string_view(visibility) != "timeline")
-      continue;
+      return;
     const auto photo = read_asset(record);
     if (photo && photo->may_match_orientation(orientation) && dates.includes(photo->metadata.capture_day) &&
-        std::none_of(photos.begin(), photos.end(), [&](const ImmichPhoto &prev) { return prev.id == photo->id; }))
+        std::none_of(photos.begin(), photos.end(), [&](const ImmichPhoto &prev) { return prev.id == photo->id; })) {
+      if (photos.empty())
+        photos.reserve(std::min(limit, photo_search_batch));
       photos.push_back(*photo);
+    }
+  };
+
+  if (json.starts_with(bom))
+    json.remove_prefix(bom.size());
+  if (paged) {
+    // Match cJSON's first-key lookup, independent of field order. Consume
+    // unknown fields as JSON values so malformed tails still reject the page.
+    bool found_items = false;
+    bool found_page = false;
+    const auto asset_field = [&](std::string_view key) {
+      if (key == "items" && !found_items) {
+        found_items = true;
+        return visit_items(json, consider);
+      }
+      const auto value = take_field(json);
+      if (!value)
+        return false;
+      if (key == "nextPage" && !found_page) {
+        found_page = true;
+        result.next_page = next_metadata_page(value.get());
+      }
+      return true;
+    };
+    const auto field = [&](std::string_view key) {
+      if (key == "assets" && !found_items)
+        return visit_fields(json, asset_field) && found_items;
+      return take_field(json) != nullptr;
+    };
+    if (!visit_fields(json, field) || !found_items)
+      return {};
+  } else if (!visit_items(json, consider)) {
+    return {};
   }
+  if (json.find_first_not_of(" \t\r\n") != json.npos)
+    return {};
+  result.valid = true;
   return result;
 }
 

@@ -12,8 +12,10 @@
 #include "slideshow_interval.h"
 #include "stock_connection_preferences.h"
 #include "stock_settings.h"
+#include "web_log_json.h"
 
 #include <cassert>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <memory>
@@ -36,6 +38,7 @@ bool stock_initialized{};
 bool stock_opened{};
 std::map<std::string, std::string> stock_preferences;
 unsigned stock_reads{};
+unsigned settings_reads{};
 
 }  // namespace
 
@@ -66,6 +69,8 @@ esp_err_t nvs_open_from_partition(const char *partition, const char *name, int m
     return ESP_OK;
   }
   assert(std::string(partition) == "native_config" && std::string(name) == "player");
+  if (mode == NVS_READONLY)
+    ++settings_reads;
   *handle = mode;
   return ESP_OK;
 }
@@ -158,6 +163,68 @@ void nvs_close(nvs_handle_t handle) {
   }
   staged.clear();
   staged_blobs.clear();
+}
+
+void test_clock_timezones() {
+  using namespace espframe::native;
+  using Json = std::unique_ptr<cJSON, decltype(&cJSON_Delete)>;
+  using Text = std::unique_ptr<char, decltype(&cJSON_free)>;
+
+  // Use the original copying serializer as the wire-format reference.
+  const Json original(cJSON_CreateObject(), cJSON_Delete);
+  auto *copied = cJSON_AddObjectToObject(original.get(), "clock_timezones");
+  assert(copied);
+  for (const auto &zone : clock_zones())
+    assert(cJSON_AddStringToObject(copied, zone.option, zone.label));
+  const Text expected(cJSON_PrintUnformatted(original.get()), cJSON_free);
+  assert(expected);
+
+  static size_t calls{}, fail_at{}, live{};
+  cJSON_Hooks hooks{
+      [](size_t size) -> void * {
+        if (++calls == fail_at)
+          return nullptr;
+        auto *ptr = std::malloc(size);
+        assert(ptr);
+        ++live;
+        return ptr;
+      },
+      [](void *ptr) {
+        if (ptr)
+          --live;
+        std::free(ptr);
+      }};
+  cJSON_InitHooks(&hooks);
+  const auto serialize = []() -> Text {
+    const Json response(cJSON_CreateObject(), cJSON_Delete);
+    if (!response || !add_clock_timezones(response.get())) {
+      assert(!response || !response->child);
+      return Text(nullptr, cJSON_free);
+    }
+    // Just the response, the catalogue object, and one node per zone.
+    assert(calls == clock_zones().size() + 2);
+    const auto *zones = cJSON_GetObjectItemCaseSensitive(response.get(), "clock_timezones");
+    assert(cJSON_IsObject(zones));
+    const auto *label = zones->child;
+    for (const auto &zone : clock_zones()) {
+      assert(label && label->string == zone.option && cJSON_GetStringValue(label) == zone.label);
+      label = label->next;
+    }
+    assert(!label);
+    return Text(cJSON_PrintUnformatted(response.get()), cJSON_free);
+  };
+  {
+    const auto actual = serialize();
+    assert(actual && std::strcmp(expected.get(), actual.get()) == 0);
+  }
+  assert(!live);
+  const auto total = calls;
+  for (fail_at = 1; fail_at <= total; ++fail_at) {
+    calls = 0;
+    assert(!serialize());
+    assert(calls == fail_at && !live);
+  }
+  cJSON_InitHooks(nullptr);
 }
 
 void assert_new_setup_preferences(const espframe::native::Settings &settings) {
@@ -424,6 +491,51 @@ static void test_legacy_ota_migration() {
   assert(!Settings::convert_esphome_migration(snapshot, stock));
 }
 
+static void test_scheduled_update_preferences() {
+  using namespace espframe::native;
+  stored.clear();
+  stored_blobs.clear();
+  // Missing or invalid settings disable automatic updates until a valid read.
+  Settings fresh;
+  assert(!fresh.read());
+  assert(!Settings::scheduled_update_preferences());
+  stored["settings_v1"] = R"({"firmware_updates":{"auto_update":true}})";
+  assert(!Settings::scheduled_update_preferences());
+  stored["settings_v1"] = R"({"ssid":"Test","password":"","immich_url":"https://photos.test","immich_key":"key"})";
+  const auto before = settings_reads;
+  // Both schedulers poll every 15 seconds, for 480 polls per hour.
+  for (int i = 0; i < 480; ++i)
+    assert(Settings::scheduled_update_preferences() == StockUpdatePreferences{});
+  assert(settings_reads == before + 1);
+
+  // Installation checks still read and validate the full document. If it
+  // becomes unreadable, the next poll cannot use a stale enabled setting.
+  const auto valid = stored.at("settings_v1");
+  stored["settings_v1"] = "{}";
+  assert(!fresh.read() && settings_reads == before + 2);
+  assert(!Settings::scheduled_update_preferences() && settings_reads == before + 3);
+  stored["settings_v1"] = valid;
+  assert(fresh.read() && settings_reads == before + 4);
+  assert(Settings::scheduled_update_preferences() == StockUpdatePreferences{} && settings_reads == before + 4);
+  const auto changed = update_configuration(
+      R"({"values":{"auto_update":false,"update_frequency":"Weekly","c6_auto_update":true}})");
+  assert(!changed.error && !changed.restart_required);
+  const StockUpdatePreferences preferences{false, "Weekly", true};
+  const auto after_save = settings_reads;
+  assert(Settings::scheduled_update_preferences() == preferences && settings_reads == after_save);
+  // USB writes preserve the existing settings and force one fresh read.
+  assert(Settings::save(R"({"web_password":""})"));
+  const auto after_usb = settings_reads;
+  assert(Settings::scheduled_update_preferences() == preferences && settings_reads == after_usb + 1);
+  fail_commit = true;
+  assert(update_configuration(R"({"values":{"c6_auto_update":false}})").error);
+  fail_commit = false;
+  const auto after_failure = settings_reads;
+  assert(Settings::scheduled_update_preferences() == preferences && settings_reads == after_failure + 1);
+  assert(Settings::reset(ResetMode::Factory));
+  assert(Settings::scheduled_update_preferences() == StockUpdatePreferences{});
+}
+
 int main() {
   test_legacy_ota_migration();
   using espframe::native::Settings;
@@ -641,6 +753,7 @@ int main() {
   using espframe::native::ResetMode;
   using espframe::native::update_configuration;
   using Json = std::unique_ptr<cJSON, decltype(&cJSON_Delete)>;
+  test_clock_timezones();
   const Json capabilities(configuration_capabilities(), cJSON_Delete);
   assert(capabilities && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(capabilities.get(), "configuration_write")));
   assert(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(capabilities.get(), "legacy_entity_api")));
@@ -1451,6 +1564,19 @@ int main() {
   using espframe::native::InitialPhotoTimeout;
   using espframe::native::immich_response;
   using espframe::native::PhotoSourceStatus;
+  {
+    const espframe::native::WebLogLine line{42, 3, {"a \"quoted\" message\n"}};
+    const Json page(cJSON_CreateObject(), cJSON_Delete);
+    auto *entries = espframe::native::start_web_log_page(page.get(), {UINT32_MAX, 1, true});
+    assert(entries && espframe::native::append_web_log_entry(entries, line));
+    for (const auto *field = page->child; field; field = field->next)
+      assert(field->type & cJSON_StringIsConst);
+    const auto *entry = cJSON_GetArrayItem(entries, 0);
+    assert(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "message")) == line.message.data());
+    const std::unique_ptr<char, decltype(&cJSON_free)> body(cJSON_PrintUnformatted(page.get()), cJSON_free);
+    assert(body && std::string_view(body.get()) ==
+                       R"({"boot":4294967295,"more":true,"lines":[{"id":42,"level":3,"message":"a \"quoted\" message\n"}]})");
+  }
   FrameStatusStore status;
   assert(std::string_view(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(capabilities.get(), "status_path"))) ==
          "/espframe/api/v1/status");
@@ -1685,4 +1811,5 @@ int main() {
   const auto *syncing_values = cJSON_GetObjectItemCaseSensitive(syncing_snapshot.get(), "values");
   assert(std::string_view(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(syncing_values, "sunrise"))).empty());
   assert(update_configuration(R"({"values":{"sunrise":"6:10 AM"}})").error);
+  test_scheduled_update_preferences();
 }

@@ -2,11 +2,12 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
+import { pack } from './pack_admin_fixture.mjs'
 
 const read = path => readFile(new URL(path, import.meta.url), 'utf8')
 const [html, app, style, nativeStyle] = await Promise.all([
   read('../main/web/native_settings.html'),
-  read('../main/web/shared_settings.js'),
+  pack('web/shared_settings.js'),
   read('../../../docs/public/webserver/style.css'),
   read('../main/web/native_settings.css'),
 ])
@@ -233,6 +234,7 @@ const server = createServer(async (request, response) => {
   const json = (status, value) => response.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(value))
   if (request.url in assets) {
     const [type, body] = assets[request.url]
+    if (request.url === '/espframe/app.js') response.setHeader('Content-Encoding', 'gzip')
     response.writeHead(200, {
       'Content-Type': type,
       'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'; form-action 'none'",

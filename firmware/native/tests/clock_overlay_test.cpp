@@ -10,6 +10,63 @@
 
 using namespace espframe::native;
 
+void verify_underlay_handoff(const ClockSettings &settings, const std::vector<uint8_t> &atlas) {
+  ClockOverlay clock;
+  assert(clock.init(settings, atlas.data(), true));
+  assert(clock.update(std::tm{}));
+  std::vector<uint16_t> frame(pixel_count);
+  auto held = frame;
+  for (const auto rotation : {ScreenRotation::Normal, ScreenRotation::UpsideDown,
+                              ScreenRotation::Clockwise, ScreenRotation::Counterclockwise}) {
+    clock.set_rotation(rotation);
+    const int width = Viewport{rotation}.width;
+    for (uint16_t color : {0x1234, 0x5678, 0x9abc}) {
+      std::fill(frame.begin(), frame.end(), color);
+      clock.draw(frame.data(), true);
+      // A transient draw must not replace the last remembered patch.
+      clock.draw(frame.data());
+      clock.pin_underlay();
+      clock.pin_underlay();  // Pinning the same frame twice is harmless.
+      held = frame;
+
+      // Several new frames can arrive before the next interruption.
+      for (uint16_t next : {0xabcd, 0xcdef}) {
+        std::fill(frame.begin(), frame.end(), next);
+        clock.draw(frame.data(), true);
+      }
+      // A crossfade back to the held color must remove the clock exactly.
+      auto blended = held;
+      std::fill(frame.begin(), frame.end(), color);
+      clock.restore_blend(blended.data(), frame.data(), 128);
+      assert(blended == frame);
+      clock.restore_slide_slice(held.data(), 0, 0, width);
+      assert(held == frame);
+    }
+
+    // A frame with no clock retires the old patch at the next pin.
+    std::fill(frame.begin(), frame.end(), 0);
+    clock.draw(frame.data(), true, 0);
+    clock.pin_underlay();
+    held = frame;
+    clock.restore_slide_slice(held.data(), 0, 0, width);
+    assert(held == frame);
+
+    // Rotation must retire both the pinned and most recently drawn patch.
+    clock.draw(frame.data(), true);
+    clock.pin_underlay();
+    clock.draw(frame.data(), true);
+    const auto next = portrait_screen(rotation) ? ScreenRotation::Normal : ScreenRotation::Clockwise;
+    clock.set_rotation(next);
+    std::fill(frame.begin(), frame.end(), 0xabcd);
+    held = frame;
+    clock.restore_slide_slice(held.data(), 0, 0, Viewport{next}.width);
+    assert(held == frame);
+    clock.pin_underlay();
+    clock.restore_slide_slice(held.data(), 0, 0, Viewport{next}.width);
+    assert(held == frame);
+  }
+}
+
 void verify_upside_down_clock(const ClockSettings &settings, const std::vector<uint8_t> &atlas,
                              std::time_t time) {
   std::vector<uint16_t> photo(pixel_count);
@@ -85,9 +142,14 @@ void expect_glyph(const std::vector<uint16_t> &frame, const std::vector<uint8_t>
 }
 
 void verify_antialiasing() {
-  std::vector<uint8_t> atlas(ClockOverlay::atlas_size);
-  // Two different coverage values in the first column of the glyph for 1.
-  atlas[ClockOverlay::glyph_width * ClockOverlay::glyph_height / 2] = 0x87;
+  // Atlas bytes need not be aligned to the word size used to skip empty pixels.
+  std::vector<uint8_t> storage(ClockOverlay::atlas_size + 1);
+  auto *atlas = storage.data() + 1;
+  constexpr int face_index = ClockOverlay::glyph_width * ClockOverlay::glyph_height / 2;
+  atlas[face_index] = 0x87;
+  // Leave the first byte of the final block empty. Both nibbles in the
+  // last byte of the digit's advance must still be considered.
+  atlas[face_index + ClockOverlay::digit_advance * ClockOverlay::glyph_height / 2 - 1] = 0xef;
   constexpr int stride = ClockOverlay::shadow_height / 2;
   constexpr int shadow_index = ClockOverlay::face_atlas_size + ClockOverlay::shadow_width * stride;
   constexpr int padding = ClockOverlay::shadow_padding;
@@ -95,7 +157,7 @@ void verify_antialiasing() {
   ClockSettings settings;
   settings.show = true;
   ClockOverlay clock;
-  assert(clock.init(settings, atlas.data(), false));
+  assert(clock.init(settings, atlas, false));
   std::tm time{};
   time.tm_hour = 13;
   time.tm_min = 34;
@@ -108,6 +170,14 @@ void verify_antialiasing() {
   assert(pixel(0, 0) == 0xa534 && pixel(0, 1) == 0x94b2);
   assert(pixel(2, 2) == 0x31a6 && pixel(2, 3) == 0x39c7);
   assert(pixel(0, 2) == 0x39e7 && pixel(2, 4) == 0x39e7);
+  constexpr int last_x = ClockOverlay::digit_advance - 1;
+  constexpr int last_y = ClockOverlay::glyph_height - 1;
+  assert(pixel(last_x, last_y - 1) != 0x39e7 && pixel(last_x, last_y) == 0xffff);
+
+  // At opacity 9, coverage 14 rounds to zero and coverage 15 remains visible.
+  std::fill(frame.begin(), frame.end(), 0x39e7);
+  clock.draw(frame.data(), false, 9);
+  assert(pixel(last_x, last_y - 1) == 0x39e7 && pixel(last_x, last_y) == 0x4a49);
 
   std::fill(frame.begin(), frame.end(), 0x39e7);
   clock.set_shadow_strength(35);
@@ -242,9 +312,23 @@ int main(int argc, char **argv) {
 
   // 12:34 UTC on 1 July is 13:34 in Europe/London.
   assert(clock.update(local_clock_time(summer)) && !clock.update(local_clock_time(summer + 1)));
+  verify_underlay_handoff(settings, atlas);
   verify_upside_down_clock(settings, atlas, summer);
   verify_portrait_clock(settings, atlas, summer);
   assert(local_clock_time(summer)->tm_hour == 13);
+  auto faded = plain;
+  clock.draw(faded.data(), false, 8);
+  assert(faded == plain);  // Even full coverage still rounds to transparent.
+  clock.draw(faded.data(), false, 9);
+  assert(faded != plain);
+  auto no_shadow = plain;
+  auto faint_shadow = plain;
+  clock.set_shadow_strength(0);
+  clock.draw(no_shadow.data(), false, 128);
+  clock.set_shadow_strength(1);
+  clock.draw(faint_shadow.data(), false, 128);
+  assert(no_shadow == faint_shadow);
+  clock.set_shadow_strength(default_text_shadow_level);
   clock.draw(baked.data(), true);
   expect_glyph(baked, atlas, 0, 1);
   expect_glyph(baked, atlas, 1, 3);
