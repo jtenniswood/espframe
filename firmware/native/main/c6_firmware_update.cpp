@@ -25,6 +25,7 @@
 #include <ctime>
 #include <memory>
 #include <mutex>
+#include <new>
 #include <utility>
 
 namespace espframe::native {
@@ -93,10 +94,12 @@ std::optional<C6Release> fetch_release() {
   const auto length = download.open(std::string(hosted_firmware_origin) + "manifest/esp32c6.json");
   if (length <= 0 || length > c6_manifest_limit)
     return {};
-  std::string json(length, '\0');
-  if (!download.read(reinterpret_cast<uint8_t *>(json.data()), json.size(), esp_timer_get_time() + 15 * second))
+  const auto size = static_cast<size_t>(length);
+  const std::unique_ptr<char[]> json(new (std::nothrow) char[size]);
+  if (!json || !download.read(reinterpret_cast<uint8_t *>(json.get()), size, esp_timer_get_time() + 15 * second))
     return {};
-  return read_c6_release(json, host_version);
+  download.close();
+  return read_c6_release({json.get(), size}, host_version);
 }
 
 std::optional<HostedVersion> current_version() {
