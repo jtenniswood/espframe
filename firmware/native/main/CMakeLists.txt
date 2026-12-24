@@ -22,9 +22,9 @@ if(SWIPE_TRIAL_IMMICH)
     list(APPEND platform_source live_trial.cpp stock_frame_identity.cpp)
 endif()
 
-set(admin_text web/admin_cards.js web/admin/app.js)
+set(admin_cards web/admin_cards.js)
 if(NATIVE_TAILSCALE)
-    set(admin_text "")
+    list(APPEND admin_cards web/tailscale_card.js)
     list(APPEND platform_source native_tailscale.cpp native_tailscale_peer.c)
 endif()
 
@@ -46,7 +46,7 @@ idf_component_register(
                   app_update bootloader_support esp_app_format libjpeg-turbo-esp32 libwebp-esp32 home_assistant lwip
                   esphome__libsodium
     EMBED_TXTFILES web/native_settings.html web/native_settings.css web/shared_settings.js
-                   web/admin_preview.html ${admin_text}
+                   web/admin_preview.html
                    web/recovery.html web/recovery.css web/recovery.js
                    "${repo_root}/docs/public/webserver/style.css"
                    "../installer/setup.css"
@@ -60,18 +60,6 @@ idf_component_get_property(wireguard_lib esphome__wireguard COMPONENT_LIB)
 # Four configured networks and the library's entry for the frame address.
 target_compile_definitions(${wireguard_lib} PRIVATE CONFIG_WIREGUARD_MAX_SRC_IPS=5)
 if(NATIVE_TAILSCALE)
-    idf_build_get_property(python PYTHON)
-    function(embed_admin_script output)
-        set(packer "${CMAKE_CURRENT_LIST_DIR}/../tools/pack_admin_script.py")
-        set(asset "${CMAKE_CURRENT_BINARY_DIR}/${output}")
-        add_custom_command(OUTPUT "${asset}"
-            COMMAND "${python}" "${packer}" "${asset}" ${ARGN}
-            WORKING_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}"
-            DEPENDS "${packer}" ${ARGN} VERBATIM)
-        target_add_binary_data(${COMPONENT_LIB} "${asset}" BINARY)
-    endfunction()
-    embed_admin_script(admin_cards.js.gz web/admin_cards.js web/tailscale_card.js)
-    embed_admin_script(admin_app.js.gz web/admin/app.js)
     include(../tools/namespace_wireguard.cmake)
 endif()
 
@@ -132,6 +120,20 @@ target_compile_definitions(${COMPONENT_LIB} PRIVATE NATIVE_BOARD="${SWIPE_BOARD}
                                                    SWIPE_TRIAL_BENCHMARK_FIXTURES=$<BOOL:${SWIPE_TRIAL_BENCHMARK_FIXTURES}>)
 
 idf_build_get_property(python PYTHON)
+
+# Serve the browser scripts straight from flash without compressing on the P4.
+function(embed_admin_script output)
+    set(packer "${CMAKE_CURRENT_LIST_DIR}/../tools/pack_admin_script.py")
+    set(asset "${CMAKE_CURRENT_BINARY_DIR}/${output}")
+    add_custom_command(OUTPUT "${asset}"
+        COMMAND "${python}" "${packer}" "${asset}" ${ARGN}
+        WORKING_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}"
+        DEPENDS "${packer}" ${ARGN} VERBATIM)
+    target_add_binary_data(${COMPONENT_LIB} "${asset}" BINARY)
+endfunction()
+embed_admin_script(admin_cards.js.gz ${admin_cards})
+embed_admin_script(admin_app.js.gz web/admin/app.js)
+
 add_custom_command(
     OUTPUT "${panel_init}"
     COMMAND "${python}" "${panel_generator}" "${panel_profile}" "${panel_init}" ${original_arg}

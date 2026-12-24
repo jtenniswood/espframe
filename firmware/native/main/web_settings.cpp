@@ -49,17 +49,10 @@ std::string authorization;
 
 extern const char admin_preview_start[] asm("_binary_admin_preview_html_start");
 extern const char admin_preview_end[] asm("_binary_admin_preview_html_end");
-#if NATIVE_TAILSCALE
 extern const char admin_cards_start[] asm("_binary_admin_cards_js_gz_start");
 extern const char admin_cards_end[] asm("_binary_admin_cards_js_gz_end");
 extern const char admin_app_start[] asm("_binary_admin_app_js_gz_start");
 extern const char admin_app_end[] asm("_binary_admin_app_js_gz_end");
-#else
-extern const char admin_cards_start[] asm("_binary_admin_cards_js_start");
-extern const char admin_cards_end[] asm("_binary_admin_cards_js_end");
-extern const char admin_app_start[] asm("_binary_app_js_start");
-extern const char admin_app_end[] asm("_binary_app_js_end");
-#endif
 extern const char shared_page_start[] asm("_binary_native_settings_html_start");
 extern const char shared_page_end[] asm("_binary_native_settings_html_end");
 extern const char shared_app_start[] asm("_binary_shared_settings_js_start");
@@ -231,15 +224,11 @@ esp_err_t admin_page(httpd_req_t *request) {
 }
 
 esp_err_t serve_admin_script(httpd_req_t *request, const char *start, const char *end) {
-#if NATIVE_TAILSCALE
   if (!authorize(request))
     return ESP_OK;
   httpd_resp_set_type(request, "text/javascript");
   httpd_resp_set_hdr(request, "Content-Encoding", "gzip");
   return httpd_resp_send(request, start, end - start);
-#else
-  return serve(request, "text/javascript", start, end);
-#endif
 }
 
 esp_err_t admin_cards(httpd_req_t *request) {
