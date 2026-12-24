@@ -27,6 +27,8 @@ int main() {
   assert(cache.window_ready({0, 5}));
   assert(cache.window_ready({1, 4}));
   assert(!cache.window_ready({1, 6}));
+  assert(cache.prefetch_action(2) == SlideCache::Prefetch::Skip);
+  assert(cache.prefetch_action(6) == SlideCache::Prefetch::Load);
   assert(!cache.reserve(6, 0, 5));
 
   auto shifted = cache.reserve(6, 1, 6);
@@ -66,6 +68,7 @@ int main() {
   const auto *previous_photo = cache.find(3);
   const auto *next_photo = cache.find(5);
   assert(cache.needs_refresh(3) && cache.needs_refresh(4) && cache.needs_refresh(5));
+  assert(cache.prefetch_action(4) == SlideCache::Prefetch::Refresh);
   assert(!cache.window_ready({3, 5}));
   auto redraw = cache.reserve(4, 3, 5, true);
   assert(redraw && redraw->replacement && redraw->pixels != old_crop);

@@ -1362,8 +1362,13 @@ void run(void *) {
         for (const auto candidate : prefetch.candidates(keep)) {
           if (!eligible(candidate))
             continue;
-          const bool refresh = !esphome_trial && cache.needs_refresh(candidate);
-          if (refresh && (!at_source_handoff || contact_engaged))
+          // A partial window still contains hits. Skip those before doing
+          // retention, staging and reservation work for the missing slide.
+          const auto action = cache.prefetch_action(candidate);
+          if (action == SlideCache::Prefetch::Skip)
+            continue;
+          const bool refresh = action == SlideCache::Prefetch::Refresh;
+          if (refresh && (esphome_trial || !at_source_handoff || contact_engaged))
             continue;
           // Apply a visible change promptly, but keep upcoming swipes ready
           // before redrawing offscreen slides that already have pixels.

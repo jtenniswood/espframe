@@ -106,12 +106,17 @@ class SlideCache {
     return false;
   }
 
+  enum class Prefetch { Load, Skip, Refresh };
+
+  Prefetch prefetch_action(SlideIndex slide) const {
+    const auto slot = ready_slot(slide);
+    if (!slot)
+      return Prefetch::Load;
+    return entries_[*slot].needs_refresh ? Prefetch::Refresh : Prefetch::Skip;
+  }
+
   bool needs_refresh(SlideIndex slide) const {
-    for (const auto &entry : this->entries_) {
-      if (entry.state == State::Ready && entry.slide == slide)
-        return entry.needs_refresh;
-    }
-    return false;
+    return prefetch_action(slide) == Prefetch::Refresh;
   }
 
   void mark_ready_for_refresh() {
