@@ -474,6 +474,10 @@ int main() {
     verify_ring_redraw(view, 3);
     const int ring_left = view.width - 24 - 32;
     const auto ring_pixel = [&](int x, int y) { return frame[view.offset(ring_left + x, 24 + y)]; };
+    // Check the complete footprint, including both antialiased edges.
+    std::fill(frame.begin(), frame.end(), 0);
+    espframe::native::paint_slideshow_progress_ring(frame.data(), view, 3600);
+    assert(std::count_if(frame.begin(), frame.end(), [](uint16_t pixel) { return pixel != 0; }) == 356);
     std::fill(frame.begin(), frame.end(), 0xffff);
     espframe::native::paint_slideshow_progress_ring(frame.data(), view, 900);
     assert(ring_pixel(16, 1) == 0xffff);  // The arc starts clockwise from the top.
