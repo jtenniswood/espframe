@@ -175,19 +175,22 @@ bool authorize(httpd_req_t *request, const char *content_policy = default_conten
   const auto local = local_address(request);
   const bool lan = station && local == station && !hotspot_socket(request) &&
                    (!authorization.empty() || matches_station_host(request, station));
-  bool tailnet = false;
-#if NATIVE_TAILSCALE
-  if (!lan && station && local != station && !hotspot_socket(request)) {
+  bool vpn = false;
+  if (station && local != station && !hotspot_socket(request)) {
     char host[258]{};
-    tailnet = httpd_req_get_hdr_value_str(request, "Host", host, sizeof(host)) == ESP_OK &&
-              tailscale_allows_admin(ntohl(local), ntohl(peer_address(request)), host);
-  }
+    if (httpd_req_get_hdr_value_str(request, "Host", host, sizeof(host)) == ESP_OK) {
+      const auto peer = ntohl(peer_address(request));
+      vpn = wireguard_allows_admin(network(request).station_lease(), ntohl(local), peer, host);
+#if NATIVE_TAILSCALE
+      vpn = vpn || tailscale_allows_admin(ntohl(local), peer, host);
 #endif
-  if (!lan && !tailnet) {
+    }
+  }
+  if (!lan && !vpn) {
     httpd_resp_send_err(request, HTTPD_404_NOT_FOUND, "Settings are unavailable on this connection.");
     return false;
   }
-  if ((tailnet || authorization.empty()) && request->method == HTTP_POST && !same_origin(request)) {
+  if ((vpn || authorization.empty()) && request->method == HTTP_POST && !same_origin(request)) {
     httpd_resp_send_err(request, HTTPD_403_FORBIDDEN, "Open settings on the frame to make changes.");
     return false;
   }

@@ -2,6 +2,7 @@
 
 #include "clock_settings.h"
 #include "settings.h"
+#include "wireguard_admin.h"
 #include "wireguard_runtime.h"
 
 #include "esp_log.h"
@@ -195,6 +196,30 @@ void apply_wireguard_disable() {
 
 bool wireguard_stopped_live() {
   return stopped_live.load(std::memory_order_acquire);
+}
+
+bool wireguard_allows_admin(uint32_t station_lease, uint32_t local, uint32_t peer, std::string_view host) {
+  if (!station_lease || station_lease != desired_lease.load(std::memory_order_acquire))
+    return false;
+
+  // Inspect the live interface on the lwIP thread, serialized with reconnects.
+  // Wi-Fi wins overlapping routes, so also verify the return path to the client.
+  struct Check {
+    uint32_t lease, local, peer;
+    std::string_view host;
+    bool allowed{};
+  } check{station_lease, local, peer, host};
+  const auto on_core = [](void *arg) {
+    auto &request = *static_cast<Check *>(arg);
+    if (!connected_interface || request.lease != active_lease || Settings::wireguard_disable_requested() ||
+        esp_wireguard_peer_is_up(&context) != ESP_OK)
+      return;
+    const auto frame = lwip_ntohl(netif_ip4_addr(context.netif)->addr);
+    const ip4_addr_t client{lwip_htonl(request.peer)};
+    request.allowed = matches_wireguard_admin(request.local, request.peer, frame, request.host, settings) &&
+                      ip4_route(&client) == context.netif;
+  };
+  return tcpip_callback_wait(on_core, &check) == ERR_OK && check.allowed;
 }
 
 WireguardStatus wireguard_status() {
