@@ -209,7 +209,8 @@ void run(void *context) {
   for (;;) {
     const auto now = esp_timer_get_time();
     if (now >= read_preferences_at) {
-      const bool enabled = automatic_setting();
+      const auto prefs = Settings::scheduled_update_preferences();
+      const bool enabled = prefs && prefs->wifi_auto_update.value_or(true);
       if (enabled && !automatic && read_preferences_at)
         due = now;
       automatic = enabled;

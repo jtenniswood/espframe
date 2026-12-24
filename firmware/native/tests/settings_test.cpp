@@ -36,6 +36,7 @@ bool stock_initialized{};
 bool stock_opened{};
 std::map<std::string, std::string> stock_preferences;
 unsigned stock_reads{};
+unsigned settings_reads{};
 
 }  // namespace
 
@@ -66,6 +67,8 @@ esp_err_t nvs_open_from_partition(const char *partition, const char *name, int m
     return ESP_OK;
   }
   assert(std::string(partition) == "native_config" && std::string(name) == "player");
+  if (mode == NVS_READONLY)
+    ++settings_reads;
   *handle = mode;
   return ESP_OK;
 }
@@ -422,6 +425,38 @@ static void test_legacy_ota_migration() {
   assert(!Settings::convert_esphome_migration("{}", stock));
   stock.immich_url = "https://changed.test/api";
   assert(!Settings::convert_esphome_migration(snapshot, stock));
+}
+
+static void test_scheduled_update_preferences() {
+  using namespace espframe::native;
+  stored.clear();
+  stored_blobs.clear();
+  // Missing or invalid settings disable automatic updates until a valid read.
+  assert(!Settings::scheduled_update_preferences());
+  stored["settings_v1"] = R"({"firmware_updates":{"auto_update":true}})";
+  assert(!Settings::scheduled_update_preferences());
+  stored["settings_v1"] = R"({"ssid":"Test","password":"","immich_url":"https://photos.test","immich_key":"key"})";
+  const auto before = settings_reads;
+  // Both schedulers poll every 15 seconds, for 480 polls per hour.
+  for (int i = 0; i < 480; ++i)
+    assert(Settings::scheduled_update_preferences() == StockUpdatePreferences{});
+  assert(settings_reads == before + 1);
+
+  // Installation checks still read and validate the full document.
+  Settings fresh;
+  assert(fresh.read() && settings_reads == before + 2);
+  const auto changed = update_configuration(
+      R"({"values":{"auto_update":false,"update_frequency":"Weekly","c6_auto_update":true}})");
+  assert(!changed.error && !changed.restart_required);
+  const StockUpdatePreferences preferences{false, "Weekly", true};
+  assert(Settings::scheduled_update_preferences() == preferences);
+  fail_commit = true;
+  assert(update_configuration(R"({"values":{"c6_auto_update":false}})").error);
+  fail_commit = false;
+  const auto after_failure = settings_reads;
+  assert(Settings::scheduled_update_preferences() == preferences && settings_reads == after_failure + 1);
+  assert(Settings::reset(ResetMode::Factory));
+  assert(Settings::scheduled_update_preferences() == StockUpdatePreferences{});
 }
 
 int main() {
@@ -1685,4 +1720,5 @@ int main() {
   const auto *syncing_values = cJSON_GetObjectItemCaseSensitive(syncing_snapshot.get(), "values");
   assert(std::string_view(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(syncing_values, "sunrise"))).empty());
   assert(update_configuration(R"({"values":{"sunrise":"6:10 AM"}})").error);
+  test_scheduled_update_preferences();
 }

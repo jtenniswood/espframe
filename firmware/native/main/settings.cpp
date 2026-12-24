@@ -71,6 +71,7 @@ std::mutex storage_mutex;
 std::atomic<uint32_t> revision{};
 std::atomic<bool> wireguard_disable_saved{};
 std::optional<PhotoFeedSettings> published_feed;
+std::optional<StockUpdatePreferences> cached_update_preferences;
 
 bool load_string(nvs_handle_t storage, const char *key, std::string &value, size_t maximum) {
   size_t size = 0;
@@ -744,6 +745,9 @@ bool write(const char *json, bool clear_legacy) {
 }
 
 bool write_document(const cJSON *document, bool clear_legacy = false) {
+  // Every settings write passes through here under storage_mutex. Invalidate
+  // even on a failed write so the next poll checks the stored document.
+  cached_update_preferences.reset();
   const std::unique_ptr<char, decltype(&cJSON_free)> serialized(cJSON_PrintUnformatted(document), cJSON_free);
   if (!serialized || !write(serialized.get(), clear_legacy))
     return false;
@@ -1024,6 +1028,17 @@ bool Settings::read() {
 
 uint32_t Settings::storage_revision() {
   return revision.load(std::memory_order_acquire);
+}
+
+std::optional<StockUpdatePreferences> Settings::scheduled_update_preferences() {
+  const std::lock_guard lock(storage_mutex);
+  if (!cached_update_preferences) {
+    Settings settings;
+    if (!load(settings))
+      return {};
+    cached_update_preferences = std::move(settings.stock_update_preferences);
+  }
+  return cached_update_preferences;
 }
 
 bool Settings::wireguard_disable_requested() {
