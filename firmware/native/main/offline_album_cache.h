@@ -40,7 +40,8 @@ class OfflineAlbumCache {
                  std::string_view url, std::string_view key, uint32_t reset_epoch, uint32_t access_epoch = 0);
   void disable();
   bool service_card(bool allowed);
-  void service(std::optional<OfflineSyncSlot> local, bool connected, bool screen_off, bool background,
+  // True requests a short follow-up after a productive screen-off step.
+  bool service(std::optional<OfflineSyncSlot> local, bool connected, bool screen_off, bool background,
                std::span<uint8_t> scratch, const OfflineCachePreferences &preferences);
   std::optional<CaptureDateRange> playback_dates(std::optional<std::chrono::sys_days> today) const;
   std::optional<OfflinePhoto> next(PhotoOrientation orientation, CaptureDateRange dates);

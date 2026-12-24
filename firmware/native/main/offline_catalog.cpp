@@ -179,6 +179,7 @@ void OfflineCatalog::close() {
   if (this->active_)
     std::fclose(this->active_);
   this->active_ = nullptr;
+  this->next_record_ = max_photos;
   this->active_slot_ = -1;
   this->published_ = {};
 }
@@ -229,8 +230,14 @@ std::optional<OfflinePhoto> OfflineCatalog::photo(uint32_t index) {
     return {};
   const auto offset = header_size + static_cast<long>(index) * entry_size;
   std::array<uint8_t, entry_size> record;
-  if (std::fseek(this->active_, offset, SEEK_SET) != 0 || !read(this->active_, record))
+  // Keep stdio's read-ahead for scans and forward playback. A short
+  // read leaves the position uncertain, so even a retry must seek.
+  if ((index != this->next_record_ && std::fseek(this->active_, offset, SEEK_SET) != 0) ||
+      !read(this->active_, record)) {
+    this->next_record_ = max_photos;
     return {};
+  }
+  this->next_record_ = index + 1;
   return decode(record);
 }
 
@@ -337,6 +344,7 @@ bool OfflineCatalog::publish(uint32_t completed_minute, bool limited) {
     std::fclose(this->active_);
   this->active_ = file;
   this->active_slot_ = this->active_slot_ == 0 ? 1 : 0;
+  this->next_record_ = max_photos;
   this->published_ = *verified;
   this->scope_ = scope;
   return true;

@@ -28,6 +28,7 @@ const offlineLabels = Object.fromEntries(await Promise.all(['fr', 'he'].map(asyn
   return [language, labels]
 })))
 let offlineLanguage = 'fr'
+let compactOfflineReads = 0
 let offlineFormatStatus = 'idle'
 let needsOfflineFormat = false
 let offlineFormatRequests = 0
@@ -655,7 +656,8 @@ const browserTest = String.raw`
       window.confirm = originalConfirm
     }
     await fetch('/test/offline-language', { method: 'POST' })
-    await until(() => document.querySelector('[lang="he"][dir="rtl"] progress'), 'the right-to-left offline controls')
+    await until(() => document.querySelector('[lang="he"][dir="rtl"] h4')?.textContent === 'תמונות במצב לא מקוון',
+      'new Hebrew labels after French status-only polls')
     change(rotation(), '90')
     await until(async () => await savedValue('screen_rotation', '90') && await savedValue('portrait_pairing', false),
       'portrait rotation to turn portrait pairing off')
@@ -809,8 +811,11 @@ const server = createServer(async (req, res) => {
         return res.writeHead(202).end()
       }
       assert.equal(req.method, 'GET')
+      const hasLabels = req.headers['x-espframe-offline-labels'] === offlineLanguage
+      if (hasLabels) ++compactOfflineReads
       return json({
-        language: offlineLanguage, labels: offlineLabels[offlineLanguage], format_status: offlineFormatStatus,
+        language: offlineLanguage, labels: hasLabels ? undefined : offlineLabels[offlineLanguage],
+        format_status: offlineFormatStatus,
         card_state: offlineFormatStatus === 'failed' ? 'changed' : 'ready',
         card_action: offlineFormatStatus !== 'idle' ? 'format' : testedCard ? 'test' : 'probe',
         format_token: offlineFormatStatus === 'failed' ? '' : testedCard ? '5678' : '1234',
@@ -836,6 +841,7 @@ const server = createServer(async (req, res) => {
       return res.writeHead(204).end()
     case '/test/offline-language':
       assert.equal(req.method, 'POST')
+      assert.ok(compactOfflineReads > 0, 'progress polls should reuse the French labels')
       offlineLanguage = 'he'
       return res.writeHead(204).end()
     case '/test/immich-unreachable':

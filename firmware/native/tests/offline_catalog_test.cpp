@@ -92,6 +92,23 @@ int main() {
   assert(catalog.count() == 0 && catalog.bytes() == 0);
   assert(fs::exists(first));
 
+  // Alternate scans and jumps, then replace the file mid-scan. The
+  // next ordinal may match, but the new handle starts at its footer.
+  assert(catalog.begin(other_album));
+  for (uint64_t revision = 1; revision <= 64; ++revision) {
+    updated.revision = revision;
+    assert(catalog.append(updated));
+  }
+  assert(catalog.publish());
+  for (uint32_t index : {0, 1, 2, 32, 33, 63, 0, 0, 1})
+    assert(catalog.photo(index)->revision == index + 1);
+  catalog.open(other_album);
+  assert(catalog.photo(2)->revision == 3);
+  assert(catalog.photo(0)->revision == 1);
+  assert(catalog.begin(other_album) && catalog.append(updated) && catalog.append(original));
+  assert(catalog.publish());
+  assert(catalog.photo(1)->revision == original.revision);
+
   catalog.close();
   fs::remove_all(directory);
 }

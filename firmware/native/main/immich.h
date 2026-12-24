@@ -70,7 +70,8 @@ class ImmichSource {
 #if NATIVE_OFFLINE_PHOTOS
   void defer_offline_work() { this->offline_interrupted_ = true; }
   void allow_offline_work() { this->offline_interrupted_ = false; }
-  void service_offline(bool may_sync = true);
+  // True requests a short follow-up after a productive screen-off step.
+  bool service_offline(bool may_sync = true);
   uint32_t offline_generation() const { return this->offline_generation_.load(); }
   bool has_offline_photos() const {
     return active_offline_developer_features.load() &&

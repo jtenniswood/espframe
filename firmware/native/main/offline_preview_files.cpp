@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <charconv>
 #include <cinttypes>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -66,13 +67,20 @@ bool OfflinePreviewFiles::begin(const OfflinePhoto &photo, uint32_t byte_limit) 
   // An existing file belongs to a snapshot. Keep it intact while a newer
   // revision or a different preview is being downloaded.
   struct stat info{};
-  if (stat(this->destination_.c_str(), &info) == 0)
+  if (stat(this->destination_.c_str(), &info) == 0 || errno != ENOENT)
     return false;
 
-  const auto bucket = this->directory_ + "/" + std::string(photo.id.data(), 2);
-  if (mkdir(bucket.c_str(), 0700) != 0 &&
-      (stat(bucket.c_str(), &info) != 0 || !S_ISDIR(info.st_mode)))
-    return false;
+  // path_ validated the two hex digits. The worker owns these directories
+  // for the lifetime of the mount, even when it prunes individual files.
+  uint8_t index{};
+  std::from_chars(photo.id.data(), photo.id.data() + 2, index, 16);
+  if (!this->ready_buckets_[index]) {
+    const auto bucket = this->directory_ + "/" + std::string(photo.id.data(), 2);
+    if (mkdir(bucket.c_str(), 0700) != 0 &&
+        (stat(bucket.c_str(), &info) != 0 || !S_ISDIR(info.st_mode)))
+      return false;
+    this->ready_buckets_.set(index);
+  }
 
   this->writing_ = std::fopen(this->temporary_.c_str(), "wb");
   this->limit_ = std::min(OfflineCatalog::max_preview_bytes, byte_limit);
@@ -99,8 +107,11 @@ uint32_t OfflinePreviewFiles::finish() {
                       fsync(fileno(this->writing_)) == 0;
   const bool closed = std::fclose(this->writing_) == 0;
   this->writing_ = nullptr;
-  if (synced && closed && std::rename(this->temporary_.c_str(), this->destination_.c_str()) == 0)
-    return this->written_;
+  if (synced && closed) {
+    if (std::rename(this->temporary_.c_str(), this->destination_.c_str()) == 0)
+      return this->written_;
+    this->ready_buckets_.reset();
+  }
   std::remove(this->temporary_.c_str());
   return 0;
 }

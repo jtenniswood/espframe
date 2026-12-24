@@ -2,6 +2,7 @@
 
 #include "offline_catalog.h"
 
+#include <bitset>
 #include <span>
 
 namespace espframe::native {
@@ -32,6 +33,7 @@ class OfflinePreviewFiles {
   std::string directory_;
   std::string temporary_;
   std::string destination_;
+  std::bitset<256> ready_buckets_;
   std::FILE *writing_{};
   uint32_t limit_{};
   uint32_t written_{};

@@ -28,7 +28,7 @@ window.espframeNativeUrl = function (url) {
   return hasPath && url.endsWith("/api") ? url : url + "/api";
 };
 
-function watchAdminStatus(card, path, receive, interval, unavailable) {
+function watchAdminStatus(card, path, receive, interval, unavailable, headers) {
   let timer;
   let reading = false;
   let refreshRequested = false;
@@ -45,7 +45,7 @@ function watchAdminStatus(card, path, receive, interval, unavailable) {
     try {
       if (document.hidden || !card.offsetWidth) return;
       const response = await fetch(path, {
-        cache: "no-store", signal: AbortSignal.timeout(2500),
+        headers, cache: "no-store", signal: AbortSignal.timeout(2500),
       });
       if (response.ok) {
         const values = await response.json();
@@ -464,6 +464,7 @@ window.espframeOfflineControls = function (container) {
   const section = document.createElement("div");
   container.append(section);
 
+  const headers = {};
   let language;
   let strings = {};
   const translations = [];
@@ -636,6 +637,7 @@ window.espframeOfflineControls = function (container) {
     if (state.language && state.language !== language) {
       language = state.language;
       strings = state.labels || {};
+      if (state.labels) headers["X-Espframe-Offline-Labels"] = language;
       section.lang = language;
       section.dir = language === "he" ? "rtl" : "ltr";
       for (const update of translations) update();
@@ -722,7 +724,7 @@ window.espframeOfflineControls = function (container) {
     status.textContent = messages.join(" ");
   }, 2000, () => {
     if (heading.isConnected) status.textContent = text("unavailable", "Offline cache status is unavailable.");
-  });
+  }, headers);
 
   async function post(body) {
     busy = true;
@@ -734,7 +736,7 @@ window.espframeOfflineControls = function (container) {
     formatCard.disabled = true;
     save.disabled = true;
     try {
-      const response = await fetch(path, { method: "POST", body });
+      const response = await fetch(path, { method: "POST", headers, body });
       if (!response.ok) throw new Error("Offline album request failed");
       return true;
     } catch (_) {

@@ -956,11 +956,11 @@ void ImmichSource::apply_offline_catalogue_change_() {
   ++this->offline_generation_;
 }
 
-void ImmichSource::service_offline(bool may_sync) {
+bool ImmichSource::service_offline(bool may_sync) {
   if (may_sync && this->offline_.service_card(active_offline_developer_features.load())) {
     this->offline_available_ = this->offline_.count() != 0;
     this->apply_offline_catalogue_change_();
-    return;
+    return false;
   }
   this->apply_offline_catalogue_change_();
   const auto preferences = OfflineCachePreferences::unpack(active_offline_preferences.load());
@@ -971,11 +971,11 @@ void ImmichSource::service_offline(bool may_sync) {
       this->offline_.disable();
     this->offline_configured_ = false;
     this->apply_offline_catalogue_change_();
-    return;
+    return false;
   }
   if (this->offline_rejected_ || !this->load_offline_access_() || this->offline_access_.blocked()) {
     this->offline_available_ = false;
-    return;
+    return false;
   }
   const auto &feed = this->feed_();
   const auto revision = offline_preferences_revision.load();
@@ -1019,11 +1019,13 @@ void ImmichSource::service_offline(bool may_sync) {
                                                                                                feed.photo_source.mode == PhotoSourceMode::Memories
                                                                                                    ? memory_capacity : search_capacity}
                                                                         : std::span<uint8_t>{};
-  this->offline_.service(slot, connected, frame_status.read().screen == ScreenState::Asleep, may_sync, work, preferences);
+  const bool asleep = frame_status.read().screen == ScreenState::Asleep;
+  const bool follow_up = this->offline_.service(slot, connected, asleep, may_sync, work, preferences);
   if (this->offline_.take_key_revocation())
     this->observe_offline_access_(true);
   this->apply_offline_catalogue_change_();
   this->offline_available_ = !this->offline_rejected_ && this->offline_.count() != 0;
+  return follow_up;
 }
 
 ImmichSource::PrepareResult ImmichSource::prepare_offline_(SlideIndex slide, uint16_t *panel,

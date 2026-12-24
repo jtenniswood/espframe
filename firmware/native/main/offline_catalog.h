@@ -79,6 +79,7 @@ class OfflineCatalog {
   OfflineScope scope_{};
   int active_slot_{-1};
   std::FILE *active_{};
+  uint32_t next_record_{max_photos};  // Invalid until the first successful read.
   Snapshot published_{};
   std::FILE *writing_{};
   Snapshot pending_{};

@@ -860,12 +860,19 @@ esp_err_t offline_photos(httpd_req_t *request) {
       !cJSON_AddNumberToObject(result.get(), "card_free_mib", offline_photo_card_free_mib.load()))
     return send_configuration(request, nullptr);
   const auto language = saved.metadata.language < espframe_i18n_catalogue::LANGUAGE_COUNT ? saved.metadata.language : 0;
-  auto *labels = cJSON_AddObjectToObject(result.get(), "labels");
-  if (!labels || !cJSON_AddStringToObject(result.get(), "language", espframe_i18n_catalogue::LANGUAGES[language]))
+  const auto *code = espframe_i18n_catalogue::LANGUAGES[language];
+  if (!cJSON_AddStringToObject(result.get(), "language", code))
     return send_configuration(request, nullptr);
-  for (const auto &entry : espframe_i18n_catalogue::OFFLINE_ADMIN_STRINGS) {
-    if (!cJSON_AddStringToObject(labels, entry.key, entry.values[language]))
+  // The settings panel polls every two seconds. Only build the label
+  // catalogue for clients that don't already have the current language.
+  if (!header_is(request, "X-Espframe-Offline-Labels", code)) {
+    auto *labels = cJSON_AddObjectToObject(result.get(), "labels");
+    if (!labels)
       return send_configuration(request, nullptr);
+    for (const auto &entry : espframe_i18n_catalogue::OFFLINE_ADMIN_STRINGS) {
+      if (!cJSON_AddStringToObject(labels, entry.key, entry.values[language]))
+        return send_configuration(request, nullptr);
+    }
   }
   return send_configuration(request, result.get(), response_status);
 }

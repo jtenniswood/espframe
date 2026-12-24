@@ -52,6 +52,20 @@ int main() {
   assert(files.read(replacement, read) == preview.size());
   assert(!files.begin(photo));
 
+  // Reusing a verified bucket never permits overwriting a preview.
+  // A missing directory during publication invalidates the cached check.
+  auto other = photo;
+  other.id[0] = other.id[1] = 'f';
+  std::ofstream(path / "ff") << "unrelated";
+  assert(!files.begin(other) && fs::is_regular_file(path / "ff"));
+  fs::remove(path / "ff");
+  assert(files.begin(other) && files.write(preview));
+  assert(fs::remove(path / "ff"));
+  assert(files.finish() == 0 && !fs::exists(path / "STAGING.TMP"));
+  assert(files.begin(other) && files.write(preview) && files.finish() == preview.size());
+  assert(!files.begin(other) && files.read(other, read) == preview.size());
+  assert(files.read(photo, read) == preview.size());
+
   photo.bytes = 2;
   assert(files.read(photo, read) == 0);
   photo.id[0] = '/';

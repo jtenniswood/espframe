@@ -468,12 +468,18 @@ class SlideLoader {
     uint32_t source_revision{};
     constexpr int64_t tone_check_interval_us = 60'000'000;
 #if NATIVE_OFFLINE_PHOTOS
-    constexpr int64_t offline_period_ms = 200;
+    bool offline_follow_up = false;
 #endif
     int64_t next_tone_check = esp_timer_get_time() + tone_check_interval_us;
     const bool maintain_tone = !esphome_trial && loader.live_;
     Daylight tone_daylight{nullptr};
     while (true) {
+#if NATIVE_OFFLINE_PHOTOS
+      // Yield between individual steps and let a slide request wake us
+      // immediately. Only productive screen-off work earns a short wait.
+      const int64_t offline_period_ms = offline_follow_up ? 10 : 200;
+      offline_follow_up = false;
+#endif
       if (maintain_tone) {
         const auto remaining_ms = (next_tone_check - esp_timer_get_time() + 999) / 1000;
 #if NATIVE_OFFLINE_PHOTOS
@@ -499,7 +505,7 @@ class SlideLoader {
         }
       } else {
 #if NATIVE_OFFLINE_PHOTOS
-        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(offline_period_ms));
+        ulTaskNotifyTake(pdTRUE, std::max<TickType_t>(1, pdMS_TO_TICKS(offline_period_ms)));
 #else
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
 #endif
@@ -517,7 +523,7 @@ class SlideLoader {
           loader.source_.allow_offline_work();
           if (uxQueueMessagesWaiting(loader.requests_) == 0 &&
               !loader.pixel_work_deferred_.load(std::memory_order_acquire))
-            loader.source_.service_offline();
+            offline_follow_up = loader.source_.service_offline();
         }
 #endif
         continue;
