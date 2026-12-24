@@ -450,7 +450,8 @@ esp_err_t current(httpd_req_t *request) {
 }
 
 esp_err_t update(httpd_req_t *request) {
-  if (!authorize(request))
+  bool via_wireguard = false;
+  if (!authorize(request, default_content_policy, &via_wireguard))
     return ESP_OK;
   char mime[40]{};
   if (httpd_req_get_hdr_value_str(request, "Content-Type", mime, sizeof(mime)) != ESP_OK ||
@@ -471,11 +472,11 @@ esp_err_t update(httpd_req_t *request) {
     received += bytes;
   }
   body[received] = '\0';
+  const WireguardSettingsReply reply(via_wireguard ? httpd_req_to_sockfd(request) : -1);
   const auto previous_ntp_revision = ntp_settings_revision.load(std::memory_order_relaxed);
   bool restart_required = false;
   if (std::memchr(body.get(), '\0', received) || !Settings::save_playback(body.get(), &restart_required))
     return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Check the Immich connection and playback settings.");
-  apply_wireguard_disable();
   if (restart_required && esp_timer_start_once(restart_timer, 800'000) != ESP_OK)
     return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "Saved. Restart the frame to apply settings.");
   if (!restart_required && previous_ntp_revision != ntp_settings_revision.load(std::memory_order_relaxed))
@@ -837,7 +838,8 @@ esp_err_t change_screen(httpd_req_t *request) {
 }
 
 esp_err_t save_configuration(httpd_req_t *request) {
-  if (!authorize(request))
+  bool via_wireguard = false;
+  if (!authorize(request, default_content_policy, &via_wireguard))
     return ESP_OK;
   if (!same_origin(request))
     return configuration_reply(request, {"403 Forbidden", "invalid_origin", {}});
@@ -858,10 +860,9 @@ esp_err_t save_configuration(httpd_req_t *request) {
   const auto json = decode_configuration_form(form);
   if (!json)
     return configuration_reply(request, {"400 Bad Request", "invalid_configuration", {}});
+  const WireguardSettingsReply reply(via_wireguard ? httpd_req_to_sockfd(request) : -1);
   const auto previous_ntp_revision = ntp_settings_revision.load(std::memory_order_relaxed);
   const auto result = update_configuration(json->c_str());
-  if (!result.error)
-    apply_wireguard_disable();
   if (!result.error && result.restart_required && esp_timer_start_once(restart_timer, 800'000) != ESP_OK)
     return configuration_reply(request, {"500 Internal Server Error", "restart_required", {}});
   if (!result.error && !result.restart_required &&

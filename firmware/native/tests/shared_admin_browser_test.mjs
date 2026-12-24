@@ -555,6 +555,35 @@ const browserTest = String.raw`
       throw new Error('Live settings refresh closed an open panel')
     }
     await until(() => document.title.includes('Hallway'), 'the remote frame name after restart')
+    const banner = document.querySelector('.banner')
+    const originalFetch = window.fetch
+    const originalConfirm = window.confirm
+    window.confirm = () => true
+    for (const failure of ['offline', 'timeout', 'truncated', 'rejected']) {
+      const control = setting(openCard('Connection'), 'Connect through WireGuard')
+      await until(() => control.closest('.wireguard').querySelector('#wireguard-status').textContent.includes('Connected'),
+        'WireGuard status before ' + failure)
+      let attempts = 0
+      window.fetch = async (path, options) => {
+        if (path !== '/espframe/api/v1/configuration' || options?.method !== 'POST') return originalFetch(path, options)
+        ++attempts
+        if (failure === 'rejected') return new Response('{}', { status: 422 })
+        if (failure === 'truncated') return new Response('{"status":')
+        if (failure === 'timeout') throw new DOMException('Timeout', 'AbortError')
+        throw new TypeError('Network error')
+      }
+      banner.textContent = ''
+      control.click()
+      const rejected = failure === 'rejected'
+      await until(() => banner.textContent.includes(rejected ? 'Failed to save setting' : 'Check WireGuard in Settings over Wi-Fi'),
+        'disconnect feedback for ' + failure)
+      if (setting(openCard('Connection'), 'Connect through WireGuard').getAttribute('aria-checked') !== 'true')
+        throw new Error('Unconfirmed disconnect did not restore the switch after ' + failure)
+      if (attempts !== 1 || banner.getAttribute('role') !== (rejected ? 'alert' : 'status'))
+        throw new Error('Incorrect disconnect handling for ' + failure)
+    }
+    window.fetch = originalFetch
+    window.confirm = originalConfirm
     const liveVpnSwitch = setting(openCard('Connection'), 'Connect through WireGuard')
     const liveVpn = liveVpnSwitch.closest('.wireguard')
     const liveBadge = liveVpn.querySelector('#wireguard-status')
@@ -575,6 +604,8 @@ const browserTest = String.raw`
     await until(async () => await savedValue('wireguard_enabled', false) &&
       badgeHidden(liveBadge) && badgeHidden(wireguardHeaderBadge()) && getComputedStyle(liveNotice).display === 'none',
       'the tunnel to disconnect and the restart notice to clear')
+    await until(() => banner.textContent.includes('WireGuard is off') && banner.getAttribute('role') === 'status',
+      'Wi-Fi reconnection guidance after an acknowledged disconnect')
     const afterWireguard = setting(openCard('Connection'), 'Connect through Tailscale')
     await until(() => afterWireguard.getAttribute('aria-disabled') === 'false', 'live WireGuard disconnect to unlock Tailscale')
     afterWireguard.click()

@@ -10,6 +10,7 @@
 #include "esp_wireguard.h"
 #include "lwip/dns.h"
 #include "lwip/ip4.h"
+#include "lwip/sockets.h"
 #include "lwip/tcpip.h"
 
 #include <algorithm>
@@ -32,6 +33,7 @@ wireguard_ctx_t context = ESP_WIREGUARD_CONTEXT_DEFAULT();
 std::atomic<uint32_t> desired_lease{};
 std::atomic<bool> callback_pending{};
 std::atomic<bool> stopped_live{};
+std::atomic<bool> reply_pending{};
 uint32_t active_lease{};
 bool connected_interface{};
 int64_t next_diagnostic{};
@@ -123,7 +125,8 @@ bool start_interface() {
 
 void poll_on_core(void *) {
   if (Settings::wireguard_disable_requested()) {
-    stop_on_core(nullptr);
+    if (!reply_pending.load(std::memory_order_acquire))
+      stop_on_core(nullptr);
     callback_pending.store(false, std::memory_order_release);
     return;
   }
@@ -188,7 +191,18 @@ void poll_wireguard(uint32_t station_lease) {
     callback_pending.store(false, std::memory_order_release);
 }
 
-void apply_wireguard_disable() {
+WireguardSettingsReply::WireguardSettingsReply(int tunnel_socket) {
+  if (tunnel_socket < 0)
+    return;
+  reply_pending.store(true, std::memory_order_release);
+  // HTTPD sends the headers and body separately. Don't leave the small
+  // response body waiting for an ACK when we take the route down.
+  const int enabled = 1;
+  setsockopt(tunnel_socket, IPPROTO_TCP, TCP_NODELAY, &enabled, sizeof(enabled));
+}
+
+WireguardSettingsReply::~WireguardSettingsReply() {
+  reply_pending.store(false, std::memory_order_release);
   // The regular Wi-Fi poll retries if the lwIP callback queue is full.
   if (Settings::wireguard_disable_requested() && wireguard_status().running)
     tcpip_try_callback(stop_on_core, nullptr);

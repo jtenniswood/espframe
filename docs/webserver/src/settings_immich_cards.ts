@@ -309,6 +309,22 @@
       details: panel,
       onChange: function () {
         updateWireguardStatus(tunnelStatus, header?.wireguard);
+        nativeAdminOnly: if (viaWireguard && !S.wireguard_enabled) {
+          // A lost reply is inconclusive when this write removes our own route.
+          saveSettingValues({ wireguard_enabled: false }).then(function () {
+            saved();
+            showBanner("WireGuard is off. Reconnect to Settings over Wi-Fi.", "info", 0);
+          }, function (error) {
+            if (error instanceof EspframeApiError && (error.kind === "offline" || error.kind === "timeout" ||
+                (error.status === 200 && error.message === "invalid_server_response"))) {
+              showBanner("No confirmation received. Check WireGuard in Settings over Wi-Fi.", "info", 0);
+              renderSettingsAfterEditing();
+              return;
+            }
+            reportSettingSaveFailure();
+          });
+          return;
+        }
         saveSetting("wireguard_enabled", !!S.wireguard_enabled).then(function () {
           saved();
           nativeAdminOnly: if (refreshWireguardStatus) refreshWireguardStatus();
