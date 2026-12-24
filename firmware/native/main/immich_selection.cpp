@@ -14,13 +14,51 @@ namespace {
 
 using Json = std::unique_ptr<cJSON, decltype(&cJSON_Delete)>;
 
-Json parse_json(std::string_view json) {
+Json take_json_value(std::string_view &json) {
   const char *end{};
   Json result(cJSON_ParseWithLengthOpts(json.data(), json.size(), &end, false), cJSON_Delete);
-  if (result && std::string_view(end, json.data() + json.size() - end).find_first_not_of(" \t\r\n") !=
-                    std::string_view::npos)
+  if (result)
+    json.remove_prefix(end - json.data());
+  return result;
+}
+
+Json parse_json(std::string_view json) {
+  auto result = take_json_value(json);
+  if (result && json.find_first_not_of(" \t\r\n") != json.npos)
     result.reset();
   return result;
+}
+
+// /search/random returns an array. Keep just one asset's cJSON tree live
+// alongside the HTTP buffer, even when the response includes full EXIF.
+template <typename Visit>
+bool visit_random_search(std::string_view json, Visit visit) {
+  constexpr std::string_view bom = "\xef\xbb\xbf";
+  if (json.starts_with(bom))
+    json.remove_prefix(bom.size());
+  const auto take = [&](char token) {
+    const auto pos = json.find_first_not_of(" \t\r\n");
+    if (pos == json.npos || json[pos] != token)
+      return false;
+    json.remove_prefix(pos + 1);
+    return true;
+  };
+  if (!take('['))
+    return false;
+  if (!take(']')) {
+    do {
+      // cJSON would accept a byte order mark at the start of each value.
+      if (json.starts_with(bom))
+        return false;
+      const auto record = take_json_value(json);
+      if (!record)
+        return false;
+      visit(record.get());
+    } while (take(','));
+    if (!take(']'))
+      return false;
+  }
+  return json.find_first_not_of(" \t\r\n") == json.npos;
 }
 
 std::optional<std::chrono::sys_days> read_day(const char *date) {
@@ -230,31 +268,41 @@ PhotoSearchRequest make_filtered_photo_search(size_t count, const PhotoFilters &
 PhotoSearchResult parse_photo_search(std::string_view json, size_t limit, bool paged, bool favorites_only,
                                      CaptureDateRange dates, bool exclude_favorites, PhotoOrientation orientation) {
   PhotoSearchResult result;
-  const auto document = parse_json(json);
-  const auto *assets = paged ? cJSON_GetObjectItemCaseSensitive(document.get(), "assets") : nullptr;
-  const auto *items = paged ? cJSON_GetObjectItemCaseSensitive(assets, "items") : document.get();
-  if (!cJSON_IsArray(items))
-    return result;
-
-  result.valid = true;
-  result.next_page = paged ? next_metadata_page(assets) : 0;
   auto &photos = result.photos;
   photos.reserve(limit);
-  const cJSON *record;
-  cJSON_ArrayForEach(record, items) {
+  const auto consider = [&](const cJSON *record) {
     if (photos.size() == limit)
-      break;
+      return;
     if (favorites_only && !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(record, "isFavorite")))
-      continue;
+      return;
     if (exclude_favorites && !cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(record, "isFavorite")))
-      continue;
+      return;
     if (const auto *visibility = get_text(record, "visibility"); visibility && std::string_view(visibility) != "timeline")
-      continue;
+      return;
     const auto photo = read_asset(record);
     if (photo && photo->may_match_orientation(orientation) && dates.includes(photo->metadata.capture_day) &&
         std::none_of(photos.begin(), photos.end(), [&](const ImmichPhoto &prev) { return prev.id == photo->id; }))
       photos.push_back(*photo);
+  };
+
+  if (paged) {
+    const auto document = parse_json(json);
+    const auto *assets = cJSON_GetObjectItemCaseSensitive(document.get(), "assets");
+    const auto *items = cJSON_GetObjectItemCaseSensitive(assets, "items");
+    if (!cJSON_IsArray(items))
+      return {};
+    result.next_page = next_metadata_page(assets);
+    const cJSON *record;
+    cJSON_ArrayForEach(record, items) {
+      if (photos.size() == limit)
+        break;
+      consider(record);
+    }
+  } else if (!visit_random_search(json, consider)) {
+    // Never publish a partial batch, even if we reached the limit early.
+    return {};
   }
+  result.valid = true;
   return result;
 }
 
