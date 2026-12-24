@@ -17,8 +17,11 @@ enum class Type : uint8_t { State = 1, Error = 2, Command = 3, Result = 4 };
 enum class Command : uint8_t { Wifi = 1, State = 2, Info = 3, Scan = 4, NetworkState = 7 };
 enum class Read { Partial, Complete, Invalid };
 
-struct Packet {
-  std::array<uint8_t, payload_offset + max_payload + 2> bytes{};
+// State and error replies need only one payload byte. Keep their stack
+// buffers small while using the same framing and checksum as full packets.
+template<size_t Capacity = max_payload> struct Packet {
+  static_assert(Capacity <= max_payload);
+  std::array<uint8_t, payload_offset + Capacity + 2> bytes{};
   size_t size{};
 };
 
@@ -56,7 +59,10 @@ class Reader {
   size_t length_{};
 };
 
-inline void finish_packet(Packet &packet, Type type, uint8_t length) {
+template<size_t Capacity>
+inline void finish_packet(Packet<Capacity> &packet, Type type, uint8_t length) {
+  if (length > Capacity)
+    return;
   std::copy(header.begin(), header.end(), packet.bytes.begin());
   packet.bytes[7] = static_cast<uint8_t>(type);
   packet.bytes[8] = length;
@@ -66,17 +72,18 @@ inline void finish_packet(Packet &packet, Type type, uint8_t length) {
   packet.size = end + 2;
 }
 
-inline Packet encode(Type type, std::span<const uint8_t> payload) {
-  Packet packet;
-  if (payload.size() > max_payload)
+template<size_t Capacity = max_payload>
+inline Packet<Capacity> encode(Type type, std::span<const uint8_t> payload) {
+  Packet<Capacity> packet;
+  if (payload.size() > Capacity)
     return packet;
   std::copy(payload.begin(), payload.end(), packet.bytes.begin() + payload_offset);
   finish_packet(packet, type, payload.size());
   return packet;
 }
 
-inline Packet result(Command command, std::initializer_list<std::string_view> fields) {
-  Packet packet;
+inline Packet<> result(Command command, std::initializer_list<std::string_view> fields) {
+  Packet<> packet;
   const auto payload = std::span(packet.bytes).subspan<payload_offset, max_payload>();
   payload[0] = static_cast<uint8_t>(command);
   size_t length = 2;

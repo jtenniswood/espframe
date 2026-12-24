@@ -15,12 +15,12 @@ using improv::Type;
 enum class State : uint8_t { Ready = 2, Provisioning = 3, Provisioned = 4 };
 enum class Error : uint8_t { None, Invalid, Unsupported, UnableToConnect, Internal = 0xff };
 
-void send(const improv::Packet &packet) {
+template<size_t Capacity> void send(const improv::Packet<Capacity> &packet) {
   if (packet.size)
     uart_write_bytes(UART_NUM_0, packet.bytes.data(), packet.size);
 }
 
-void single(Type type, uint8_t value) { send(improv::encode(type, {&value, 1})); }
+void single(Type type, uint8_t value) { send(improv::encode<1>(type, {&value, 1})); }
 void error(Error value) { single(Type::Error, static_cast<uint8_t>(value)); }
 
 auto settings_url(NativeNetwork::Address address) {
@@ -30,6 +30,11 @@ auto settings_url(NativeNetwork::Address address) {
     std::snprintf(url.data(), url.size(), "http://" IPSTR "/", IP2STR(&ip));
   }
   return url;
+}
+
+void send_url(Command command, NativeNetwork::Address address) {
+  const auto url = settings_url(address);
+  send(url[0] ? improv::result(command, {url.data()}) : improv::result(command, {}));
 }
 
 }  // namespace
@@ -46,15 +51,13 @@ bool ImprovSerial::consume(uint8_t byte, bool line_start, int64_t now_us) {
   return true;
 }
 
-void ImprovSerial::state_() {
-  const auto state = pending_ == NativeNetwork::Request::Provision ? State::Provisioning
-                     : network_.address().ipv4 ? State::Provisioned : State::Ready;
+NativeNetwork::Address ImprovSerial::state_() {
+  // The state and any following URL must describe the same network snapshot.
+  const bool provisioning = pending_ == NativeNetwork::Request::Provision;
+  const auto address = provisioning ? NativeNetwork::Address{} : network_.address();
+  const auto state = provisioning ? State::Provisioning : address.ipv4 ? State::Provisioned : State::Ready;
   single(Type::State, static_cast<uint8_t>(state));
-}
-
-void ImprovSerial::send_url_(Command command) {
-  const auto url = settings_url(network_.address());
-  send(url[0] ? improv::result(command, {url.data()}) : improv::result(command, {}));
+  return address;
 }
 
 void ImprovSerial::command_(std::span<const uint8_t> payload) {
@@ -82,9 +85,8 @@ void ImprovSerial::command_(std::span<const uint8_t> payload) {
       return;
     }
     case Command::State:
-      state_();
-      if (pending_ != NativeNetwork::Request::Provision && network_.address().ipv4)
-        send_url_(Command::State);
+      if (const auto address = state_(); address.ipv4)
+        send_url(Command::State, address);
       return;
     case Command::Info: {
       char firmware[] = "Native Espframe V0";
@@ -119,9 +121,9 @@ void ImprovSerial::poll(int64_t now_us) {
     return;
   pending_.reset();
   if (reply.request == NativeNetwork::Request::Provision) {
-    state_();
+    const auto address = state_();
     if (reply.success)
-      send_url_(Command::Wifi);
+      send_url(Command::Wifi, address);
     else
       error(Error::UnableToConnect);
   } else {

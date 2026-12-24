@@ -42,6 +42,17 @@ int main() {
   const auto end = result(Command::Scan, {});
   assert(end.bytes[8] == 2 && end.bytes[9] == 4 && end.bytes[10] == 0);
 
+  for (const auto type : {Type::State, Type::Error}) {
+    for (unsigned value = 0; value <= UINT8_MAX; ++value) {
+      const auto byte = static_cast<uint8_t>(value);
+      const auto compact = encode<1>(type, {&byte, 1});
+      const auto standard = encode(type, {&byte, 1});
+      assert(compact.size == compact.bytes.size() && compact.size == standard.size);
+      assert(std::equal(compact.bytes.begin(), compact.bytes.end(), standard.bytes.begin()));
+    }
+  }
+  assert(encode<1>(Type::State, state_payload).size == 0);
+
   const auto fields = result(Command::Info, {"", std::string_view("a\0b", 3), ""});
   const std::array<uint8_t, 8> info_payload{3, 6, 0, 3, 'a', 0, 'b', 0};
   const auto info = encode(Type::Result, info_payload);
