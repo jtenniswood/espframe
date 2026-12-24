@@ -330,11 +330,11 @@ void verify_hardware(const char *baseline_path, const char *progressive_path, co
   dma_allocations_fail = false;
   short_output = true;
   assert(decoded.decode(baseline.data(), baseline.size(), {}, &hardware) == Decode::Ready);
-  assert(!decoded.hardware_jpeg() && hardware_calls == 3 && engine_creates == 1);
+  assert(!hardware.disabled() && !decoded.hardware_jpeg() && hardware_calls == 3 && engine_creates == 1);
   short_output = false;
   force_timeout = true;
   assert(decoded.decode(baseline.data(), baseline.size(), {}, &hardware) == Decode::Ready);
-  assert(!decoded.hardware_jpeg() && hardware_calls == 4);
+  assert(hardware.disabled() && !decoded.hardware_jpeg() && hardware_calls == 4);
   force_timeout = false;
   assert(decoded.decode(baseline.data(), baseline.size(), {}, &hardware) == Decode::Ready);
   assert(!decoded.hardware_jpeg() && hardware_calls == 4 && engine_creates == 1);

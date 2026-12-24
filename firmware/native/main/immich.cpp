@@ -576,12 +576,16 @@ ImmichSource::PreviewStatus ImmichSource::load_preview_(const AssetId &id, Decod
     const auto start = esp_timer_get_time();
     const auto result = decode(cached.data(), cached.size());
     if (result == DecodedPreview::Result::Ready) {
-      this->previews_.remember(id, cached);
+      this->previews_.remember(id, cached, preview.hardware_jpeg());
       ESP_LOGI(tag, "Preview prepared from memory, bytes=%zu decode_us=%" PRId64 " hardware_jpeg=%d",
                cached.size(), esp_timer_get_time() - start, preview.hardware_jpeg());
       return PreviewStatus::Ready;
     }
-    if (result == DecodedPreview::Result::NoMemory || result == DecodedPreview::Result::Interrupted)
+    if (result == DecodedPreview::Result::NoMemory) {
+      this->previews_.note_decode_memory_pressure(id);
+      return PreviewStatus::Retry;
+    }
+    if (result == DecodedPreview::Result::Interrupted)
       return PreviewStatus::Retry;
     if (result == DecodedPreview::Result::OrientationMismatch)
       return PreviewStatus::Missing;
@@ -628,7 +632,7 @@ ImmichSource::PreviewStatus ImmichSource::load_preview_(const AssetId &id, Decod
         this->previews_.remember_interrupted(id, bytes);
         return PreviewStatus::Retry;
       }
-      this->previews_.remember(id, bytes);
+      this->previews_.remember(id, bytes, preview.hardware_jpeg());
       ESP_LOGI(tag, "Preview prepared, bytes=%zu fetch_us=%" PRId64 " decode_us=%" PRId64 " hardware_jpeg=%d",
                length, decode_us - request_us, esp_timer_get_time() - decode_us, preview.hardware_jpeg());
       return PreviewStatus::Ready;
@@ -971,14 +975,18 @@ ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *pa
   const bool thumbnail_pair = seed.portrait && frame.companion[0] != '\0';
   // The all-pairs replay is a fixed comparison. The adaptive player can
   // stage single photos whose layout needs no companion lookup.
-  const bool thumbnail_single = frame.companion[0] == '\0' && (!trial_replay_staged_detail || SWIPE_TRIAL_REPLAY_EDGE_DETAIL) &&
-                                  seed.can_stage_unpaired(feed_().photo_orientation, allows_pairing);
-  // A prepared image already supplies full detail. If the service couldn't
-  // deliver it, keep the usual fast refill available from Immich.
+  constexpr bool stage_all_pairs = trial_replay_staged_detail && !SWIPE_TRIAL_REPLAY_EDGE_DETAIL;
+  const bool thumbnail_single = frame.companion[0] == '\0' && !stage_all_pairs &&
+                                seed.can_stage_unpaired(feed_().photo_orientation, allows_pairing);
   const bool can_stage = !prepared && new_position && !remembered && seed.orientation_known &&
                          (thumbnail_pair || thumbnail_single);
+  // On a repeat from a small library, render cached JPEGs at full detail
+  // instead of downloading thumbnails. Keep speculative promotion unchanged.
+  const bool stage_thumbnail = preparation == Preparation::AllowThumbnail && can_stage &&
+                               (stage_all_pairs || jpeg_.disabled() ||
+                                !previews_.can_skip_thumbnails(frame.primary, frame.companion, pairs_only));
   const auto thumbnail_orientation = seed.portrait ? PhotoOrientation::Portrait : PhotoOrientation::Landscape;
-  if (preparation == Preparation::AllowThumbnail && can_stage) {
+  if (stage_thumbnail) {
     DecodedPreview left, right;
     const auto target = thumbnail_pair ? PreviewTarget::PairPane : PreviewTarget::Slide;
     // Both IDs are known. Share the same background slot as full previews
