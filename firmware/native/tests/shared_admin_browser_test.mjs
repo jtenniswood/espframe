@@ -1,34 +1,13 @@
 import { runInNewContext } from 'node:vm'
 import assert from 'node:assert/strict'
-import { execFileSync, spawn } from 'node:child_process'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { spawn } from 'node:child_process'
+import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { gunzipSync } from 'node:zlib'
+import { pack } from './pack_admin_fixture.mjs'
 
 const web = '../main/web/'
 const load = path => readFile(new URL(path, import.meta.url), 'utf8')
-// Exercise the firmware packer for both card variants. The browser test
-// includes the optional Tailscale controls.
-async function pack(...sources) {
-  const dir = await mkdtemp(join(tmpdir(), 'espframe-admin-'))
-  try {
-    const output = join(dir, 'script.js.gz')
-    execFileSync('python3', ['../tools/pack_admin_script.py', output, ...sources], {
-      cwd: fileURLToPath(new URL('../main/', import.meta.url)),
-    })
-    const bytes = await readFile(output)
-    const original = (await Promise.all(sources.map(path => load('../main/' + path)))).join('\n')
-    assert.equal(gunzipSync(bytes).toString(), original)
-    assert.ok(bytes.length < Buffer.byteLength(original))
-    return bytes
-  } finally {
-    await rm(dir, { recursive: true })
-  }
-}
-
 const [html, bundle, cards, css, standardCards] = await Promise.all([
   load(web + 'admin_preview.html'),
   pack('web/admin/app.js'),

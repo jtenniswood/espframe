@@ -55,8 +55,8 @@ extern const char admin_app_start[] asm("_binary_admin_app_js_gz_start");
 extern const char admin_app_end[] asm("_binary_admin_app_js_gz_end");
 extern const char shared_page_start[] asm("_binary_native_settings_html_start");
 extern const char shared_page_end[] asm("_binary_native_settings_html_end");
-extern const char shared_app_start[] asm("_binary_shared_settings_js_start");
-extern const char shared_app_end[] asm("_binary_shared_settings_js_end");
+extern const char shared_app_start[] asm("_binary_shared_settings_js_gz_start");
+extern const char shared_app_end[] asm("_binary_shared_settings_js_gz_end");
 extern const char shared_style_start[] asm("_binary_style_css_start");
 extern const char shared_style_end[] asm("_binary_style_css_end");
 extern const char native_style_start[] asm("_binary_native_settings_css_start");
@@ -273,7 +273,7 @@ esp_err_t redirect_to_admin(httpd_req_t *request) {
   httpd_resp_set_hdr(request, "Location", "/admin");
   return httpd_resp_send(request, nullptr, 0);
 }
-esp_err_t shared_app(httpd_req_t *request) { return serve(request, "text/javascript", shared_app_start, shared_app_end); }
+esp_err_t shared_app(httpd_req_t *request) { return serve_admin_script(request, shared_app_start, shared_app_end); }
 esp_err_t shared_style(httpd_req_t *request) {
   if (hotspot_socket(request))
     return recovery_asset(request, "text/css", shared_style_start, shared_style_end);

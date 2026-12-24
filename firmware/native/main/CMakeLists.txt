@@ -45,7 +45,7 @@ idf_component_register(
                   esp_driver_uart esp_event esp_http_client esp_http_server esp_netif esp_wifi mbedtls nvs_flash
                   app_update bootloader_support esp_app_format libjpeg-turbo-esp32 libwebp-esp32 home_assistant lwip
                   esphome__libsodium
-    EMBED_TXTFILES web/native_settings.html web/native_settings.css web/shared_settings.js
+    EMBED_TXTFILES web/native_settings.html web/native_settings.css
                    web/admin_preview.html
                    web/recovery.html web/recovery.css web/recovery.js
                    "${repo_root}/docs/public/webserver/style.css"
@@ -133,6 +133,7 @@ function(embed_admin_script output)
 endfunction()
 embed_admin_script(admin_cards.js.gz ${admin_cards})
 embed_admin_script(admin_app.js.gz web/admin/app.js)
+embed_admin_script(shared_settings.js.gz web/shared_settings.js)
 
 add_custom_command(
     OUTPUT "${panel_init}"
