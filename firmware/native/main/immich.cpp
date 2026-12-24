@@ -518,23 +518,21 @@ bool ImmichSource::needs_caption_details_(const PhotoMetadata &metadata) const {
   return !metadata.location_known && (captions.show_location || (captions.show_date && !metadata.capture_day));
 }
 
-void ImmichSource::complete_caption_details_(PhotoSlide &frame) {
-  if (!this->needs_caption_details_(frame.metadata) || !online_() || !allocate_download_())
-    return;
+bool ImmichSource::complete_caption_details_(PhotoSlide &frame) {
+  if (!online_() || !allocate_download_())
+    return false;
   // Search responses can omit EXIF. Keep detail requests bounded so the
   // displayed photo and its available caption can remain on screen.
   size_t length = 0;
   const auto path = std::string("/assets/") + frame.primary.data();
-  if (this->fetch_(path, {}, search_capacity, length, esp_timer_get_time() + 350'000, false) != 200)
-    return;
+  if (this->fetch_(path, {}, search_capacity, length, esp_timer_get_time() + 350'000, false) != 200 || cancelled_)
+    return false;
   const auto photo = parse_photo_asset({reinterpret_cast<const char *>(this->encoded_), length});
-  if (!photo || photo->id != frame.primary)
-    return;
-  frame.metadata.city = photo->metadata.city;
-  frame.metadata.country = photo->metadata.country;
-  frame.metadata.location_known = true;
-  if (!frame.metadata.capture_day)
-    frame.metadata.capture_day = photo->metadata.capture_day;
+  // A caption request may be updating history in place. Commit only a
+  // matching result that was not cancelled during parsing.
+  if (!photo || photo->id != frame.primary || cancelled_)
+    return false;
+  return frame.apply_caption_details(photo->metadata, feed_().metadata);
 }
 
 ImmichSource::PreviewStatus ImmichSource::load_preview_(const AssetId &id, DecodedPreview &preview,
@@ -576,12 +574,16 @@ ImmichSource::PreviewStatus ImmichSource::load_preview_(const AssetId &id, Decod
     const auto start = esp_timer_get_time();
     const auto result = decode(cached.data(), cached.size());
     if (result == DecodedPreview::Result::Ready) {
-      this->previews_.remember(id, cached);
+      this->previews_.remember(id, cached, preview.hardware_jpeg());
       ESP_LOGI(tag, "Preview prepared from memory, bytes=%zu decode_us=%" PRId64 " hardware_jpeg=%d",
                cached.size(), esp_timer_get_time() - start, preview.hardware_jpeg());
       return PreviewStatus::Ready;
     }
-    if (result == DecodedPreview::Result::NoMemory || result == DecodedPreview::Result::Interrupted)
+    if (result == DecodedPreview::Result::NoMemory) {
+      this->previews_.note_decode_memory_pressure(id);
+      return PreviewStatus::Retry;
+    }
+    if (result == DecodedPreview::Result::Interrupted)
       return PreviewStatus::Retry;
     if (result == DecodedPreview::Result::OrientationMismatch)
       return PreviewStatus::Missing;
@@ -628,7 +630,7 @@ ImmichSource::PreviewStatus ImmichSource::load_preview_(const AssetId &id, Decod
         this->previews_.remember_interrupted(id, bytes);
         return PreviewStatus::Retry;
       }
-      this->previews_.remember(id, bytes);
+      this->previews_.remember(id, bytes, preview.hardware_jpeg());
       ESP_LOGI(tag, "Preview prepared, bytes=%zu fetch_us=%" PRId64 " decode_us=%" PRId64 " hardware_jpeg=%d",
                length, decode_us - request_us, esp_timer_get_time() - decode_us, preview.hardware_jpeg());
       return PreviewStatus::Ready;
@@ -845,12 +847,19 @@ void ImmichSource::describe_slide_(PendingPresentation &presentation, const Phot
   presentation.caption_details = needs_caption_details_(metadata);
 }
 
+void ImmichSource::describe_cached_caption_(PendingPresentation &presentation, const PhotoMetadata &metadata,
+                                            ScreenRotation rotation) const {
+  presentation.thumbnail = false;
+  presentation.thumbnail_pair = false;
+  presentation.paired = false;
+  const auto local = feed_().metadata.needs_time() ? local_clock_time(std::time(nullptr)) : std::nullopt;
+  describe_slide_(presentation, metadata, rotation, local);
+}
+
 ImmichSource::PendingPresentation ImmichSource::describe_cached_slide(SlideIndex slide, ScreenRotation rotation) {
   PendingPresentation presentation;
-  if (const auto *frame = history_.find(slide)) {
-    const auto local = feed_().metadata.needs_time() ? local_clock_time(std::time(nullptr)) : std::nullopt;
-    describe_slide_(presentation, frame->metadata, rotation, local);
-  }
+  if (const auto *frame = history_.find(slide))
+    describe_cached_caption_(presentation, frame->metadata, rotation);
   return presentation;
 }
 
@@ -869,6 +878,21 @@ ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *pa
   const bool new_position = slide == this->history_.next();
   auto *existing = this->history_.find(slide);
   const bool remembered = existing != nullptr && existing->primary[0] != '\0';
+  if (preparation == Preparation::CaptionOnly) {
+    // The display already owns the photo. A caption request has no destination
+    // pixels, even when an interrupted request already populated the history.
+    if (!remembered)
+      return PrepareResult::NextCandidate;
+    if (this->needs_caption_details_(existing->metadata)) {
+      const bool changed = this->complete_caption_details_(*existing);
+      if (this->cancelled_)
+        return PrepareResult::Retry;
+      if (!changed)
+        return PrepareResult::NextCandidate;
+    }
+    describe_cached_caption_(presentation, existing->metadata, rotation);
+    return this->cancelled_ ? PrepareResult::Retry : PrepareResult::Ready;
+  }
   if (replacement && !remembered)
     return PrepareResult::NextCandidate;
   if (!new_position && existing == nullptr)
@@ -876,9 +900,8 @@ ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *pa
   const bool allows_pairing = !portrait_screen(rotation) && this->feed_().pairs_portraits();
   const bool reframing_pair = replacement && allows_pairing && existing->companion[0] != '\0';
   const bool pairs_only = allows_pairing && this->feed_().requires_portrait_pair();
-  const bool caption_only = preparation == Preparation::CaptionOnly;
   const bool refining = preparation == Preparation::RefineThumbnail;
-  const bool preserve_pair = pairs_only || (reframing_pair && (caption_only || refining));
+  const bool preserve_pair = pairs_only || (reframing_pair && refining);
   ImmichPhoto seed;
   PhotoSlide frame;
   if (remembered) {
@@ -897,22 +920,6 @@ ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *pa
     }
     frame.primary = seed.id;
     frame.metadata = seed.metadata;
-  }
-
-  const auto &captions = this->feed_().metadata;
-  if (caption_only && this->needs_caption_details_(frame.metadata)) {
-    this->complete_caption_details_(frame);
-    if (this->cancelled_)
-      return PrepareResult::Retry;
-    if (!frame.metadata.location_known)
-      return PrepareResult::NextCandidate;
-    const auto &previous = existing->metadata;
-    const bool changed_location = captions.show_location &&
-                                  (frame.metadata.city != previous.city || frame.metadata.country != previous.country);
-    const bool changed_date = captions.show_date && frame.metadata.capture_day != previous.capture_day;
-    existing->metadata = frame.metadata;
-    if (!changed_location && !changed_date)
-      return PrepareResult::NextCandidate;
   }
 
   const auto reject_candidate = [&](const AssetId &id) {
@@ -971,14 +978,18 @@ ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *pa
   const bool thumbnail_pair = seed.portrait && frame.companion[0] != '\0';
   // The all-pairs replay is a fixed comparison. The adaptive player can
   // stage single photos whose layout needs no companion lookup.
-  const bool thumbnail_single = frame.companion[0] == '\0' && (!trial_replay_staged_detail || SWIPE_TRIAL_REPLAY_EDGE_DETAIL) &&
-                                  seed.can_stage_unpaired(feed_().photo_orientation, allows_pairing);
-  // A prepared image already supplies full detail. If the service couldn't
-  // deliver it, keep the usual fast refill available from Immich.
+  constexpr bool stage_all_pairs = trial_replay_staged_detail && !SWIPE_TRIAL_REPLAY_EDGE_DETAIL;
+  const bool thumbnail_single = frame.companion[0] == '\0' && !stage_all_pairs &&
+                                seed.can_stage_unpaired(feed_().photo_orientation, allows_pairing);
   const bool can_stage = !prepared && new_position && !remembered && seed.orientation_known &&
                          (thumbnail_pair || thumbnail_single);
+  // On a repeat from a small library, render cached JPEGs at full detail
+  // instead of downloading thumbnails. Keep speculative promotion unchanged.
+  const bool stage_thumbnail = preparation == Preparation::AllowThumbnail && can_stage &&
+                               (stage_all_pairs || jpeg_.disabled() ||
+                                !previews_.can_skip_thumbnails(frame.primary, frame.companion, pairs_only));
   const auto thumbnail_orientation = seed.portrait ? PhotoOrientation::Portrait : PhotoOrientation::Landscape;
-  if (preparation == Preparation::AllowThumbnail && can_stage) {
+  if (stage_thumbnail) {
     DecodedPreview left, right;
     const auto target = thumbnail_pair ? PreviewTarget::PairPane : PreviewTarget::Slide;
     // Both IDs are known. Share the same background slot as full previews
@@ -1020,7 +1031,7 @@ ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *pa
       lookahead = upcoming({});
     }
     auto primary_target = PreviewTarget::Slide;
-    if (reframing_pair && !caption_only)
+    if (reframing_pair)
       primary_target = PreviewTarget::PairPane;
     else if (pairs_only)
       primary_target = PreviewTarget::RequiredPair;
@@ -1105,8 +1116,9 @@ ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *pa
   const bool paired = frame.companion[0] != '\0';
   const bool fill_edges_match = !trial_replay_pair_fill || !new_position || !paired ||
                                 replay_pair_fills_panes(panel, this->rotation_);
-  if (replacement && !caption_only && !refining && !rotating)
+  if (replacement && !refining && !rotating && needs_caption_details_(frame.metadata))
     this->complete_caption_details_(frame);
+  const auto &captions = this->feed_().metadata;
   const auto &tone = this->feed_().tone;
   const auto clock = captions.needs_time() || tone.night_enabled ? local_clock_reading(std::time(nullptr)) : LocalClockReading{};
   tone_daylight_.set_zone(clock.zone);

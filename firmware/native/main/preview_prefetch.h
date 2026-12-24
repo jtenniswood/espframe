@@ -8,6 +8,7 @@
 #include "freertos/task.h"
 
 #include <optional>
+#include <span>
 
 namespace espframe::native {
 
@@ -35,6 +36,7 @@ class PreviewPrefetch {
 
  private:
   bool claim_slot_();
+  void free_buffer_();
   bool start_task_();
   static void run_(void *context);
 
@@ -44,7 +46,7 @@ class PreviewPrefetch {
   ImmichHttp prepared_http_{cancelled_, "Authorization"};
   TaskHandle_t task_{};
   SemaphoreHandle_t complete_{};
-  uint8_t *buffer_{};
+  std::span<uint8_t> buffer_{};
   AssetId id_{};
   uint32_t connection_{};
   std::string url_;

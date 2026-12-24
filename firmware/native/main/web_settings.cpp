@@ -8,7 +8,7 @@
 #include "native_network.h"
 #include "native_release_updates.h"
 #include "screen_control.h"
-#include "web_logs.h"
+#include "web_log_json.h"
 #include "native_wireguard.h"
 #include "native_tailscale.h"
 
@@ -49,21 +49,14 @@ std::string authorization;
 
 extern const char admin_preview_start[] asm("_binary_admin_preview_html_start");
 extern const char admin_preview_end[] asm("_binary_admin_preview_html_end");
-#if NATIVE_TAILSCALE
 extern const char admin_cards_start[] asm("_binary_admin_cards_js_gz_start");
 extern const char admin_cards_end[] asm("_binary_admin_cards_js_gz_end");
 extern const char admin_app_start[] asm("_binary_admin_app_js_gz_start");
 extern const char admin_app_end[] asm("_binary_admin_app_js_gz_end");
-#else
-extern const char admin_cards_start[] asm("_binary_admin_cards_js_start");
-extern const char admin_cards_end[] asm("_binary_admin_cards_js_end");
-extern const char admin_app_start[] asm("_binary_app_js_start");
-extern const char admin_app_end[] asm("_binary_app_js_end");
-#endif
 extern const char shared_page_start[] asm("_binary_native_settings_html_start");
 extern const char shared_page_end[] asm("_binary_native_settings_html_end");
-extern const char shared_app_start[] asm("_binary_shared_settings_js_start");
-extern const char shared_app_end[] asm("_binary_shared_settings_js_end");
+extern const char shared_app_start[] asm("_binary_shared_settings_js_gz_start");
+extern const char shared_app_end[] asm("_binary_shared_settings_js_gz_end");
 extern const char shared_style_start[] asm("_binary_style_css_start");
 extern const char shared_style_end[] asm("_binary_style_css_end");
 extern const char native_style_start[] asm("_binary_native_settings_css_start");
@@ -231,15 +224,11 @@ esp_err_t admin_page(httpd_req_t *request) {
 }
 
 esp_err_t serve_admin_script(httpd_req_t *request, const char *start, const char *end) {
-#if NATIVE_TAILSCALE
   if (!authorize(request))
     return ESP_OK;
   httpd_resp_set_type(request, "text/javascript");
   httpd_resp_set_hdr(request, "Content-Encoding", "gzip");
   return httpd_resp_send(request, start, end - start);
-#else
-  return serve(request, "text/javascript", start, end);
-#endif
 }
 
 esp_err_t admin_cards(httpd_req_t *request) {
@@ -284,7 +273,7 @@ esp_err_t redirect_to_admin(httpd_req_t *request) {
   httpd_resp_set_hdr(request, "Location", "/admin");
   return httpd_resp_send(request, nullptr, 0);
 }
-esp_err_t shared_app(httpd_req_t *request) { return serve(request, "text/javascript", shared_app_start, shared_app_end); }
+esp_err_t shared_app(httpd_req_t *request) { return serve_admin_script(request, shared_app_start, shared_app_end); }
 esp_err_t shared_style(httpd_req_t *request) {
   if (hotspot_socket(request))
     return recovery_asset(request, "text/css", shared_style_start, shared_style_end);
@@ -440,13 +429,8 @@ esp_err_t current(httpd_req_t *request) {
       !cJSON_AddBoolToObject(document.get(), "firmware_update", can_update_firmware()) ||
       !cJSON_AddStringToObject(document.get(), "board_revision", NATIVE_BOARD))
     return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "Unable to load settings.");
-  auto *zones = cJSON_AddObjectToObject(document.get(), "clock_timezones");
-  if (!zones)
+  if (!add_clock_timezones(document.get()))
     return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "Unable to load timezones.");
-  for (const auto &zone : clock_zones()) {
-    if (!cJSON_AddStringToObject(zones, zone.option, zone.label))
-      return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "Unable to load timezones.");
-  }
   std::unique_ptr<char, decltype(&cJSON_free)> body(cJSON_PrintUnformatted(document.get()), cJSON_free);
   if (!body)
     return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "Unable to load settings.");
@@ -686,22 +670,17 @@ esp_err_t logs(httpd_req_t *request) {
 
   std::array<WebLogLine, 12> lines{};
   const auto page = read_web_logs(after, lines);
+  if (!page.count) {
+    const auto response = empty_web_log_response(page.boot);
+    httpd_resp_set_type(request, "application/json");
+    return httpd_resp_sendstr(request, response.data());
+  }
   const std::unique_ptr<cJSON, decltype(&cJSON_Delete)> body(cJSON_CreateObject(), cJSON_Delete);
-  if (!body || !cJSON_AddNumberToObject(body.get(), "boot", page.boot) ||
-      !cJSON_AddBoolToObject(body.get(), "more", page.more))
-    return send_configuration(request, nullptr);
-  auto *entries = cJSON_AddArrayToObject(body.get(), "lines");
+  auto *entries = start_web_log_page(body.get(), page);
   if (!entries)
     return send_configuration(request, nullptr);
   for (size_t i = 0; i < page.count; ++i) {
-    const auto &line = lines[i];
-    auto *entry = cJSON_CreateObject();
-    if (!entry || !cJSON_AddItemToArray(entries, entry)) {
-      cJSON_Delete(entry);
-      return send_configuration(request, nullptr);
-    }
-    if (!cJSON_AddNumberToObject(entry, "id", line.id) || !cJSON_AddNumberToObject(entry, "level", line.level) ||
-        !cJSON_AddStringToObject(entry, "message", line.message.data()))
+    if (!append_web_log_entry(entries, lines[i]))
       return send_configuration(request, nullptr);
   }
   return send_configuration(request, body.get());

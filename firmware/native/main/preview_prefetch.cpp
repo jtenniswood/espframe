@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <string_view>
 #include <utility>
 
 namespace espframe::native {
@@ -18,6 +19,11 @@ bool PreviewPrefetch::claim_slot_() {
     pending_ = false;
   }
   return true;
+}
+
+void PreviewPrefetch::free_buffer_() {
+  heap_caps_free(buffer_.data());
+  buffer_ = {};
 }
 
 bool PreviewPrefetch::start_task_() {
@@ -36,30 +42,37 @@ bool PreviewPrefetch::start(const AssetId &id, uint32_t connection, const std::s
     return true;
   if (!claim_slot_())
     return false;
-  if (!buffer_) {
+  const bool thumbnail = size == Size::Thumbnail;
+  const size_t required = thumbnail ? thumbnail_capacity : capacity;
+  if (buffer_.size() < required) {
     if (memory_retry_at_us_ && esp_timer_get_time() < memory_retry_at_us_)
       return false;
     // Leave room for decoding even with the first pane of a pair allocated.
     // After pressure, require an extra buffer's worth of free memory so
     // taking the staging slot back does not immediately recreate the shortage.
     constexpr size_t decode_reserve = 6 * 1024 * 1024 + tunnel_reserve_bytes;
-    const size_t free_needed = decode_reserve + capacity + (memory_retry_at_us_ ? capacity : 0);
+    const size_t free_needed = decode_reserve + (required - buffer_.size()) + (memory_retry_at_us_ ? capacity : 0);
     if (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < free_needed)
       return false;
-    buffer_ = static_cast<uint8_t *>(heap_caps_malloc(capacity, MALLOC_CAP_SPIRAM));
-    if (!buffer_)
+    // The slot is ours again. Discard the old thumbnail before growing so
+    // we never need both allocations, then reuse the larger slot for either size.
+    free_buffer_();
+    auto *bytes = static_cast<uint8_t *>(heap_caps_malloc(required, MALLOC_CAP_SPIRAM));
+    if (!bytes)
       return false;
+    buffer_ = {bytes, required};
   }
   if (!start_task_()) {
-    heap_caps_free(buffer_);
-    buffer_ = nullptr;
+    free_buffer_();
     return false;
   }
   id_ = id;
   connection_ = connection;
   size_ = size;
-  const bool thumbnail = size == Size::Thumbnail;
-  url_ = base_url + "/assets/" + id.data() + (thumbnail ? "/thumbnail?size=thumbnail" : "/thumbnail?size=preview");
+  constexpr std::string_view assets = "/assets/";
+  const std::string_view suffix = thumbnail ? "/thumbnail?size=thumbnail" : "/thumbnail?size=preview";
+  url_.reserve(base_url.size() + assets.size() + id.size() + suffix.size());
+  url_.assign(base_url).append(assets).append(id.data()).append(suffix);
   key_ = key;
   // The companion can use the primary's transfer time as well as its own.
   // Once needed, take() still limits the foreground wait to one request budget.
@@ -131,7 +144,7 @@ std::optional<size_t> PreviewPrefetch::take(const AssetId &id, uint32_t connecti
     return failed();
   // Keep the staging buffer smaller than the foreground download limit.
   // Once copied, the slot can start filling again during this decode.
-  std::memcpy(destination.data(), buffer_, length_);
+  std::memcpy(destination.data(), buffer_.data(), length_);
   return length_;
 }
 
@@ -148,14 +161,13 @@ void PreviewPrefetch::cancel_incomplete() {
 }
 
 void PreviewPrefetch::release_on_memory_pressure() {
-  if (buffer_) {
+  if (!buffer_.empty()) {
     cancel();
     if (pending_) {
       xSemaphoreTake(complete_, portMAX_DELAY);
       pending_ = false;
     }
-    heap_caps_free(buffer_);
-    buffer_ = nullptr;
+    free_buffer_();
   }
   constexpr int64_t memory_retry_delay_us = 30'000'000;
   memory_retry_at_us_ = esp_timer_get_time() + memory_retry_delay_us;
@@ -190,7 +202,7 @@ void PreviewPrefetch::run_(void *context) {
     }
     const bool thumbnail = self.size_ == Size::Thumbnail;
     const size_t limit = thumbnail ? thumbnail_capacity : capacity;
-    const int status = self.http_.read(self.url_, self.key_.c_str(), {}, {self.buffer_, limit}, self.length_,
+    const int status = self.http_.read(self.url_, self.key_.c_str(), {}, self.buffer_.first(limit), self.length_,
                                        self.deadline_us_);
     if (status != 200 || self.cancelled_)
       self.length_ = 0;

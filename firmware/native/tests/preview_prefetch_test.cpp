@@ -36,6 +36,7 @@ TickType_t last_wait_ms{};
 std::atomic<bool> slide_cancelled{};
 const std::string base_url = "https://photos.test/api";
 const std::string key = "test-key";
+std::string expected_url;
 
 AssetId asset(char label) {
   AssetId id{};
@@ -113,6 +114,8 @@ int ImmichHttp::read(const std::string &url, const char *api_key, std::string_vi
   if (cancelled_)
     return 0;
   const bool thumbnail = url.ends_with("/thumbnail?size=thumbnail");
+  if (!expected_url.empty())
+    assert(url == expected_url);
   assert(url.starts_with(base_url + "/assets/") && (thumbnail || url.ends_with("/thumbnail?size=preview")));
   assert(api_key == key && query.empty() && deadline > esp_timer_get_time());
   assert(output.size() == (thumbnail ? PreviewPrefetch::thumbnail_capacity : PreviewPrefetch::capacity));
@@ -124,6 +127,7 @@ int ImmichHttp::read(const std::string &url, const char *api_key, std::string_vi
   now_us += reply_delay_us;
   if (reply == 200) {
     output.front() = static_cast<uint8_t>(url[base_url.size() + std::strlen("/assets/")]);
+    output.back() = 0;  // Exercise the advertised transfer limit under ASan.
     received = 1;
   }
   return reply;
@@ -303,5 +307,57 @@ int main() {
   assert(now_us - thumbnail_needed == PreviewPrefetch::thumbnail_budget_us);
   hold_download = false;
   service_download();
+  prefetch.release_on_memory_pressure();
+
+  // After pressure the extra 1 MiB reserve still applies, even to thumbnails.
+  reply_delay_us = 0;
+  constexpr size_t reserve = 7 * PreviewPrefetch::capacity;
+  constexpr size_t small = PreviewPrefetch::thumbnail_capacity;
+  free_spiram = reserve + small;
+  assert(!prefetch.start(asset('w'), 2, base_url, key, thumbnail));
+  now_us += 30'000'000;
+  --free_spiram;
+  assert(!prefetch.start(asset('w'), 2, base_url, key, thumbnail));
+  ++free_spiram;
+  assert(prefetch.start(asset('w'), 2, base_url, key, thumbnail));
+  free_spiram = reserve + PreviewPrefetch::capacity - small;
+  assert(!prefetch.start(asset('x'), 2, base_url, key));  // Cannot grow a busy slot.
+  assert(prefetch.take(asset('w'), 2, buffer, 0, thumbnail) == 1 && buffer[0] == 'w');
+
+  // With insufficient headroom keep using the small slot. With sufficient
+  // headroom a fragmented allocation may still fail without starting a transfer.
+  --free_spiram;
+  assert(!prefetch.start(asset('x'), 2, base_url, key));
+  fail_heap_allocations = true;
+  assert(prefetch.start(asset('x'), 2, base_url, key, thumbnail));
+  assert(prefetch.take(asset('x'), 2, buffer, 0, thumbnail) == 1 && buffer[0] == 'x');
+  ++free_spiram;
+  assert(!prefetch.start(asset('y'), 2, base_url, key) && !task.notified);
+  fail_heap_allocations = false;
+  free_spiram = reserve + PreviewPrefetch::capacity;
+  assert(prefetch.start(asset('y'), 2, base_url, key));
+  assert(prefetch.take(asset('y'), 2, buffer) == 1 && buffer[0] == 'y');
+
+  // The full slot never shrinks between mixed requests.
+  fail_heap_allocations = true;
+  assert(prefetch.start(asset('z'), 2, base_url, key, thumbnail));
+  assert(prefetch.take(asset('z'), 2, buffer, 0, thumbnail) == 1 && buffer[0] == 'z');
+  assert(prefetch.start(asset('a'), 2, base_url, key));
+  assert(prefetch.take(asset('a'), 2, buffer) == 1 && buffer[0] == 'a');
+  fail_heap_allocations = false;
+
+  // The worker owns the request URL until completion. A shorter preview
+  // request must replace the previous thumbnail path in the reused storage.
+  AssetId id{};
+  constexpr char uuid[] = "c48e2980-18ac-4d7d-876a-a636759a1aec";
+  std::memcpy(id.data(), uuid, sizeof(uuid));
+  auto transient_url = base_url;
+  expected_url = base_url + "/assets/" + uuid + "/thumbnail?size=thumbnail";
+  assert(prefetch.start(id, 3, transient_url, key, thumbnail));
+  transient_url.clear();
+  assert(prefetch.take(id, 3, buffer, 0, thumbnail) == 1 && buffer[0] == 'c');
+  expected_url = base_url + "/assets/b/thumbnail?size=preview";
+  assert(prefetch.start(asset('b'), 3, base_url, key));
+  assert(prefetch.take(asset('b'), 3, buffer) == 1 && buffer[0] == 'b');
   prefetch.release_on_memory_pressure();
 }

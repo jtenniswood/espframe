@@ -152,6 +152,8 @@ struct Settings : PhotoFeedSettings, PhotoConnectionSettings {
   }
   static constexpr size_t max_json_size = 6144;
   static uint32_t storage_revision();
+  // For scheduler polls only. Re-read settings before an automatic install.
+  static std::optional<StockUpdatePreferences> scheduled_update_preferences();
   static bool wireguard_disable_requested();
   bool read();
   bool read_esphome_trial();

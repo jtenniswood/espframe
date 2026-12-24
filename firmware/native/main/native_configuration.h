@@ -25,6 +25,7 @@ struct ConfigurationUpdate {
   bool restart_required{};
 };
 
+bool add_clock_timezones(cJSON *document);
 cJSON *configuration_capabilities();
 cJSON *configuration_snapshot(const Settings &settings, std::optional<SolarTimes> solar_times = {});
 cJSON *frame_status_snapshot(const FrameStatus &status, bool network_ready, bool restarting, bool screen_pending);

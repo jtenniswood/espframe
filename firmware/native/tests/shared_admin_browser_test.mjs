@@ -3,14 +3,17 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
+import { gunzipSync } from 'node:zlib'
+import { pack } from './pack_admin_fixture.mjs'
 
 const web = '../main/web/'
 const load = path => readFile(new URL(path, import.meta.url), 'utf8')
-const [html, bundle, cards, css] = await Promise.all([
+const [html, bundle, cards, css, standardCards] = await Promise.all([
   load(web + 'admin_preview.html'),
-  load(web + 'admin/app.js'),
-  Promise.all([load(web + 'admin_cards.js'), load(web + 'tailscale_card.js')]).then(scripts => scripts.join('\n')),
+  pack('web/admin/app.js'),
+  pack('web/admin_cards.js', 'web/tailscale_card.js'),
   load('../../../docs/public/webserver/style.css'),
+  pack('web/admin_cards.js'),
 ])
 
 const capabilities = '/espframe/api/v1/capabilities'
@@ -24,7 +27,7 @@ const wifiPath = '/api/firmware/wifi'
   const document = { hidden: true }
   const timers = new Set()
   const pending = []
-  runInNewContext(cards, {
+  runInNewContext(gunzipSync(standardCards).toString(), {
     window, document, AbortSignal,
     setTimeout(callback) { timers.add(callback); return callback },
     clearTimeout(callback) { timers.delete(callback) },
@@ -651,9 +654,9 @@ const server = createServer(async (req, res) => {
       res.setHeader('content-security-policy', "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; form-action 'none'")
       return send(html.replace('</body>', '<script defer src="/verify.js"></script></body>'), 'text/html')
     case '/espframe/admin.js':
-      return send(bundle, 'text/javascript')
     case '/espframe/admin-cards.js':
-      return send(cards, 'text/javascript')
+      res.setHeader('Content-Encoding', 'gzip')
+      return send(route.pathname === '/espframe/admin.js' ? bundle : cards, 'text/javascript')
     case '/verify.js':
       return send(browserTest, 'text/javascript')
     case '/espframe/style.css':
