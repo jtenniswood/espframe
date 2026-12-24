@@ -54,7 +54,7 @@ std::string authorization;
 
 extern const char admin_preview_start[] asm("_binary_admin_preview_html_start");
 extern const char admin_preview_end[] asm("_binary_admin_preview_html_end");
-#if NATIVE_TAILSCALE
+#if NATIVE_TAILSCALE || NATIVE_OFFLINE_PHOTOS
 extern const char admin_cards_start[] asm("_binary_admin_cards_js_gz_start");
 extern const char admin_cards_end[] asm("_binary_admin_cards_js_gz_end");
 extern const char admin_app_start[] asm("_binary_admin_app_js_gz_start");
@@ -236,7 +236,7 @@ esp_err_t admin_page(httpd_req_t *request) {
 }
 
 esp_err_t serve_admin_script(httpd_req_t *request, const char *start, const char *end) {
-#if NATIVE_TAILSCALE
+#if NATIVE_TAILSCALE || NATIVE_OFFLINE_PHOTOS
   if (!authorize(request))
     return ESP_OK;
   httpd_resp_set_type(request, "text/javascript");
