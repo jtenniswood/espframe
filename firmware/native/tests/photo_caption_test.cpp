@@ -23,7 +23,7 @@ int main(int argc, char **argv) {
 
   const auto paint = [&](uint16_t *frame, const PhotoMetadata &metadata, const PhotoMetadataSettings &style,
                          ScreenRotation rotation, bool clock, const std::optional<std::tm> &time = {}) {
-    const auto caption = prepare_photo_caption(atlas, dates, metadata, style, clock, time);
+    const auto caption = prepare_photo_caption(atlas, dates, metadata, style, clock, time, rotation);
     paint_photo_caption(frame, atlas, dates, caption, rotation, PhotoCaptionFade::opaque);
   };
 
@@ -33,6 +33,39 @@ int main(int argc, char **argv) {
   std::strcpy(photo.country.data(), "Brazil");
   using TakenFormat = PhotoMetadataSettings::TakenFormat;
   PhotoMetadataSettings settings;
+  const auto location = [&](const PhotoMetadata &metadata) {
+    return prepare_photo_caption(atlas, dates, metadata, settings, false).location;
+  };
+  const auto combined = location(photo);
+  assert(std::string_view(combined.text.data(), combined.length) == "São Paulo, Brazil");
+  auto pair = photo;
+  pair.country = pair.city;
+  const auto once = location(pair);
+  assert(std::string_view(once.text.data(), once.length) == "São Paulo");
+  std::fill_n(pair.city.begin(), pair.city.size() - 1, 'A');
+  std::fill_n(pair.country.begin(), pair.country.size() - 1, 'B');
+  const auto longest = location(pair);
+  assert(longest.ellipsis && longest.length > 0 && longest.length < longest.text.size());
+  // Two full fields of narrow characters fit without a trailing NUL.
+  std::fill_n(pair.city.begin(), pair.city.size() - 1, 'i');
+  std::fill_n(pair.country.begin(), pair.country.size() - 1, 'l');
+  const auto full = location(pair);
+  assert(!full.ellipsis && full.length == full.text.size());
+  assert(std::string_view(full.text.data(), full.length) == std::string(64, 'i') + ", " + std::string(64, 'l'));
+  // A narrower layout must stop at a complete UTF-8 character.
+  const std::string city_name = "São Paulo";
+  std::strcpy(pair.city.data(), city_name.c_str());
+  std::string country_name;
+  for (int i = 0; i < 32; ++i)
+    country_name += "é";
+  std::strcpy(pair.country.data(), country_name.c_str());
+  const auto portrait = prepare_photo_caption(atlas, dates, pair, settings, true, {}, ScreenRotation::Clockwise);
+  const auto &shortened = portrait.location;
+  assert(portrait.fits_beside_clock(ScreenRotation::Clockwise));
+  const auto prefix = city_name + ", ";
+  assert(shortened.ellipsis && shortened.length > prefix.size() && (shortened.length - prefix.size()) % 2 == 0);
+  assert(std::string_view(shortened.text.data(), shortened.length) == (prefix + country_name).substr(0, shortened.length));
+
   assert(photo_caption_date(photo, settings, {}) == "29 February, 2024");
   settings.taken_style = TakenFormat::MonthFirst;
   assert(photo_caption_date(photo, settings, {}) == "February 29, 2024");
