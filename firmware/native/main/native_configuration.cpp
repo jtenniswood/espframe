@@ -1,5 +1,6 @@
 #include "native_configuration.h"
 
+#include "clock_settings.h"
 #include "configuration_contract_generated.h"
 #include "frame_identity_model.h"
 #include "wifi_network_policy.h"
@@ -104,6 +105,21 @@ const char *photo_notice_name(PhotoSourceStatus notice) {
 }
 
 }  // namespace
+
+bool add_clock_timezones(cJSON *document) {
+  auto *zones = cJSON_AddObjectToObject(document, "clock_timezones");
+  if (!zones)
+    return false;
+  // The generated catalogue lives in flash for the life of the firmware.
+  // Borrow both strings rather than allocating two copies for each zone.
+  for (const auto &zone : clock_zones()) {
+    Json label(cJSON_CreateStringReference(zone.label), cJSON_Delete);
+    if (!label || !cJSON_AddItemToObjectCS(zones, zone.option, label.get()))
+      return false;
+    label.release();
+  }
+  return true;
+}
 
 cJSON *configuration_capabilities() {
   Json body(cJSON_CreateObject(), cJSON_Delete);

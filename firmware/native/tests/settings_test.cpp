@@ -641,6 +641,18 @@ int main() {
   using espframe::native::ResetMode;
   using espframe::native::update_configuration;
   using Json = std::unique_ptr<cJSON, decltype(&cJSON_Delete)>;
+  {
+    const Json response(cJSON_CreateObject(), cJSON_Delete);
+    assert(response && espframe::native::add_clock_timezones(response.get()));
+    const auto *zones = cJSON_GetObjectItemCaseSensitive(response.get(), "clock_timezones");
+    assert(cJSON_IsObject(zones));
+    const auto *label = zones->child;
+    for (const auto &zone : espframe::native::clock_zones()) {
+      assert(label && label->string == zone.option && cJSON_GetStringValue(label) == zone.label);
+      label = label->next;
+    }
+    assert(!label);
+  }
   const Json capabilities(configuration_capabilities(), cJSON_Delete);
   assert(capabilities && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(capabilities.get(), "configuration_write")));
   assert(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(capabilities.get(), "legacy_entity_api")));
