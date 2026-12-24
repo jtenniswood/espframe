@@ -44,8 +44,24 @@ void test_setup_reads() {
   }) == 1 && chunk.front() == 'I');
 }
 
+void test_setup_replies() {
+  UsbSetupChunk output;
+  constexpr std::string_view challenge = "ace6c621-8c99-4d4a-b151-7cec3ffee421";
+  const auto reply = [&](std::string_view status, std::string_view detail = {}) {
+    const auto size = format_usb_setup_reply(output, status, challenge, detail);
+    return std::string_view(output.data(), size);
+  };
+  assert(reply("READY") == "\r\nESPFRAME_SETUP 1 READY ace6c621-8c99-4d4a-b151-7cec3ffee421\r\n");
+  assert(reply("CONNECTED", "255.255.255.255 2") ==
+         "\r\nESPFRAME_SETUP 1 CONNECTED ace6c621-8c99-4d4a-b151-7cec3ffee421 255.255.255.255 2\r\n");
+  assert(reply("PAIRING_UNAVAILABLE") ==
+         "\r\nESPFRAME_SETUP 1 PAIRING_UNAVAILABLE ace6c621-8c99-4d4a-b151-7cec3ffee421\r\n");
+  assert(reply("CONNECTED", std::string(output.size(), 'X')).empty());
+}
+
 int main() {
   test_setup_reads();
+  test_setup_replies();
   const std::array<uint8_t, 13> state_command{'I', 'M', 'P', 'R', 'O', 'V', 1, 3, 2, 2, 0, 0xe5, '\n'};
   const std::array<uint8_t, 2> state_payload{2, 0};
   const auto outgoing = encode(Type::Command, state_payload);
