@@ -128,14 +128,24 @@ void draw_line(uint16_t *frame, std::span<const uint8_t> atlas, const PhotoCapti
     const auto *mask = glyph + glyph_header_size + (shadow ? mask_size(glyph + 1) : 0);
     const int stride = (bounds[2] + 1) / 2;
     const int y = top - padding + bounds[1];
-    for (int column = 0; column < bounds[2]; ++column) {
+    const uint16_t ink = shadow ? 0 : 0xffff;
+    const auto blend = [&](uint16_t &pixel, unsigned coverage) {
+      const auto alpha = alphas[coverage];
+      if (alpha)
+        pixel = alpha == PhotoCaptionFade::opaque ? ink : paint(pixel, alpha, !shadow);
+    };
+    // Each mask byte holds two columns. The final low nibble is padding
+    // when the glyph width is odd.
+    for (int column = 0; column < bounds[2]; column += 2) {
       auto *pixels = frame + viewport.offset(x + bounds[0] + column, y);
       for (int row = 0; row < bounds[3]; ++row) {
         const auto packed = mask[row * stride + column / 2];
-        const unsigned coverage = column % 2 ? packed & 15 : packed >> 4;
-        const unsigned alpha = alphas[coverage];
-        if (alpha)
-          pixels[row * viewport.y_stride] = paint(pixels[row * viewport.y_stride], alpha, !shadow);
+        if (!packed)
+          continue;
+        const int offset = row * viewport.y_stride;
+        blend(pixels[offset], packed >> 4);
+        if (column + 1 < bounds[2])
+          blend(pixels[offset + viewport.x_stride], packed & 15);
       }
     }
     x += glyph[0];
