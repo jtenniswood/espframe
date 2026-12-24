@@ -70,13 +70,18 @@ void listen(void *context) {
   }();
   ImprovSerial improv(network);
   static std::array<char, Settings::max_json_size + 96> line{};
-  std::array<char, 128> chunk;
+  UsbSetupChunk chunk;
   std::string challenge;
   int64_t expires_us = 0;
   size_t length = 0;
   bool overflow = false;
   while (true) {
-    const int read = uart_read_bytes(uart, chunk.data(), chunk.size(), pdMS_TO_TICKS(100));
+    // Only a pending Improv scan or connection can produce a reply without
+    // more serial input. poll() also expires stale packets before parsing.
+    const auto wait = improv.busy() ? pdMS_TO_TICKS(100) : portMAX_DELAY;
+    const int read = read_usb_setup_chunk(chunk, wait, [](char *data, size_t size, uint32_t ticks) {
+      return uart_read_bytes(uart, data, size, ticks);
+    });
     const auto now = esp_timer_get_time();
     improv.poll(now);
     for (int index = 0; index < read; ++index) {
