@@ -20,6 +20,8 @@ namespace espframe::native {
 // Worker-owned cache of downloaded previews and prepared slides.
 // Keeping them compressed extends the useful history without more panel buffers.
 class RecentPreviews {
+  enum class Decode : uint8_t { Interrupted, Ready, HardwareJpeg };
+
  public:
   struct PreparedKey {
     AssetId primary;
@@ -42,14 +44,24 @@ class RecentPreviews {
     return {};
   }
 
-  void remember(const Key &key, std::span<const uint8_t> data) {
-    this->remember_(key, data, true);
+  // Probe without changing eviction order. Keep staging for slower software
+  // decodes and for optional pairs, which use a different crop on refinement.
+  bool can_skip_thumbnails(const AssetId &primary, const AssetId &companion, bool pairs_only) {
+    const auto accelerated = [this](const AssetId &id) {
+      const auto *entry = this->find_(id);
+      return entry && entry->decode == Decode::HardwareJpeg;
+    };
+    return accelerated(primary) && (companion[0] == '\0' || (pairs_only && accelerated(companion)));
+  }
+
+  void remember(const Key &key, std::span<const uint8_t> data, bool hardware_jpeg = false) {
+    this->remember_(key, data, hardware_jpeg ? Decode::HardwareJpeg : Decode::Ready);
   }
 
   // A completed transfer whose decode was interrupted is useful next time,
   // but it should not displace an already playable photo from the cache.
   void remember_interrupted(const Key &key, std::span<const uint8_t> data) {
-    this->remember_(key, data, false);
+    this->remember_(key, data, Decode::Interrupted);
   }
 
   void remember_prepared(const PreparedKey &key, std::span<const uint8_t> data) {
@@ -72,12 +84,14 @@ class RecentPreviews {
   }
 
  private:
-  void remember_(const Key &key, std::span<const uint8_t> data, bool may_evict) {
+  void remember_(const Key &key, std::span<const uint8_t> data, Decode decode) {
+    const bool may_evict = decode != Decode::Interrupted;
     if (data.empty() || data.size() > this->byte_limit_)
       return;
     if (auto *entry = this->find_(key)) {
       entry->touched = ++this->clock_;
-      entry->interrupted = entry->interrupted && !may_evict;
+      if (may_evict)
+        entry->decode = decode;
       return;
     }
     constexpr size_t free_for_decode = 8 * 1024 * 1024 + tunnel_reserve_bytes;
@@ -100,7 +114,7 @@ class RecentPreviews {
     // Slot pressure alone should not evict a playable preview if allocation fails.
     this->remove_(entry);
     this->used_ += data.size();
-    entry = {key, std::move(copy), data.size(), ++this->clock_, !may_evict};
+    entry = {key, std::move(copy), data.size(), ++this->clock_, decode};
   }
 
   struct Release {
@@ -113,7 +127,9 @@ class RecentPreviews {
     Buffer bytes{};
     size_t length{};
     uint64_t touched{};
-    bool interrupted{};
+    Decode decode{};
+
+    bool interrupted() const { return decode == Decode::Interrupted; }
   };
 
   Entry *find_(const Key &key) {
@@ -128,8 +144,8 @@ class RecentPreviews {
     return *std::min_element(this->entries_.begin(), this->entries_.end(), [](const Entry &a, const Entry &b) {
       if (!a.bytes || !b.bytes)
         return a.bytes && !b.bytes;
-      if (a.interrupted != b.interrupted)
-        return a.interrupted;
+      if (a.interrupted() != b.interrupted())
+        return a.interrupted();
       return a.touched < b.touched;
     });
   }

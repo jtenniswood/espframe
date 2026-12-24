@@ -12,7 +12,44 @@ AssetId id(uint8_t index) {
   return result;
 }
 
+void test_thumbnail_staging() {
+  RecentPreviews previews;
+  const std::array<uint8_t, 3> data{8, 1, 0};
+  previews.remember_prepared({id(1), id(2)}, data);
+  assert(!previews.can_skip_thumbnails(id(1), id(2), true));
+  previews.remember(id(1), data);
+  assert(!previews.can_skip_thumbnails(id(1), {}, false));
+  previews.remember(id(1), data, true);
+  assert(previews.can_skip_thumbnails(id(1), {}, false));
+  assert(!previews.can_skip_thumbnails(id(1), id(2), true));
+  previews.remember_interrupted(id(2), data);
+  assert(!previews.can_skip_thumbnails(id(2), {}, false));
+  assert(!previews.can_skip_thumbnails(id(1), id(2), true));
+  previews.remember(id(2), previews.find(id(2)), true);
+  assert(previews.can_skip_thumbnails(id(1), id(2), true));
+  assert(!previews.can_skip_thumbnails(id(1), id(2), false));
+  // A late interruption must not demote a verified entry, but fallback to
+  // software on the next successful decode should restore staging.
+  previews.remember_interrupted(id(2), data);
+  assert(previews.can_skip_thumbnails(id(1), id(2), true));
+  previews.remember(id(2), data, false);
+  assert(!previews.can_skip_thumbnails(id(1), id(2), true));
+  previews.discard(id(1));
+  assert(!previews.can_skip_thumbnails(id(1), {}, false));
+  previews.remember(id(2), data, true);
+  previews.clear();
+  assert(!previews.can_skip_thumbnails(id(2), {}, false));
+
+  // A staging decision alone must not keep old previews in the cache.
+  for (uint8_t i = 1; i <= RecentPreviews::capacity; ++i)
+    previews.remember(id(i), data, true);
+  assert(previews.can_skip_thumbnails(id(1), id(2), true));
+  previews.remember(id(17), data);
+  assert(previews.find(id(1)).empty() && !previews.find(id(2)).empty());
+}
+
 int main() {
+  test_thumbnail_staging();
   RecentPreviews previews;
   std::vector<uint8_t> encoded(RecentPreviews::byte_budget / 3 + 1, 5);
   previews.remember(id(1), encoded);

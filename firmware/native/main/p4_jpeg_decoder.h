@@ -18,6 +18,7 @@ class P4JpegDecoder {
   P4JpegDecoder(const P4JpegDecoder &) = delete;
   P4JpegDecoder &operator=(const P4JpegDecoder &) = delete;
 
+  bool disabled() const { return disabled_; }
   bool decode(const uint8_t *encoded, size_t length, uint16_t *pixels, const PhotoFraming &framing,
               PreparationCheckpoint checkpoint = {});
   bool decode_panel(const uint8_t *encoded, size_t length, uint16_t *pixels, PreparationCheckpoint checkpoint);
