@@ -29,6 +29,22 @@ std::string hosted_version_text(const HostedVersion &version) {
   return std::to_string(version[0]) + "." + std::to_string(version[1]) + "." + std::to_string(version[2]);
 }
 
+namespace {
+
+bool matches_firmware_url(std::string_view url, const HostedVersion &version) {
+  constexpr std::string_view suffix = "/network_adapter_esp32c6.bin";
+  if (!url.starts_with(hosted_firmware_origin) || !url.ends_with(suffix))
+    return false;
+  url.remove_prefix(hosted_firmware_origin.size());
+  if (!url.starts_with('v') || url.size() <= suffix.size() + 1)
+    return false;
+  url.remove_prefix(1);
+  url.remove_suffix(suffix.size());
+  return url == hosted_version_text(version);
+}
+
+}  // namespace
+
 std::optional<C6Release> read_c6_release(std::string_view json, const HostedVersion &host) {
   if (json.empty() || json.size() > c6_manifest_limit || json.find('\0') != json.npos)
     return {};
@@ -40,38 +56,38 @@ std::optional<C6Release> read_c6_release(std::string_view json, const HostedVers
   const auto *versions = cJSON_GetObjectItemCaseSensitive(root.get(), "versions");
   if (!cJSON_IsArray(versions))
     return {};
-  std::optional<C6Release> best;
-  C6Release candidate{};
+  C6Release best{};
+  std::string_view best_url;
   const cJSON *entry;
   cJSON_ArrayForEach(entry, versions) {
     const auto *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "version"));
     const auto version = name ? parse_hosted_version(name) : std::nullopt;
-    if (!version || *version > host || (best && *version < best->version))
+    if (!version || *version > host || *version < best.version)
       continue;
     const auto *url = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "url"));
     const auto *hash = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "sha256"));
-    if (!url || !hash || std::string_view(hash).size() != 64)
+    if (!url || !hash || std::string_view(hash).size() != 64 || !matches_firmware_url(url, *version))
       continue;
-    candidate.version = *version;
-    candidate.url = hosted_firmware_origin;
-    candidate.url += 'v';
-    candidate.url += hosted_version_text(*version);
-    candidate.url += "/network_adapter_esp32c6.bin";
-    if (url != candidate.url)
-      continue;
+    std::array<uint8_t, 32> digest{};
     bool valid = true;
-    for (size_t i = 0; i < candidate.sha256.size(); ++i) {
+    for (size_t i = 0; i < digest.size(); ++i) {
       const auto *start = hash + 2 * i;
-      const auto result = std::from_chars(start, start + 2, candidate.sha256[i], 16);
+      const auto result = std::from_chars(start, start + 2, digest[i], 16);
       valid &= result.ec == std::errc{} && result.ptr == start + 2;
     }
     if (!valid)
       continue;
-    if (best && best->version == candidate.version && best->sha256 != candidate.sha256)
+    if (!best_url.empty() && best.version == *version && best.sha256 != digest)
       return {};
-    // Copy so both strings can reuse their storage as newer versions appear.
-    best = candidate;
+    best.version = *version;
+    best.sha256 = digest;
+    best_url = url;
   }
+  if (best_url.empty())
+    return {};
+  // The parsed document owns all candidate URLs. Copy only the selected one
+  // while the document is still alive.
+  best.url = best_url;
   return best;
 }
 
