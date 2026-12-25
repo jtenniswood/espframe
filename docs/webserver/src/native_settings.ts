@@ -155,6 +155,7 @@ const nativeSettingGroups: [string, [string, string][]][] = [
   ["On This Day", [["memories_window", "Memories window"], ["memories_fallback", "Fall back to all photos"]]],
   ["Photo captions", [
     ["photo_metadata_date_enabled", "Show date"], ["photo_metadata_location_enabled", "Show location"],
+    ["photo_metadata_location_format", "Location format"],
     ["photo_metadata_date_format", "Date format"], ["photo_metadata_date_taken_format", "Date taken format"],
   ]],
   ["Display", [
@@ -181,7 +182,8 @@ function nativeSettingControl(key: string, value: ConfigurationValue, developer:
   const spec = PRODUCT_SETTINGS[key];
   const options = key === "timezone" ? TIMEZONES.slice() : key === "portrait_pair_framing"
     ? ["Follow photo framing", "Fill", "Fit"] : key === "portrait_pair_divider"
-      ? ["Black", "White"] : key === "screen_rotation" && !developer
+      ? ["Black", "White"] : key === "photo_metadata_location_format"
+      ? ["City, Country", "City", "Country"] : key === "screen_rotation" && !developer
       ? ["0", "180"] : (spec?.options?.slice() ?? []);
   if (options.length) {
     const current = String(value);

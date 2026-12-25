@@ -2837,10 +2837,14 @@
     var displayBody = el("div");
     var metadataDateDetails = el("div");
     var fMetadataDateTakenFormat = null;
+    var fMetadataLocationFormat = null;
     function refreshMetadataDetails() {
       metadataDateDetails.style.display = S2.photo_metadata_date_enabled ? "" : "none";
       if (fMetadataDateTakenFormat) {
         fMetadataDateTakenFormat.style.display = S2.photo_metadata_date_enabled && S2.photo_metadata_date_format === "Date Taken" ? "" : "none";
+      }
+      if (fMetadataLocationFormat) {
+        fMetadataLocationFormat.style.display = S2.photo_metadata_location_enabled ? "" : "none";
       }
       displayBadge.className = "on-badge" + (displayIsActive() ? " active" : "");
     }
@@ -2903,6 +2907,15 @@
       }
     }).field);
     displayBody.appendChild(fMetadataLocation);
+    nativeAdminOnly: if (nativeSettings.has("photo_metadata_location_format")) {
+      fMetadataLocationFormat = field("Location Format");
+      fMetadataLocationFormat.appendChild(
+        selectFromOptions(["City, Country", "City", "Country"], S2.photo_metadata_location_format, function(v2) {
+          saveSetting("photo_metadata_location_format", v2);
+        })
+      );
+      displayBody.appendChild(fMetadataLocationFormat);
+    }
     displayBody.appendChild(fMetadataDate);
     displayBody.appendChild(metadataDateDetails);
     nativeAdminOnly: if (nativeSettings.has("text_shadow_level")) {
@@ -5342,6 +5355,9 @@
     }
     nativeAdminOnly: if (stateKey === "text_shadow_level" && (!Number.isInteger(value) || value < 0 || value > 100)) {
       return backupImportValidation(false, value, "Text shadow must be between 0% and 100%.");
+    }
+    nativeAdminOnly: if (stateKey === "photo_metadata_location_format" && ["City, Country", "City", "Country"].indexOf(String(value)) === -1) {
+      return backupImportValidation(false, value, backupImportFieldLabel(entry) + " had an unsupported option - not imported");
     }
     if (!spec || !spec.domain) return backupImportValidation(true, value);
     if (spec.domain === "switch") {
