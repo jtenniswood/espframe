@@ -19,6 +19,9 @@
 #include "preview_decoder.h"
 #include "recovery_card.h"
 #include "screen_control.h"
+#if NATIVE_SD_CARD_TEST
+#include "sd_card_test.h"
+#endif
 #include "slide_cache.h"
 #include "slide_dwell.h"
 #include "slide_prefetch.h"
@@ -376,6 +379,9 @@ class SlideLoader {
     this->cancelled_ = false;
     const Request request{lease, source_revision, replace_source, preparation, rotation, cached};
     ESP_ERROR_CHECK(xQueueSend(this->requests_, &request, 0) == pdPASS ? ESP_OK : ESP_ERR_INVALID_STATE);
+#if NATIVE_OFFLINE_PHOTOS
+    this->source_.defer_offline_work();
+#endif
     xTaskNotifyGive(this->task_);
   }
 
@@ -388,6 +394,9 @@ class SlideLoader {
       xSemaphoreGive(this->pixel_work_wake_);
   }
   bool yield_requested() const { return this->cancelled_.load(); }
+#if NATIVE_OFFLINE_PHOTOS
+  bool has_offline_photos() const { return this->source_.has_offline_photos(); }
+#endif
   bool promote_preview() {
     if (!this->source_.claim_preview_promotion())
       return false;
@@ -398,6 +407,10 @@ class SlideLoader {
     if (this->pixel_work_deferred_.load(std::memory_order_relaxed) == defer)
       return;
     this->pixel_work_deferred_.store(defer, std::memory_order_release);
+#if NATIVE_OFFLINE_PHOTOS
+    if (defer)
+      this->source_.defer_offline_work();
+#endif
     if (!defer)
       xSemaphoreGive(this->pixel_work_wake_);
   }
@@ -458,7 +471,13 @@ class SlideLoader {
     while (true) {
       if (maintain_tone) {
         const auto remaining_ms = (next_tone_check - esp_timer_get_time() + 999) / 1000;
-        ulTaskNotifyTake(pdTRUE, std::max<TickType_t>(1, pdMS_TO_TICKS(std::max<int64_t>(0, remaining_ms))));
+#if NATIVE_OFFLINE_PHOTOS
+        constexpr int64_t offline_period_ms = 200;
+        const auto wait = std::min(remaining_ms, offline_period_ms);
+#else
+        const auto wait = remaining_ms;
+#endif
+        ulTaskNotifyTake(pdTRUE, std::max<TickType_t>(1, pdMS_TO_TICKS(std::max<int64_t>(0, wait))));
         const auto now = esp_timer_get_time();
         if (now >= next_tone_check) {
           next_tone_check = now + tone_check_interval_us;
@@ -484,8 +503,17 @@ class SlideLoader {
                    timing.gesture_to_scanout_us, timing.compose_and_submit_us);
       }
       Request request{};
-      if (xQueueReceive(loader.requests_, &request, 0) != pdPASS)
+      if (xQueueReceive(loader.requests_, &request, 0) != pdPASS) {
+#if NATIVE_OFFLINE_PHOTOS
+        if (maintain_tone) {
+          loader.source_.allow_offline_work();
+          if (uxQueueMessagesWaiting(loader.requests_) == 0 &&
+              !loader.pixel_work_deferred_.load(std::memory_order_acquire))
+            loader.source_.service_offline();
+        }
+#endif
         continue;
+      }
       const auto &lease = request.lease;
       auto connection = network.photo_connection();
       auto result = Result::Ready;
@@ -525,6 +553,12 @@ class SlideLoader {
             }
           }
         }
+#if NATIVE_OFFLINE_PHOTOS
+        if (source_ready) {
+          loader.source_.allow_offline_work();
+          loader.source_.service_offline(false);
+        }
+#endif
         result = source_ready ? loader.source_.prepare(lease.slide, lease.pixels, lease.replacement,
                                                        presentation, request.preparation, request.rotation) : Result::Retry;
         loader.source_.end_preview_promotion();
@@ -733,6 +767,9 @@ void run(void *) {
     trace.start(refresh_period_us);
   if constexpr (!esphome_trial || trial_immich)
     loader.start_network();
+#if NATIVE_SD_CARD_TEST
+  start_sd_card_test(network);
+#endif
   if constexpr (!SWIPE_TRIAL_BENCHMARK) {
     controls_renderer.start();
     if (!esphome_trial && live && !trial_fixtures && display.can_pin_frame() &&
@@ -928,7 +965,11 @@ void run(void *) {
       const bool hotspot = network.setup_hotspot_active();
       const auto address = hotspot && network.busy() ? 0 : network.address().ipv4;
       const auto page = setup_page(hotspot, live, address);
-      if (page != SetupPage::None) {
+      if (page != SetupPage::None
+#if NATIVE_OFFLINE_PHOTOS
+          && !loader.has_offline_photos()
+#endif
+      ) {
         constexpr int64_t dim_delay_us = 120'000'000;
         if (!setup_language || setup_ipv4 != address) {
           setup_dim_at = now + dim_delay_us;

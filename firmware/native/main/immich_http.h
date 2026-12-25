@@ -24,6 +24,15 @@ class ImmichHttp {
 
   int read(const std::string &url, const char *api_key, std::string_view query, std::span<uint8_t> output,
            size_t &received, int64_t deadline_us = 0);
+  struct BodySink {
+    void *context;
+    bool (*write)(void *, std::span<const uint8_t>);
+  };
+
+  // Read a preview into a bounded staging buffer and flush each received
+  // chunk to the sink. The caller commits the file only after a 200 response.
+  int stream(const std::string &url, const char *api_key, std::span<uint8_t> scratch, size_t limit,
+             BodySink sink, size_t &received, int64_t deadline_us = 0);
   void disconnect();
   void reset();
 
@@ -34,8 +43,10 @@ class ImmichHttp {
   };
 
   bool init_(const char *url, const char *api_key);
-  Reply read_once_(std::string_view query, std::span<uint8_t> output, size_t &received,
-                   int64_t deadline_us, int request_timeout_ms);
+  int receive_(const std::string &url, const char *api_key, std::string_view query, std::span<uint8_t> output,
+               size_t limit, const BodySink *sink, size_t &received, int64_t deadline_us);
+  Reply read_once_(std::string_view query, std::span<uint8_t> output, size_t limit, const BodySink *sink,
+                   size_t &received, int64_t deadline_us, int request_timeout_ms);
 
   const std::atomic<bool> &cancelled_;
   const char *auth_header_;

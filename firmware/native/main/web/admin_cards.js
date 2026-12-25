@@ -458,3 +458,125 @@ window.espframeNativeFirmware = function (card, state, refreshUi, compareVersion
   setTimeout(read, 0);
   return { request, isAvailable: () => supported };
 };
+
+window.espframeOfflineControls = function (container) {
+  const path = "/espframe/api/v1/offline-photos";
+  const section = document.createElement("div");
+  container.append(section);
+
+  const heading = document.createElement("h4");
+  heading.textContent = "Offline photos";
+  const form = document.createElement("form");
+  const field = (label, type, options) => {
+    const row = document.createElement("label");
+    row.className = "field";
+    const control = document.createElement(options ? "select" : "input");
+    if (options) {
+      for (const [value, name] of options) {
+        const option = document.createElement("option");
+        option.value = value;
+        option.textContent = name;
+        control.append(option);
+      }
+    } else {
+      control.type = type;
+    }
+    row.append(label, control);
+    form.append(row);
+    return control;
+  };
+  const enabled = field("Enable offline caching", "checkbox");
+  const storage = field("Cache limit", "", [[1, "1 GiB"], [2, "2 GiB"], [4, "4 GiB"], [8, "8 GiB"],
+    [16, "16 GiB"], [0, "Available space"]]);
+  const frequency = field("Refresh frequency", "", [[0, "Manual"], [1, "Hourly"], [2, "Daily"], [3, "Weekly on Monday"],
+    [4, "Monthly on the 1st"]]);
+  const time = field("Refresh time on the frame", "time");
+  time.required = true;
+  const preferScreenOff = field("Prefer syncing while screen is off", "checkbox");
+  const save = document.createElement("button");
+  save.className = "btn";
+  save.type = "submit";
+  save.textContent = "Save offline settings";
+  save.disabled = true;
+  form.append(save);
+
+  const status = document.createElement("p");
+  status.setAttribute("role", "status");
+  const action = document.createElement("button");
+  action.className = "btn";
+  action.type = "button";
+  const clear = document.createElement("button");
+  clear.className = "btn";
+  clear.type = "button";
+  clear.textContent = "Clear album cache";
+  let syncing = false;
+  let busy = false;
+  let dirty = false;
+
+  const refresh = watchAdminStatus(section, path, (state) => {
+    if (!heading.isConnected) section.append(heading, form, status, action, clear);
+    if (!dirty) {
+      enabled.checked = state.enabled;
+      storage.value = state.limit_gib;
+      frequency.value = state.frequency;
+      time.value = String(Math.floor(state.minute / 60)).padStart(2, "0") + ":" + String(state.minute % 60).padStart(2, "0");
+      preferScreenOff.checked = state.prefer_screen_off;
+    }
+    syncing = state.syncing;
+    action.textContent = syncing ? "Cancel sync" : "Sync now";
+    action.disabled = busy || !state.enabled || !state.album_selected || !state.card_mounted;
+    clear.disabled = action.disabled || !state.cached_photos;
+    save.disabled = busy || !dirty;
+    if (!state.enabled) {
+      status.textContent = "Offline caching is off.";
+    } else if (!state.album_selected) {
+      status.textContent = "Select a single Immich album.";
+    } else if (!state.card_mounted) {
+      status.textContent = "Insert a FAT32 microSD card.";
+    } else if (syncing) {
+      status.textContent = "Syncing. " + state.downloaded_photos.toLocaleString() + " photos downloaded.";
+    } else {
+      status.textContent = state.cached_photos.toLocaleString() + " cached photos · " +
+        state.cached_mib.toLocaleString() + " MiB";
+    }
+  }, 2000, () => { if (heading.isConnected) status.textContent = "Offline cache status is unavailable."; });
+
+  async function post(body) {
+    busy = true;
+    action.disabled = true;
+    clear.disabled = true;
+    save.disabled = true;
+    try {
+      const response = await fetch(path, { method: "POST", body });
+      if (!response.ok) throw new Error("Offline album request failed");
+      return true;
+    } catch (_) {
+      status.textContent = "Could not update offline photos.";
+      return false;
+    } finally {
+      busy = false;
+      refresh();
+    }
+  }
+
+  form.addEventListener("input", () => {
+    dirty = true;
+    save.disabled = busy;
+  });
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (busy || !form.reportValidity()) return;
+    const [hours, minutes] = time.value.split(":").map(Number);
+    if (await post(JSON.stringify({
+      offline_cache_enabled: enabled.checked,
+      offline_cache_limit_gib: Number(storage.value),
+      offline_sync_frequency: Number(frequency.value),
+      offline_sync_minute: hours * 60 + minutes,
+      offline_sync_screen_off: preferScreenOff.checked,
+    }))) dirty = false;
+  });
+  action.addEventListener("click", () => { if (!busy) post(syncing ? "cancel" : "sync"); });
+  clear.addEventListener("click", () => {
+    if (!busy && window.confirm("Remove this album’s offline copies from the SD card?")) post("clear");
+  });
+};

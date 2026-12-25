@@ -97,6 +97,14 @@ std::optional<ImmichPhoto> read_asset(const cJSON *record) {
   if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(record, "isEdited")))
     photo.orientation_known = false;
   photo.portrait = width > 0 && height > width;
+  // The server timestamp is a cache revision, not a photo's capture time.
+  // Fold it to a fixed-size on-card field. Zero means the server supplied
+  // no revision, so a sync must be able to refresh that preview explicitly.
+  if (const auto *updated = get_text(record, "updatedAt"); updated && *updated) {
+    photo.preview_revision = 14695981039346656037ull;
+    for (const unsigned char part : std::string_view{updated})
+      photo.preview_revision = (photo.preview_revision ^ part) * 1099511628211ull;
+  }
   return photo;
 }
 
@@ -190,6 +198,21 @@ PhotoSearchRequest make_photo_search(size_t count, const PhotoSource &source, Im
   return request;
 }
 
+PhotoSearchRequest make_album_sync_search(size_t count, const PhotoSource &source, ImmichSearchApi api,
+                                          uint32_t page, const std::string &cursor, bool with_location) {
+  if (source.mode != PhotoSourceMode::Album || !is_immich_id(source.album_id) ||
+      api == ImmichSearchApi::Unknown || count == 0 || count > 1000)
+    return {};
+  ImmichFilterConfig criteria;
+  criteria.albums_enabled = true;
+  ImmichFilterBranch branch;
+  branch.album_ids = source.album_id;
+  return {"/search/metadata",
+          build_immich_filter_search_body(criteria, branch, filter_generation(api), count, false, true, page, cursor,
+                                          with_location),
+          true, {}};
+}
+
 PhotoFilterStatus photo_filter_status(const PhotoFilters &filters, ImmichSearchApi api) {
   if (!immich_filter_has_required_ids(filters.criteria))
     return PhotoFilterStatus::Incomplete;
@@ -228,7 +251,8 @@ PhotoSearchRequest make_filtered_photo_search(size_t count, const PhotoFilters &
 }
 
 PhotoSearchResult parse_photo_search(std::string_view json, size_t limit, bool paged, bool favorites_only,
-                                     CaptureDateRange dates, bool exclude_favorites, PhotoOrientation orientation) {
+                                     CaptureDateRange dates, bool exclude_favorites, PhotoOrientation orientation,
+                                     ImmichSearchApi pagination_api) {
   PhotoSearchResult result;
   const auto document = parse_json(json);
   const auto *assets = paged ? cJSON_GetObjectItemCaseSensitive(document.get(), "assets") : nullptr;
@@ -236,8 +260,26 @@ PhotoSearchResult parse_photo_search(std::string_view json, size_t limit, bool p
   if (!cJSON_IsArray(items))
     return result;
 
-  result.valid = true;
   result.next_page = paged ? next_metadata_page(assets) : 0;
+  if (pagination_api != ImmichSearchApi::Unknown) {
+    // A missing or malformed continuation field must never turn a truncated
+    // album listing into a successfully completed replacement.
+    const bool structured = pagination_api == ImmichSearchApi::Structured;
+    const auto *continuation = cJSON_GetObjectItemCaseSensitive(assets, structured ? "nextCursor" : "nextPage");
+    if (!cJSON_IsNull(continuation)) {
+      if (structured) {
+        const auto *cursor = cJSON_GetStringValue(continuation);
+        if (!cursor || !*cursor || strnlen(cursor, 1025) > 1024)
+          return {};
+        result.next_cursor = cursor;
+      } else if (!result.next_page) {
+        return {};
+      }
+    }
+    if (static_cast<size_t>(cJSON_GetArraySize(items)) > limit)
+      return {};
+  }
+  result.valid = true;
   auto &photos = result.photos;
   photos.reserve(limit);
   const cJSON *record;

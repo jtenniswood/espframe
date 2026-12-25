@@ -1,3 +1,6 @@
+#if NATIVE_OFFLINE_PHOTOS
+#include "offline_album_cache.h"
+#endif
 #include "web_settings.h"
 #include "c6_firmware_update.h"
 #include "configuration_contract_generated.h"
@@ -24,6 +27,7 @@
 #include "lwip/sockets.h"
 #include "mbedtls/base64.h"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <charconv>
@@ -723,6 +727,73 @@ esp_err_t configuration_reply(httpd_req_t *request, const ConfigurationUpdate &r
   return send_configuration(request, body.get(), result.status);
 }
 
+#if NATIVE_OFFLINE_PHOTOS
+constexpr char offline_photo_path[] = "/espframe/api/v1/offline-photos";
+
+esp_err_t offline_photos(httpd_req_t *request) {
+  if (!authorize(request))
+    return ESP_OK;
+  if (!active_offline_developer_features.load())
+    return httpd_resp_send_err(request, HTTPD_404_NOT_FOUND, nullptr);
+  if (request->method == HTTP_POST) {
+    if (!same_origin(request))
+      return httpd_resp_send_err(request, HTTPD_403_FORBIDDEN, nullptr);
+    std::array<char, 384> command{};
+    if (request->content_len == 0 || request->content_len >= command.size())
+      return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, nullptr);
+    size_t received = 0;
+    while (received < request->content_len) {
+      const auto bytes = httpd_req_recv(request, command.data() + received, request->content_len - received);
+      if (bytes <= 0)
+        return ESP_FAIL;
+      received += bytes;
+    }
+    const std::string_view body{command.data(), received};
+    if (body == "sync" || body == "cancel" || body == "clear") {
+      if (!offline_photo_album_selected.load() || !offline_photo_card_mounted.load())
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Select an album and insert an SD card.");
+      offline_photo_command = body == "sync" ? OfflinePhotoCommand::Sync :
+                              body == "cancel" ? OfflinePhotoCommand::Cancel : OfflinePhotoCommand::Clear;
+    } else {
+      const std::unique_ptr<cJSON, decltype(&cJSON_Delete)> update(cJSON_ParseWithOpts(command.data(), nullptr, true),
+                                                                cJSON_Delete);
+      constexpr std::array settings_keys{
+          "offline_cache_enabled", "offline_cache_limit_gib", "offline_sync_frequency",
+          "offline_sync_minute", "offline_sync_screen_off"};
+      if (!cJSON_IsObject(update.get()) || !update->child)
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, nullptr);
+      const cJSON *field;
+      cJSON_ArrayForEach(field, update.get()) {
+        if (std::ranges::find(settings_keys, std::string_view{field->string}) == settings_keys.end())
+          return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, nullptr);
+      }
+      const auto saved = Settings::update_playback(update.get());
+      if (saved == Settings::UpdateResult::Invalid)
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, nullptr);
+      if (saved != Settings::UpdateResult::Saved && saved != Settings::UpdateResult::SavedLive &&
+          saved != Settings::UpdateResult::Unchanged)
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, nullptr);
+    }
+  }
+  const auto preferences = OfflineCachePreferences::unpack(active_offline_preferences.load());
+  const std::unique_ptr<cJSON, decltype(&cJSON_Delete)> result(cJSON_CreateObject(), cJSON_Delete);
+  if (!result ||
+      !cJSON_AddBoolToObject(result.get(), "enabled", preferences.enabled) ||
+      !cJSON_AddNumberToObject(result.get(), "limit_gib", preferences.gib_limit) ||
+      !cJSON_AddNumberToObject(result.get(), "frequency", static_cast<uint8_t>(preferences.schedule.frequency)) ||
+      !cJSON_AddNumberToObject(result.get(), "minute", preferences.schedule.minute_of_day) ||
+      !cJSON_AddBoolToObject(result.get(), "prefer_screen_off", preferences.schedule.prefer_screen_off) ||
+      !cJSON_AddBoolToObject(result.get(), "album_selected", offline_photo_album_selected.load()) ||
+      !cJSON_AddBoolToObject(result.get(), "card_mounted", offline_photo_card_mounted.load()) ||
+      !cJSON_AddBoolToObject(result.get(), "syncing", offline_photo_sync_running.load()) ||
+      !cJSON_AddNumberToObject(result.get(), "cached_photos", offline_photo_cached_count.load()) ||
+      !cJSON_AddNumberToObject(result.get(), "cached_mib", offline_photo_cached_mib.load()) ||
+      !cJSON_AddNumberToObject(result.get(), "downloaded_photos", offline_photo_downloaded_count.load()))
+    return send_configuration(request, nullptr);
+  return send_configuration(request, result.get());
+}
+#endif
+
 esp_err_t identity(httpd_req_t *request) {
   if (!authorize(request))
     return ESP_OK;
@@ -1091,6 +1162,10 @@ bool start_web_settings(const Settings &settings, NativeNetwork &network) {
       {.uri = "/api/playback", .method = HTTP_POST, .handler = update, .user_ctx = &network},
       {.uri = contract::CAPABILITIES_PATH, .method = HTTP_GET, .handler = capabilities, .user_ctx = &network},
       {.uri = frame_status_path, .method = HTTP_GET, .handler = status, .user_ctx = &network},
+#if NATIVE_OFFLINE_PHOTOS
+      {.uri = offline_photo_path, .method = HTTP_GET, .handler = offline_photos, .user_ctx = &network},
+      {.uri = offline_photo_path, .method = HTTP_POST, .handler = offline_photos, .user_ctx = &network},
+#endif
       {.uri = "/espframe/api/v1/logs", .method = HTTP_GET, .handler = logs, .user_ctx = &network},
       {.uri = "/espframe/api/v1/wireguard", .method = HTTP_GET, .handler = wireguard_state, .user_ctx = &network},
 #if NATIVE_TAILSCALE
