@@ -53,6 +53,71 @@ previews. Regular idle prefetch starts with full previews. Thumbnails that
 fail to load fall back to previews, and a failed detail upgrade leaves the
 original slide swipeable.
 
+### Test the onboard microSD slot
+
+Build a dedicated native test image with `-D NATIVE_SD_CARD_TEST=ON`. Use
+a separate build directory and the correct revision for the panel. For
+example:
+
+```sh
+idf.py -C firmware/native -B firmware/native/build/sd-v3 \
+  -D SWIPE_BOARD=v3 -D NATIVE_SD_CARD_TEST=ON build merge-bin
+```
+
+On a test frame configured for Immich, start with a FAT32 card that has
+at least 4 MiB free and no file named `EFTEST.TMP` in the root directory.
+The test waits up to 30 seconds for Wi-Fi before mounting the card. It
+writes and verifies 4 MiB, removes its temporary file, and unmounts.
+The test refuses to overwrite an existing file or format a card.
+
+Check the `sd-card-test` log for I/O and unmount results, operation times,
+and internal RAM and PSRAM readings. An unchanged nonzero photo connection
+generation before and after the test indicates the frame kept its
+connection. Open the frame's web settings and swipe through Immich photos
+while the test runs to also verify that traffic flows during card I/O.
+
+Repeat on V1, V2 and V3. Test without a card and with an unreadable card.
+Wi-Fi and playback should stay available after a mount failure. If power
+is lost during the write, remove the leftover `EFTEST.TMP` before repeating.
+
+### Test offline album playback
+
+Build separately from the SD card diagnostic using ESP-IDF 6.1.1:
+
+```sh
+idf.py -C firmware/native -B firmware/native/build/offline-v3 \
+  -D SWIPE_BOARD=v3 -D NATIVE_OFFLINE_PHOTOS=ON build merge-bin
+```
+
+On a dedicated test frame, insert a FAT32 card and configure Immich. Set
+the photo source to a single album. Open the frame settings with
+`?developer=experimental`, enable **In-development features**, and open
+**Offline photos** in the **Developer** card. Enable offline caching and
+save the settings. The default limit is 4 GiB and the default refresh
+time is 02:00 in the frame's time zone. Choose manual, hourly, daily,
+weekly, or monthly sync. **Sync now** runs a refresh on demand. With
+automatic refresh, the frame can wait for the screen to sleep before
+syncing during a window of up to two hours. Hourly refresh uses the
+minute from the selected time. Weekly refreshes start on Monday and
+monthly refreshes start on the first day of the month.
+
+Wait for the cached photo count, then stop Immich, disconnect Wi-Fi, and
+restart the frame in separate tests. The album should keep playing in
+each case. Restore connectivity and check that online playback resumes.
+Add and remove photos in Immich and verify the refreshed cache. Cancel
+or power off during another refresh and verify that the previous
+playlist still opens. Use **Clear album cache** to remove cached copies
+for the selected album.
+
+The album test build stores readable copies of compressed previews in
+`ESPFRAME` on the card. Playback checks that the catalogue matches the
+current Immich connection and album. The frame can also save recent
+previews downloaded during playback and reuse them after a restart.
+Offline portrait pairing looks for matching photos near each other in
+the cached album. While the screen sleeps, the frame removes preview
+files outside the active and recovery catalogues. Additional photo
+sources are still in development.
+
 ### Install and connect in a browser
 
 Download and extract the `native-browser-installer` artifact from the Native

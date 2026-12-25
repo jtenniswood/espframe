@@ -484,6 +484,27 @@ int main() {
   assert(current.photo_source.memory_window == 2 && current.photo_source.memory_fallback);
   assert(current.screen_rotation == ScreenRotation::Normal);
   assert(!current.schedule.enabled && current.schedule.wake_seconds == 60);
+#if NATIVE_OFFLINE_PHOTOS
+  using namespace espframe::native;
+  const auto save_offline = [](const char *fields) {
+    const std::unique_ptr<cJSON, decltype(&cJSON_Delete)> update(cJSON_Parse(fields), cJSON_Delete);
+    return Settings::update_playback(update.get()) == Settings::UpdateResult::SavedLive;
+  };
+  assert(!current.offline_cache.enabled && current.offline_cache.gib_limit == 4);
+  assert(current.offline_cache.schedule.frequency == OfflineSyncFrequency::Daily);
+  assert(save_offline(R"({"offline_cache_enabled":true,"offline_cache_limit_gib":8,
+                                     "offline_sync_frequency":3,"offline_sync_minute":385,
+                                     "offline_sync_screen_off":false})"));
+  assert(current.read() && current.offline_cache.enabled);
+  assert(current.offline_cache.byte_limit() == 8ull * 1024 * 1024 * 1024);
+  assert(current.offline_cache.schedule.frequency == OfflineSyncFrequency::Weekly);
+  assert(current.offline_cache.schedule.minute_of_day == 385 && !current.offline_cache.schedule.prefer_screen_off);
+  assert(active_offline_preferences.load() == current.offline_cache.packed());
+  assert(!save_offline(R"({"offline_sync_minute":1440})"));
+  assert(!save_offline(R"({"offline_cache_limit_gib":17})"));
+  assert(!save_offline(R"({"offline_sync_frequency":5})"));
+  assert(save_offline(R"({"offline_cache_enabled":false})"));
+#endif
   auto before = stored;
   assert(!Settings::save_playback(R"({"immich_url":"https://photos.test","slide_seconds":20.3})"));
   assert(!Settings::save_playback(R"({"immich_url":"https://photos.test","slide_seconds":86401})"));

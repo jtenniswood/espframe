@@ -71,6 +71,21 @@ void ImmichHttp::reset() {
 
 int ImmichHttp::read(const std::string &url, const char *api_key, std::string_view query, std::span<uint8_t> output,
                       size_t &received, int64_t deadline_us) {
+  return this->receive_(url, api_key, query, output, output.size(), nullptr, received, deadline_us);
+}
+
+int ImmichHttp::stream(const std::string &url, const char *api_key, std::span<uint8_t> scratch, size_t limit,
+                       BodySink sink, size_t &received, int64_t deadline_us) {
+  if (scratch.empty() || limit == 0 || !sink.write) {
+    received = 0;
+    return 0;
+  }
+  return this->receive_(url, api_key, {}, scratch, limit, &sink, received, deadline_us);
+}
+
+int ImmichHttp::receive_(const std::string &url, const char *api_key, std::string_view query,
+                         std::span<uint8_t> output, size_t limit, const BodySink *sink,
+                         size_t &received, int64_t deadline_us) {
   received = 0;
   const bool optional = deadline_us != 0;
   const int64_t now = esp_timer_get_time();
@@ -121,7 +136,7 @@ int ImmichHttp::read(const std::string &url, const char *api_key, std::string_vi
   }
 
   const auto exchange = [&]() {
-    const auto reply = read_once_(query, output, received, deadline_us,
+    const auto reply = read_once_(query, output, limit, sink, received, deadline_us,
                                   optional ? optional_timeout_ms : transport_timeout_ms);
     if (reply.status == 200) {
 #if NATIVE_TAILSCALE
@@ -143,7 +158,8 @@ int ImmichHttp::read(const std::string &url, const char *api_key, std::string_vi
   return reply.status;
 }
 
-ImmichHttp::Reply ImmichHttp::read_once_(std::string_view query, std::span<uint8_t> output, size_t &received,
+ImmichHttp::Reply ImmichHttp::read_once_(std::string_view query, std::span<uint8_t> output, size_t limit,
+                                        const BodySink *sink, size_t &received,
                                         int64_t deadline_us, int request_timeout_ms) {
   const auto set_timeout = [&](int timeout_ms) {
     const auto remaining = deadline_us - esp_timer_get_time();
@@ -188,17 +204,18 @@ ImmichHttp::Reply ImmichHttp::read_once_(std::string_view query, std::span<uint8
   const int status = esp_http_client_get_status_code(client_);
   if (status != 200)
     return {status, true};
-  if (content_length > static_cast<int64_t>(output.size()))
+  if (content_length > static_cast<int64_t>(limit))
     return {413, true};
 
   // A fixed-length body is ready after all declared bytes reach the caller.
   // A chunked body still needs the final read to drain buffered data.
   size_t length = 0;
   while (set_timeout(receive_wait_ms)) {
-    char overflow;
-    const bool full = length == output.size();
-    char *target = full ? &overflow : reinterpret_cast<char *>(output.data() + length);
-    const int count = esp_http_client_read(client_, target, full ? 1 : std::min<size_t>(output.size() - length, buffer_size));
+    uint8_t overflow;
+    const bool full = length == limit;
+    auto target = full ? std::span{&overflow, 1} : sink ? output : output.subspan(length);
+    const auto chunk = full ? 1 : std::min({target.size(), limit - length, static_cast<size_t>(buffer_size)});
+    const int count = esp_http_client_read(client_, reinterpret_cast<char *>(target.data()), chunk);
     if (count == -ESP_ERR_HTTP_EAGAIN) {
 #if SWIPE_TRIAL_IMMICH
       record_live_trial_http_read_timeout(false);
@@ -210,6 +227,8 @@ ImmichHttp::Reply ImmichHttp::read_once_(std::string_view query, std::span<uint8
     if (count > 0) {
       if (full)
         return {413, true};
+      if (sink && !sink->write(sink->context, target.first(count)))
+        return {0, true};
       length += count;
       if (content_length == 0 || length != static_cast<size_t>(content_length))
         continue;

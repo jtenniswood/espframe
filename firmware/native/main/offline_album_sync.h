@@ -1,0 +1,55 @@
+#pragma once
+
+#include "immich_http.h"
+#include "immich_selection.h"
+#include "offline_catalog.h"
+#include "offline_preview_files.h"
+
+namespace espframe::native {
+
+// One call advances one request, one preview, or the catalogue commit.
+// The worker can give playback priority between calls.
+class OfflineAlbumSync {
+ public:
+  enum class Result { Progress, Paused, Complete, Limited, Retry, Unauthorized, CardError, Cancelled };
+
+  OfflineAlbumSync(OfflineCatalog &catalog, OfflinePreviewFiles &files, const std::atomic<bool> &interrupted)
+      : catalog_(catalog), files_(files), interrupted_(interrupted), http_(interrupted) {}
+
+  bool start(const OfflineScope &scope, const PhotoSource &album, std::string url, std::string key, uint64_t byte_limit);
+  Result step(std::span<uint8_t> work, uint32_t completed_minute = 0,
+              uint64_t writable = OfflineCatalog::max_preview_bytes);
+  void abort();
+
+  uint32_t photos() const { return this->photos_; }
+  uint32_t downloaded() const { return this->downloaded_; }
+  uint32_t skipped() const { return this->skipped_; }
+  uint64_t bytes() const { return this->bytes_; }
+
+ private:
+  Result check_api_(std::span<uint8_t> work);
+  Result list_(std::span<uint8_t> work);
+  Result preview_(const ImmichPhoto &asset, std::span<uint8_t> work, uint64_t writable);
+
+  OfflineCatalog &catalog_;
+  OfflinePreviewFiles &files_;
+  const std::atomic<bool> &interrupted_;
+  ImmichHttp http_;
+  PhotoSource album_;
+  std::string url_;
+  std::string key_;
+  ImmichSearchApi api_{ImmichSearchApi::Unknown};
+  PhotoSearchResult listing_;
+  size_t next_asset_{};
+  size_t page_size_{photo_search_batch};
+  uint32_t pages_{};
+  uint32_t photos_{};
+  uint32_t downloaded_{};
+  uint32_t skipped_{};
+  uint64_t bytes_{};
+  uint64_t byte_limit_{};
+  bool listing_started_{};
+  bool running_{};
+};
+
+}  // namespace espframe::native

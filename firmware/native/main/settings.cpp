@@ -615,7 +615,25 @@ bool read_text_shadow_level(const cJSON *root, uint8_t &level) {
   return true;
 }
 
+#if NATIVE_OFFLINE_PHOTOS
+bool read_offline_cache(const cJSON *root, OfflineCachePreferences &cache) {
+  uint8_t frequency = static_cast<uint8_t>(cache.schedule.frequency);
+  if (!read_flag(root, "offline_cache_enabled", cache.enabled) ||
+      !read_integer(root, "offline_cache_limit_gib", 0, 16, cache.gib_limit) ||
+      !read_integer(root, "offline_sync_frequency", 0, static_cast<uint8_t>(OfflineSyncFrequency::Monthly), frequency) ||
+      !read_integer(root, "offline_sync_minute", 0, 1439, cache.schedule.minute_of_day) ||
+      !read_flag(root, "offline_sync_screen_off", cache.schedule.prefer_screen_off))
+    return false;
+  cache.schedule.frequency = static_cast<OfflineSyncFrequency>(frequency);
+  return true;
+}
+#endif
+
 bool read_playback(const cJSON *root, Settings &settings) {
+#if NATIVE_OFFLINE_PHOTOS
+  if (!read_offline_cache(root, settings.offline_cache))
+    return false;
+#endif
   return read_integer(root, "slide_seconds", 2, 86'400, settings.slide_seconds) && read_pairing(root, settings) &&
          read_flag(root, "slideshow_progress_ring_enabled", settings.slideshow_progress_ring_enabled) &&
          read_transition(root, settings) && read_connection_timeout(root, settings.connection_timeout_seconds) &&
@@ -876,6 +894,10 @@ bool changes_photo_presentation(std::string_view key) {
 }
 
 bool changes_live_presentation(std::string_view key) {
+#if NATIVE_OFFLINE_PHOTOS
+  if (key.starts_with("offline_cache_") || key.starts_with("offline_sync_"))
+    return true;
+#endif
   return key == "slide_seconds" || key == "slideshow_progress_ring_enabled" || key == "clock_format" ||
          key == "transition" || key == "transition_speed" || key == "text_shadow_level" ||
          key == "conn_timeout" || key == "screen_rotation" || key == "brightness_day" || key == "brightness_night" ||
@@ -917,7 +939,13 @@ Settings::UpdateResult store_settings(Settings &settings, bool clear_legacy = fa
     cJSON_DeleteItemFromObjectCaseSensitive(updated.get(), "brightness_night");
   if (!parse_all(updated.get(), settings))
     return Result::Invalid;
-  return write_document(updated.get(), clear_legacy) ? Result::Saved : Result::Failed;
+  if (!write_document(updated.get(), clear_legacy))
+    return Result::Failed;
+#if NATIVE_OFFLINE_PHOTOS
+  active_offline_developer_features.store(settings.developer_features_enabled);
+  active_offline_preferences.store(settings.offline_cache.packed());
+#endif
+  return Result::Saved;
 }
 
 }  // namespace
@@ -1290,6 +1318,14 @@ bool Settings::expire_warm_tone_override(std::string_view timezone, const PhotoF
 }
 
 bool Settings::add_playback_fields(cJSON *object, PhotoFilterUpdate filter_update) const {
+#if NATIVE_OFFLINE_PHOTOS
+  if (!cJSON_AddBoolToObject(object, "offline_cache_enabled", offline_cache.enabled) ||
+      !cJSON_AddNumberToObject(object, "offline_cache_limit_gib", offline_cache.gib_limit) ||
+      !cJSON_AddNumberToObject(object, "offline_sync_frequency", static_cast<uint8_t>(offline_cache.schedule.frequency)) ||
+      !cJSON_AddNumberToObject(object, "offline_sync_minute", offline_cache.schedule.minute_of_day) ||
+      !cJSON_AddBoolToObject(object, "offline_sync_screen_off", offline_cache.schedule.prefer_screen_off))
+    return false;
+#endif
   for (size_t i = 0; i < ntp_fields.size(); ++i) {
     if (!cJSON_AddStringToObject(object, ntp_fields[i], clock.ntp_servers[i].c_str()))
       return false;
@@ -1388,6 +1424,10 @@ ScreenBrightness Settings::screen_brightness() const {
 }
 
 void Settings::publish_live_presentation() const {
+#if NATIVE_OFFLINE_PHOTOS
+  active_offline_developer_features.store(developer_features_enabled);
+  active_offline_preferences.store(offline_cache.packed());
+#endif
   active_slideshow_interval.store(slide_seconds, std::memory_order_relaxed);
   active_slideshow_progress_ring.store(slideshow_progress_ring_enabled, std::memory_order_relaxed);
   requested_screen_rotation.store(screen_rotation, std::memory_order_relaxed);

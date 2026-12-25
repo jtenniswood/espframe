@@ -63,6 +63,24 @@ bool wants_search_exif(const PhotoFeedSettings &feed) {
   return feed.metadata.show_location || feed.requires_portrait_pair();
 }
 
+#if NATIVE_OFFLINE_PHOTOS
+PhotoSource offline_album(const PhotoFeedSettings &feed) {
+  if (feed.photo_source.mode == PhotoSourceMode::Album)
+    return feed.photo_source;
+
+  // The shared admin represents a single album selection as a composed
+  // filter. Only mirror it when the album is the entire selection.
+  const auto &criteria = feed.photo_filters.criteria;
+  if (feed.photo_source.mode == PhotoSourceMode::Custom && criteria.albums_enabled &&
+      is_immich_id(criteria.album_ids) && !criteria.people_enabled && !criteria.tags_enabled &&
+      !criteria.favorites_enabled && !criteria.rating_enabled && !criteria.location_enabled &&
+      criteria.excluded_album_ids.empty() && criteria.excluded_person_ids.empty() &&
+      criteria.excluded_tag_ids.empty())
+    return {PhotoSourceMode::Album, criteria.album_ids};
+  return {};
+}
+#endif
+
 }  // namespace
 
 void ImmichSource::apply_photo_settings(PhotoFeedSettings feed, std::optional<SlideIndex> first_slide) {
@@ -76,6 +94,9 @@ void ImmichSource::apply_photo_settings(PhotoFeedSettings feed, std::optional<Sl
     next_filter_probe_us_ = 0;
     active_immich_search_api.store(search_api_, std::memory_order_relaxed);
     frame_status.begin_immich_connection();
+#if NATIVE_OFFLINE_PHOTOS
+    this->offline_rejected_ = false;
+#endif
   }
   feed.pending_connection.reset();
   if (this->feed_().photo_orientation != feed.photo_orientation) {
@@ -86,6 +107,14 @@ void ImmichSource::apply_photo_settings(PhotoFeedSettings feed, std::optional<Sl
   if (first_slide || wants_search_exif(this->feed_()) != wants_search_exif(feed))
     this->random_search_count_ = photo_search_batch;
   this->selection_ = std::move(feed);
+#if NATIVE_OFFLINE_PHOTOS
+  this->offline_available_ = false;
+  this->pending_offline_photo_.reset();
+  this->next_online_attempt_ = 0;
+  const auto &connection = this->connection_settings();
+  this->offline_.configure(offline_album(this->feed_()), connection.immich_url, connection.immich_key,
+                           this->settings_.reset_epoch);
+#endif
   if (!first_slide)
     return;
   this->history_.start_at(*first_slide);
@@ -140,8 +169,17 @@ int ImmichSource::fetch_(std::string_view path, std::string_view body, size_t li
   const int status = this->http_.read(url, this->connection_settings().immich_key.c_str(), body, {this->encoded_, limit},
                                       received, deadline_us);
   if constexpr (!SWIPE_ESPHOME_TRIAL) {
-    if (report_response && !cancelled_)
+    if (report_response && !cancelled_) {
       this->response_ = immich_response(status);
+#if NATIVE_OFFLINE_PHOTOS
+      if (this->response_ == ImmichResponse::Rejected) {
+        this->offline_rejected_ = true;
+        this->offline_available_ = false;
+      } else if (this->response_ == ImmichResponse::Responding) {
+        this->offline_rejected_ = false;
+      }
+#endif
+    }
   }
   return status;
 }
@@ -539,7 +577,8 @@ void ImmichSource::complete_caption_details_(PhotoSlide &frame) {
 
 ImmichSource::PreviewStatus ImmichSource::load_preview_(const AssetId &id, DecodedPreview &preview,
                                                         PreviewTarget target, int64_t deadline_us, bool report_response,
-                                                        const AssetId &lookahead, bool cached_only) {
+                                                        const AssetId &lookahead, bool cached_only,
+                                                        uint64_t cache_revision) {
   if (this->cancelled_)
     return PreviewStatus::Retry;
   const bool optional = deadline_us != 0;
@@ -587,6 +626,21 @@ ImmichSource::PreviewStatus ImmichSource::load_preview_(const AssetId &id, Decod
       return PreviewStatus::Missing;
     this->previews_.discard(id);
   }
+#if NATIVE_OFFLINE_PHOTOS
+  if (cache_revision && this->has_offline_photos() && this->allocate_download_()) {
+    const OfflinePhoto photo{.id = id, .revision = cache_revision};
+    const auto length = this->offline_.read(photo, {this->encoded_, photo_capacity});
+    if (length) {
+      const auto result = decode(this->encoded_, length);
+      if (result == DecodedPreview::Result::Ready)
+        return PreviewStatus::Ready;
+      if (result == DecodedPreview::Result::NoMemory || result == DecodedPreview::Result::Interrupted)
+        return PreviewStatus::Retry;
+      if (result == DecodedPreview::Result::OrientationMismatch)
+        return PreviewStatus::Missing;
+    }
+  }
+#endif
   if (cached_only || !online_())
     return PreviewStatus::Retry;
   if (this->unavailable_.contains(id, esp_timer_get_time()))
@@ -854,6 +908,107 @@ ImmichSource::PendingPresentation ImmichSource::describe_cached_slide(SlideIndex
   return presentation;
 }
 
+#if NATIVE_OFFLINE_PHOTOS
+void ImmichSource::service_offline(bool may_sync) {
+  const auto preferences = OfflineCachePreferences::unpack(active_offline_preferences.load());
+  if (!active_offline_developer_features.load() || !preferences.enabled) {
+    this->offline_available_ = false;
+    this->pending_offline_photo_.reset();
+    this->offline_.configure({}, {}, {}, 0);
+    return;
+  }
+  if (this->offline_rejected_)
+    return;
+  const auto album = offline_album(this->feed_());
+  if (album.mode != PhotoSourceMode::Album)
+    return;
+  const auto &connection = this->connection_settings();
+  this->offline_.configure(album, connection.immich_url, connection.immich_key, this->settings_.reset_epoch);
+  if (may_sync && this->pending_offline_photo_ && !this->offline_interrupted_) {
+    const auto photo = *this->pending_offline_photo_;
+    this->pending_offline_photo_.reset();
+    const auto encoded = this->previews_.find(photo.id);
+    if (!encoded.empty())
+      this->offline_.remember(photo, encoded, preferences);
+  }
+  const auto local = local_clock_reading(std::time(nullptr));
+  std::optional<OfflineSyncSlot> slot;
+  if (local.time) {
+    using namespace std::chrono;
+    const auto &t = *local.time;
+    slot = local_days{year{t.tm_year + 1900}/month{static_cast<unsigned>(t.tm_mon + 1)}/
+                      day{static_cast<unsigned>(t.tm_mday)}} + hours{t.tm_hour} + minutes{t.tm_min};
+  }
+  const bool connected = this->network_.photo_connection() != 0;
+  const auto work = may_sync && connected && this->allocate_download_() ? std::span{this->encoded_, search_capacity}
+                                                           : std::span<uint8_t>{};
+  this->offline_.service(slot, connected, frame_status.read().screen == ScreenState::Asleep, work, preferences);
+  this->offline_available_ = this->offline_.count() != 0;
+}
+
+ImmichSource::PrepareResult ImmichSource::prepare_offline_(SlideIndex slide, uint16_t *panel,
+                                                          const OfflinePhoto &photo,
+                                                          const std::optional<OfflinePhoto> &companion,
+                                                          bool replacement, PendingPresentation &presentation,
+                                                          ScreenRotation rotation) {
+  if (!this->allocate_download_())
+    return PrepareResult::Retry;
+  using Decoded = DecodedPreview::Result;
+  const auto &feed = this->feed_();
+  const bool allows_pairing = feed.pairs_portraits() && !portrait_screen(rotation);
+  const bool pairs_only = allows_pairing && feed.requires_portrait_pair();
+  const auto decode = [&](const OfflinePhoto &record, DecodedPreview &destination,
+                          PreviewTarget target, PhotoOrientation orientation) {
+    const auto length = this->offline_.read(record, {this->encoded_, photo_capacity});
+    if (!length)
+      return Decoded::Invalid;
+    return destination.decode(this->encoded_, length, {target, feed.display_mode, feed.pair_display_mode(), rotation},
+                              &this->jpeg_, this->checkpoint_, orientation);
+  };
+  DecodedPreview primary, secondary;
+  const auto layout = !allows_pairing || !companion ? PreviewTarget::Slide
+                      : pairs_only ? PreviewTarget::RequiredPair : PreviewTarget::OptionalPair;
+  const auto result = decode(photo, primary, layout, feed.photo_orientation);
+  if (result == Decoded::Interrupted || result == Decoded::NoMemory)
+    return PrepareResult::Retry;
+  if (result != Decoded::Ready)
+    return PrepareResult::NextCandidate;
+  bool paired = false;
+  if (allows_pairing && primary.portrait() && companion) {
+    const auto right = decode(*companion, secondary, PreviewTarget::PairPane, PhotoOrientation::Portrait);
+    if (right == Decoded::Interrupted || (right == Decoded::NoMemory && pairs_only))
+      return PrepareResult::Retry;
+    paired = right == Decoded::Ready;
+  }
+  if (pairs_only && primary.portrait() && !paired)
+    return PrepareResult::NextCandidate;
+  if (!primary.render(panel, paired ? &secondary : nullptr, feed.pair_display_mode(), rotation, this->checkpoint_))
+    return PrepareResult::Retry;
+
+  const auto clock = feed.metadata.needs_time() || feed.tone.night_enabled
+                         ? local_clock_reading(std::time(nullptr)) : LocalClockReading{};
+  this->tone_daylight_.set_zone(clock.zone);
+  const auto night_progress = feed.tone.night_enabled ? this->tone_daylight_.night_warmth(clock.time) : 0.0f;
+  if (!tint_photo({panel, pixel_count}, feed.tone.warmth(night_progress), this->checkpoint_) || !this->checkpoint_())
+    return PrepareResult::Retry;
+  if (paired)
+    paint_portrait_pair_divider(panel, rotation, feed.pair_divider);
+
+  this->describe_slide_(presentation, photo.metadata, rotation, clock.time);
+  presentation.paired = paired;
+  this->response_ = ImmichResponse::Unreachable;
+  this->source_status_ = PhotoSourceStatus::None;
+  if (!replacement && slide == this->history_.next()) {
+    this->history_.append({.primary = photo.id, .companion = paired ? companion->id : AssetId{},
+                           .metadata = photo.metadata, .offline_revision = photo.revision, .offline_bytes = photo.bytes,
+                           .offline_companion_revision = paired ? companion->revision : 0,
+                           .offline_companion_bytes = paired ? companion->bytes : 0});
+  }
+  return PrepareResult::Ready;
+}
+
+#endif
+
 ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *panel, bool replacement,
                                                  PendingPresentation &presentation, Preparation preparation,
                                                  ScreenRotation rotation) {
@@ -869,6 +1024,37 @@ ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *pa
   const bool new_position = slide == this->history_.next();
   auto *existing = this->history_.find(slide);
   const bool remembered = existing != nullptr && existing->primary[0] != '\0';
+#if NATIVE_OFFLINE_PHOTOS
+  if (this->has_offline_photos() && !this->offline_rejected_ && remembered && existing->offline_bytes) {
+    const auto companion = existing->offline_companion_bytes
+                               ? std::optional{OfflinePhoto{.id = existing->companion,
+                                                            .revision = existing->offline_companion_revision,
+                                                            .bytes = existing->offline_companion_bytes}}
+                               : std::nullopt;
+    return this->prepare_offline_(slide, panel,
+                                  {.id = existing->primary, .metadata = existing->metadata,
+                                   .revision = existing->offline_revision, .bytes = existing->offline_bytes},
+                                  companion, true, presentation, rotation);
+  }
+  const auto try_offline = [&] {
+    const auto &feed = this->feed_();
+    const auto dates = feed.capture_dates.resolve(feed.capture_dates.needs_time() ? local_today() : std::nullopt);
+    if (!dates)
+      return PrepareResult::NextCandidate;
+    const auto photo = this->offline_.next(feed.photo_orientation, *dates);
+    if (!photo)
+      return PrepareResult::NextCandidate;
+    const auto companion = feed.pairs_portraits() && !portrait_screen(rotation)
+                               ? this->offline_.companion(*photo, feed.portrait_pairing_days(), *dates) : std::nullopt;
+    return this->prepare_offline_(slide, panel, *photo, companion, replacement, presentation, rotation);
+  };
+  if (!remembered && !replacement && this->has_offline_photos() &&
+      (this->network_.photo_connection() == 0 || esp_timer_get_time() < this->next_online_attempt_)) {
+    const auto result = try_offline();
+    if (result != PrepareResult::NextCandidate)
+      return result;
+  }
+#endif
   if (replacement && !remembered)
     return PrepareResult::NextCandidate;
   if (!new_position && existing == nullptr)
@@ -881,14 +1067,27 @@ ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *pa
   const bool preserve_pair = pairs_only || (reframing_pair && (caption_only || refining));
   ImmichPhoto seed;
   PhotoSlide frame;
+#if NATIVE_OFFLINE_PHOTOS
+  PhotoOrientation decoded_orientation{PhotoOrientation::Any};
+#endif
   if (remembered) {
     frame = *existing;
     if (!allows_pairing)
       frame.companion = {};
   } else {
     const TrialStageTimer selection{TrialPreparationStage::Selection};
-    if (!this->next_asset_(seed))
+    if (!this->next_asset_(seed)) {
+#if NATIVE_OFFLINE_PHOTOS
+      if (!this->cancelled_ && this->has_offline_photos() &&
+          (this->response_ == ImmichResponse::Unreachable || this->response_ == ImmichResponse::RequestFailed)) {
+        this->next_online_attempt_ = esp_timer_get_time() + 10'000'000;
+        const auto result = try_offline();
+        if (result != PrepareResult::NextCandidate)
+          return result;
+      }
+#endif
       return !cancelled_ && this->pending_has_next_page_ ? PrepareResult::NextCandidate : PrepareResult::Retry;
+    }
     if (pairs_only && !this->select_pair_or_landscape_(seed, frame.companion)) {
       if (!cancelled_)
         this->source_status_ = PhotoSourceStatus::WaitingForPair;
@@ -897,6 +1096,9 @@ ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *pa
     }
     frame.primary = seed.id;
     frame.metadata = seed.metadata;
+#if NATIVE_OFFLINE_PHOTOS
+    frame.offline_revision = seed.preview_revision;
+#endif
   }
 
   const auto &captions = this->feed_().metadata;
@@ -1030,7 +1232,24 @@ ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *pa
     // A failed thumbnail attempt falls back to a full preview just once.
     if (can_stage && preparation == Preparation::FullPreview)
       this->preview_promotable_.store(true, std::memory_order_release);
-    const auto status = this->load_preview_(frame.primary, primary, primary_target, 0, !rotating, lookahead, rotating);
+    uint64_t cache_revision = 0;
+#if NATIVE_OFFLINE_PHOTOS
+    cache_revision = frame.offline_revision;
+#endif
+    const auto status = this->load_preview_(frame.primary, primary, primary_target, 0, !rotating, lookahead, rotating,
+                                            cache_revision);
+#if NATIVE_OFFLINE_PHOTOS
+    if (!remembered && !this->cancelled_ && this->has_offline_photos() && status == PreviewStatus::Retry &&
+        (this->response_ == ImmichResponse::Unreachable || this->response_ == ImmichResponse::RequestFailed ||
+         this->network_.photo_connection() == 0)) {
+      this->next_online_attempt_ = esp_timer_get_time() + 10'000'000;
+      this->pending_.push_back(seed);
+      const auto result = try_offline();
+      if (result != PrepareResult::NextCandidate)
+        return result;
+      this->pending_.pop_back();
+    }
+#endif
     if (this->cancelled_ || status == PreviewStatus::Retry)
       return retry_frame();
     if (status == PreviewStatus::Missing && prepared_pending && unavailable_.contains(frame.primary, esp_timer_get_time()))
@@ -1039,6 +1258,9 @@ ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *pa
         (refining && !reframing_pair && !matches_photo_orientation(frame.thumbnail_orientation, primary.portrait())))
       return reject_candidate(frame.primary);
 
+#if NATIVE_OFFLINE_PHOTOS
+    decoded_orientation = primary.portrait() ? PhotoOrientation::Portrait : PhotoOrientation::Landscape;
+#endif
     // Optional pairing leaves the first preview on the fast path.
     const bool paired_primary = reframing_pair || (pairs_only && primary.portrait());
     const auto pair_deadline_us = paired_primary ? 0 : esp_timer_get_time() + (remembered ? 2 : 1) * pairing_time_us;
@@ -1126,6 +1348,13 @@ ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *pa
     return PrepareResult::Ready;
   if (!remembered && frame.companion[0] != '\0')
     std::erase_if(this->pending_, [&](const ImmichPhoto &photo) { return photo.id == frame.companion; });
+#if NATIVE_OFFLINE_PHOTOS
+  if (!prepared && !thumbnail && active_offline_developer_features.load() &&
+      OfflineCachePreferences::unpack(active_offline_preferences.load()).enabled &&
+      !this->previews_.find(frame.primary).empty())
+    this->pending_offline_photo_ = OfflinePhoto{.id = frame.primary, .metadata = frame.metadata,
+                                                .orientation = decoded_orientation, .revision = frame.offline_revision};
+#endif
   if (new_position) {
     this->history_.append(frame);
     if constexpr (synthetic_trial_replay)
