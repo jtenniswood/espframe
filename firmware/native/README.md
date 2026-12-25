@@ -53,6 +53,33 @@ previews. Regular idle prefetch starts with full previews. Thumbnails that
 fail to load fall back to previews, and a failed detail upgrade leaves the
 original slide swipeable.
 
+### Test the onboard microSD slot
+
+Build a dedicated native test image with `-D NATIVE_SD_CARD_TEST=ON`. Use
+a separate build directory and the correct revision for the panel. For
+example:
+
+```sh
+idf.py -C firmware/native -B firmware/native/build/sd-v3 \
+  -D SWIPE_BOARD=v3 -D NATIVE_SD_CARD_TEST=ON build merge-bin
+```
+
+On a test frame configured for Immich, start with a FAT32 card that has
+at least 4 MiB free and no file named `EFTEST.TMP` in the root directory.
+The test waits up to 30 seconds for Wi-Fi before mounting the card. It
+writes and verifies 4 MiB, removes its temporary file, and unmounts.
+The test refuses to overwrite an existing file or format a card.
+
+Check the `sd-card-test` log for I/O and unmount results, operation times,
+and internal RAM and PSRAM readings. An unchanged nonzero photo connection
+generation before and after the test indicates the frame kept its
+connection. Open the frame's web settings and swipe through Immich photos
+while the test runs to also verify that traffic flows during card I/O.
+
+Repeat on V1, V2 and V3. Test without a card and with an unreadable card.
+Wi-Fi and playback should stay available after a mount failure. If power
+is lost during the write, remove the leftover `EFTEST.TMP` before repeating.
+
 ### Install and connect in a browser
 
 Download and extract the `native-browser-installer` artifact from the Native
