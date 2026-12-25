@@ -172,6 +172,7 @@ cJSON *configuration_snapshot(const Settings &settings, std::optional<SolarTimes
                                                              search_api == ImmichSearchApi::Legacy ? "legacy" : "unknown") ||
       !cJSON_AddStringToObject(values, "portrait_pair_framing", pair_framing_name(settings.pair_framing)) ||
       !cJSON_AddStringToObject(values, "portrait_pair_divider", pair_divider_name(settings.pair_divider)) ||
+      !cJSON_AddStringToObject(values, "photo_metadata_location_format", settings.metadata.location_format()) ||
       !cJSON_AddNumberToObject(values, "text_shadow_level", settings.text_shadow_level) ||
       !cJSON_AddNumberToObject(values, "text_shadow_strength", settings.legacy_text_shadow_strength()) ||
       !cJSON_AddStringToObject(values, "photo_source_mode", photo_source_name(settings.photo_source.mode)) ||
@@ -353,7 +354,8 @@ ConfigurationUpdate update_configuration(const char *json) {
       continue;
     }
     if (requested_key == "prepared_slide_url" || requested_key == "prepared_slide_token" ||
-        requested_key == "portrait_pair_framing" || requested_key == "portrait_pair_divider") {
+        requested_key == "portrait_pair_framing" || requested_key == "portrait_pair_divider" ||
+        requested_key == "photo_metadata_location_format") {
       if (!cJSON_IsString(value) || cJSON_HasObjectItem(update.get(), value->string))
         return {"422 Unprocessable Entity", "invalid_value", value->string};
       if (!add_copy(update.get(), value->string, value))

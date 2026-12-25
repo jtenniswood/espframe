@@ -1023,6 +1023,27 @@ int main() {
   assert(Settings::save(R"({"immich_url":"http://fresh.test","immich_key":"fresh-key","web_password":"new-settings",
       "display_mode":"Fit"})"));
   assert(current.read() && current.pair_divider == espframe::native::PairDivider::White);
+  assert(current.metadata.location_style == espframe::native::PhotoMetadataSettings::LocationFormat::CityAndCountry);
+  const auto city_location = update_configuration(R"({"values":{"photo_metadata_location_format":"City"}})");
+  assert(!city_location.error && !city_location.restart_required);
+  assert(current.read() &&
+         current.metadata.location_style == espframe::native::PhotoMetadataSettings::LocationFormat::City);
+  const std::unique_ptr<cJSON, decltype(&cJSON_Delete)> location_snapshot(configuration_snapshot(current), cJSON_Delete);
+  const auto *location_values = cJSON_GetObjectItemCaseSensitive(location_snapshot.get(), "values");
+  assert(std::string_view{cJSON_GetStringValue(
+             cJSON_GetObjectItemCaseSensitive(location_values, "photo_metadata_location_format"))} == "City");
+  assert(Settings::save(R"({"immich_url":"http://fresh.test","immich_key":"fresh-key","web_password":"new-settings",
+      "display_mode":"Fit"})"));
+  assert(current.read() &&
+         current.metadata.location_style == espframe::native::PhotoMetadataSettings::LocationFormat::City);
+  const auto prior_location = stored;
+  assert(update_configuration(R"({"values":{"photo_metadata_location_format":"Region"}})").error);
+  assert(update_configuration(R"({"values":{"photo_metadata_location_format":1}})").error);
+  assert(stored == prior_location);
+  assert(!update_configuration(R"({"values":{"photo_metadata_location_format":"Country"}})").error);
+  assert(current.read() &&
+         current.metadata.location_style == espframe::native::PhotoMetadataSettings::LocationFormat::Country);
+  assert(!update_configuration(R"({"values":{"photo_metadata_location_format":"City, Country"}})").error);
   const auto prior_framing = stored;
   assert(update_configuration(R"({"values":{"portrait_pair_divider":"Grey"}})").error);
   assert(stored == prior_framing);

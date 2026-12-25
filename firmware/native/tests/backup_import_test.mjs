@@ -122,6 +122,13 @@ for (const colour of ['Black', 'White']) {
   assert.equal(restored.settings.portrait_pair_divider, colour)
 }
 assert.equal(readBackup({ version: 3, photos: { portrait_pair_divider: 'Grey' } }).settings.portrait_pair_divider, undefined)
+for (const format of ['City, Country', 'City', 'Country']) {
+  const backup = createBackup({ photo_metadata_location_format: format })
+  assert.equal(backup.metadata.location_format, format)
+  assert.equal(readBackup(backup).settings.photo_metadata_location_format, format)
+}
+assert.equal(readBackup({ version: 3, metadata: { location_format: 'Region' } }).settings.photo_metadata_location_format,
+  undefined)
 
 const invalidPairFraming = readBackup({ ...stock, photos: { ...legacyPhotos, portrait_pair_framing: 'Stretch' } })
 assert.equal(invalidPairFraming.settings.portrait_pair_framing, undefined)

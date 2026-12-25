@@ -1407,6 +1407,7 @@
     "immich_filter_support",
     "photo_source_mode",
     "album_id",
+    "photo_metadata_location_format",
     "wireguard_available",
     "wireguard_private_key_configured",
     "backlight_on",

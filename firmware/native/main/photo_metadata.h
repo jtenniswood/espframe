@@ -28,10 +28,17 @@ struct PhotoMetadataSettings {
 
   enum class TakenFormat { DayFirst, MonthFirst, MonthYear };
 
+  static constexpr std::string_view city_and_country = "City, Country";
+  static constexpr std::string_view city_only = "City";
+  static constexpr std::string_view country_only = "Country";
+
+  enum class LocationFormat { CityAndCountry, City, Country };
+
   bool show_date{true};
   bool show_location{true};
   bool relative{};
   TakenFormat taken_style{TakenFormat::DayFirst};
+  LocationFormat location_style{LocationFormat::CityAndCountry};
   uint8_t language{};
 
   bool needs_time() const { return show_date && relative; }
@@ -40,6 +47,17 @@ struct PhotoMetadataSettings {
     if (taken_style == TakenFormat::MonthYear) return month_year.data();
     if (taken_style == TakenFormat::MonthFirst) return month_first.data();
     return day_first.data();
+  }
+  const char *location_format() const {
+    if (location_style == LocationFormat::City) return city_only.data();
+    if (location_style == LocationFormat::Country) return country_only.data();
+    return city_and_country.data();
+  }
+  static std::optional<LocationFormat> parse_location_format(std::string_view name) {
+    if (name == city_and_country) return LocationFormat::CityAndCountry;
+    if (name == city_only) return LocationFormat::City;
+    if (name == country_only) return LocationFormat::Country;
+    return std::nullopt;
   }
 };
 

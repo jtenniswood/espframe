@@ -306,6 +306,10 @@
         (!Number.isInteger(value) || value < 0 || value > 100)) {
       return backupImportValidation(false, value, "Text shadow must be between 0% and 100%.");
     }
+    nativeAdminOnly: if (stateKey === "photo_metadata_location_format" &&
+        ["City, Country", "City", "Country"].indexOf(String(value)) === -1) {
+      return backupImportValidation(false, value, backupImportFieldLabel(entry) + " had an unsupported option - not imported");
+    }
     if (!spec || !spec.domain) return backupImportValidation(true, value);
 
     if (spec.domain === "switch") {
