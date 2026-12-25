@@ -917,7 +917,12 @@ Settings::UpdateResult store_settings(Settings &settings, bool clear_legacy = fa
     cJSON_DeleteItemFromObjectCaseSensitive(updated.get(), "brightness_night");
   if (!parse_all(updated.get(), settings))
     return Result::Invalid;
-  return write_document(updated.get(), clear_legacy) ? Result::Saved : Result::Failed;
+  if (!write_document(updated.get(), clear_legacy))
+    return Result::Failed;
+#if NATIVE_OFFLINE_PHOTOS
+  active_offline_developer_features.store(settings.developer_features_enabled);
+#endif
+  return Result::Saved;
 }
 
 }  // namespace
@@ -1388,6 +1393,9 @@ ScreenBrightness Settings::screen_brightness() const {
 }
 
 void Settings::publish_live_presentation() const {
+#if NATIVE_OFFLINE_PHOTOS
+  active_offline_developer_features.store(developer_features_enabled);
+#endif
   active_slideshow_interval.store(slide_seconds, std::memory_order_relaxed);
   active_slideshow_progress_ring.store(slideshow_progress_ring_enabled, std::memory_order_relaxed);
   requested_screen_rotation.store(screen_rotation, std::memory_order_relaxed);

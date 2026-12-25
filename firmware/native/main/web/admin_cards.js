@@ -458,3 +458,51 @@ window.espframeNativeFirmware = function (card, state, refreshUi, compareVersion
   setTimeout(read, 0);
   return { request, isAvailable: () => supported };
 };
+
+window.espframeOfflineControls = function (container) {
+  const path = "/espframe/api/v1/offline-photos";
+  const section = document.createElement("div");
+  container.append(section);
+
+  const heading = document.createElement("h4");
+  heading.textContent = "Offline photos";
+  const status = document.createElement("p");
+  status.setAttribute("role", "status");
+  const action = document.createElement("button");
+  action.className = "btn";
+  action.type = "button";
+
+  let syncing = false;
+  let busy = false;
+  const refresh = watchAdminStatus(section, path, (state) => {
+    if (!heading.isConnected) section.append(heading, status, action);
+    syncing = state.syncing;
+    action.textContent = syncing ? "Cancel sync" : "Sync now";
+    action.disabled = busy || !state.album_selected || !state.card_mounted;
+    if (!state.album_selected) {
+      status.textContent = "Select a single Immich album.";
+    } else if (!state.card_mounted) {
+      status.textContent = "Insert a FAT32 microSD card.";
+    } else if (syncing) {
+      status.textContent = "Syncing. " + state.downloaded_photos.toLocaleString() + " photos downloaded.";
+    } else {
+      status.textContent = state.cached_photos.toLocaleString() + " cached photos · " +
+        state.cached_mib.toLocaleString() + " MiB";
+    }
+  }, 2000, () => { if (heading.isConnected) status.textContent = "Offline cache status is unavailable."; });
+
+  action.addEventListener("click", async () => {
+    busy = true;
+    action.disabled = true;
+    try {
+      const response = await fetch(path, { method: "POST", body: syncing ? "cancel" : "sync" });
+      if (!response.ok) throw new Error("Offline album request failed");
+      status.textContent = syncing ? "Cancelling sync…" : "Sync requested.";
+    } catch (_) {
+      status.textContent = "Could not update offline sync.";
+    } finally {
+      busy = false;
+      refresh();
+    }
+  });
+};

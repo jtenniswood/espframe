@@ -12,6 +12,9 @@
 #include "recent_previews.h"
 #include "settings.h"
 #include "unavailable_previews.h"
+#if NATIVE_OFFLINE_PHOTOS
+#include "offline_album_cache.h"
+#endif
 
 #include <array>
 #include <atomic>
@@ -59,6 +62,12 @@ class ImmichSource {
   DisplayMode display_mode() const { return this->feed_().display_mode; }
   ImmichResponse response() const { return this->response_; }
   void probe_filter_support();
+#if NATIVE_OFFLINE_PHOTOS
+  void defer_offline_work() { this->offline_interrupted_ = true; }
+  void allow_offline_work() { this->offline_interrupted_ = false; }
+  void service_offline(bool may_sync = true);
+  bool has_offline_photos() const { return this->offline_available_.load(); }
+#endif
 
  private:
   enum class PreviewStatus { Ready, Missing, Retry };
@@ -69,6 +78,10 @@ class ImmichSource {
     bool pending{};
   };
 
+#if NATIVE_OFFLINE_PHOTOS
+  PrepareResult prepare_offline_(SlideIndex slide, uint16_t *panel, const OfflinePhoto &photo, bool replacement,
+                                PendingPresentation &presentation, ScreenRotation rotation);
+#endif
   bool online_();
   void reset_transfers_();
   bool allocate_download_();
@@ -141,6 +154,13 @@ class ImmichSource {
   bool pending_has_next_page_{};
   uint8_t *encoded_{};
   PhotoHistory history_;
+#if NATIVE_OFFLINE_PHOTOS
+  std::atomic<bool> offline_interrupted_{};
+  std::atomic<bool> offline_available_{};
+  OfflineAlbumCache offline_{offline_interrupted_};
+  int64_t next_online_attempt_{};
+  bool offline_rejected_{};
+#endif
   RecentPreviews previews_;
   UnavailablePreviews unavailable_;
   Daylight tone_daylight_{nullptr};

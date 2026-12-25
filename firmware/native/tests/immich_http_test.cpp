@@ -1,4 +1,5 @@
 #include "immich_http.h"
+#include "offline_album_sync.h"
 
 #include "esp_crt_bundle.h"
 #include "esp_timer.h"
@@ -8,6 +9,7 @@
 #include <cassert>
 #include <cstring>
 #include <deque>
+#include <filesystem>
 #include <vector>
 
 using espframe::native::ImmichHttp;
@@ -292,4 +294,77 @@ int main() {
   expected_api_key = "replacement-key";
   responses = {{"new"}};
   assert(read() == 200 && text() == "new" && sockets == 18);
+
+  std::array<uint8_t, 2> scratch{};
+  std::string streamed;
+  const auto stream = [&](size_t limit) {
+    streamed.clear();
+    return client.stream(std::string(expected_base) + preview_path, expected_api_key, scratch, limit,
+                         {&streamed, [](void *context, std::span<const uint8_t> bytes) {
+                           assert(bytes.size() <= 2);
+                           static_cast<std::string *>(context)->append(reinterpret_cast<const char *>(bytes.data()), bytes.size());
+                           return true;
+                         }}, received);
+  };
+  responses = {{"preview", true, true}, {"oversized", true, true}, {"success"}};
+  assert(stream(7) == 200 && received == 7 && streamed == "preview");
+  assert(stream(7) == 413 && received == 0 && streamed == "oversiz");
+  assert(stream(7) == 200 && received == 7 && streamed == "success");
+
+  // Exercise the real transport and persistent files together with a
+  // two-page Immich catalogue. An incomplete refresh leaves it playable.
+  using namespace espframe::native;
+  namespace fs = std::filesystem;
+  const auto directory = fs::temp_directory_path() / ("espframe-sync-" +
+      std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+  assert(fs::create_directory(directory));
+  OfflineCatalog catalog{directory.string()};
+  OfflinePreviewFiles files{directory.string()};
+  OfflineAlbumSync sync{catalog, files, cancelled};
+  const OfflineScope scope{1};
+  catalog.open(scope);
+  const PhotoSource album{PhotoSourceMode::Album, "c48e2980-18ac-4d7d-876a-a636759a1aec"};
+  const auto start = [&](uint64_t limit = 64) {
+    return sync.start(scope, album, std::string{expected_base}, expected_api_key, limit);
+  };
+  std::array<uint8_t, 1024> work{};
+  const auto run = [&] {
+    for (int i = 0; i < 16; ++i) {
+      const auto result = sync.step(work);
+      if (result != OfflineAlbumSync::Result::Progress)
+        return result;
+    }
+    assert(false && "Sync should have completed or failed");
+    return OfflineAlbumSync::Result::Retry;
+  };
+  const std::string version = R"({"major":3,"minor":2})";
+  const std::string first = R"({"assets":{"items":[{"id":"03a5276c-f5d1-49db-b3b3-3c6036c5b1c5","updatedAt":"2026-12-23T04:15:00Z"}],"nextCursor":"second"}})";
+  const std::string second = R"({"assets":{"items":[{"id":"b3b33c60-36c5-41c5-83a5-276cf5d149db","updatedAt":"2026-12-23T04:15:00Z"}],"nextCursor":null}})";
+  const std::string image = "\xFF\xD8" "image" "\xFF\xD9";
+  responses = {{version}, {first}, {image}, {second}, {image, true, true}};
+  assert(start() && run() == OfflineAlbumSync::Result::Complete && responses.empty());
+  assert(sync.photos() == 2 && sync.downloaded() == 2 && sync.bytes() == 2 * image.size());
+  assert(catalog.count() == 2 && files.read(*catalog.photo(0), work) == image.size());
+  assert(requests[requests.size() - 2].body.find(R"("cursor":"second")") != std::string::npos);
+
+  responses = {{version}, {first}, {"busy", true, false, 503}};
+  assert(start() && run() == OfflineAlbumSync::Result::Retry && responses.empty());
+  catalog.open(scope);
+  assert(catalog.count() == 2 && files.read(*catalog.photo(1), work) == image.size());
+
+  // The album was edited. Reuse the unchanged image without another GET.
+  responses = {{version}, {second}};
+  assert(start() && run() == OfflineAlbumSync::Result::Complete && responses.empty());
+  assert(catalog.count() == 1 && sync.downloaded() == 0);
+  assert(std::string_view{catalog.photo(0)->id.data()}.starts_with("b3b3"));
+
+  responses = {{version}, {first}};
+  assert(start(3) && run() == OfflineAlbumSync::Result::Limited && responses.empty());
+  assert(catalog.count() == 1 && files.read(*catalog.photo(0), work) == image.size());
+
+  responses = {{version}, {R"({"assets":{"items":[],"nextCursor":null}})"}};
+  assert(start() && run() == OfflineAlbumSync::Result::Complete && responses.empty());
+  assert(catalog.count() == 0);
+  catalog.close();
+  fs::remove_all(directory);
 }

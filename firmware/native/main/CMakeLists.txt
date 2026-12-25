@@ -28,6 +28,15 @@ if(NATIVE_TAILSCALE)
     list(APPEND platform_source native_tailscale.cpp native_tailscale_peer.c)
 endif()
 
+if(NATIVE_SD_CARD_TEST)
+    list(APPEND platform_source sd_card.cpp sd_card_test.cpp)
+endif()
+
+if(NATIVE_OFFLINE_PHOTOS)
+    list(APPEND platform_source sd_card.cpp offline_album_cache.cpp offline_album_sync.cpp offline_catalog.cpp
+         offline_preview_files.cpp)
+endif()
+
 idf_component_register(
     SRCS app.cpp clock_overlay.cpp clock_settings.cpp daylight.cpp display.cpp frame_blend.cpp frame_blitter.cpp immich.cpp immich_http.cpp
          immich_memories.cpp immich_selection.cpp improv_serial.cpp native_configuration.cpp native_network.cpp native_release_index.cpp native_release_updates.cpp p4_jpeg_decoder.cpp
@@ -44,7 +53,7 @@ idf_component_register(
     PRIV_REQUIRES esp_lcd esp_hw_support esp_driver_dma esp_driver_gpio esp_driver_i2c esp_driver_ledc esp_timer esp_mm esp_driver_jpeg esp_driver_ppa
                   esp_driver_uart esp_event esp_http_client esp_http_server esp_netif esp_wifi mbedtls nvs_flash
                   app_update bootloader_support esp_app_format libjpeg-turbo-esp32 libwebp-esp32 home_assistant lwip
-                  esphome__libsodium
+                  esphome__libsodium esp_driver_sdmmc fatfs sdmmc
     EMBED_TXTFILES web/native_settings.html web/native_settings.css web/shared_settings.js
                    web/admin_preview.html ${admin_text}
                    web/recovery.html web/recovery.css web/recovery.js
@@ -109,6 +118,8 @@ else()
 endif()
 target_compile_definitions(${COMPONENT_LIB} PRIVATE NATIVE_BOARD="${SWIPE_BOARD}" SWIPE_TRACE=$<BOOL:${SWIPE_TRACE}>
                                                    NATIVE_LEGACY_MIGRATION=$<BOOL:${NATIVE_LEGACY_MIGRATION}>
+                                                   NATIVE_OFFLINE_PHOTOS=$<BOOL:${NATIVE_OFFLINE_PHOTOS}>
+                                                   NATIVE_SD_CARD_TEST=$<BOOL:${NATIVE_SD_CARD_TEST}>
                                                    NATIVE_MEMORY_TRACE=$<BOOL:${NATIVE_MEMORY_TRACE}>
                                                    NATIVE_TAILSCALE=$<BOOL:${NATIVE_TAILSCALE}>
                                                    SWIPE_LINKED_SCANOUT=$<BOOL:${SWIPE_LINKED_SCANOUT}>

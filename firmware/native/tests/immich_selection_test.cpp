@@ -226,6 +226,23 @@ int main() {
   assert(make_photo_search(4, favorites, Api::Structured, {}, 1, true).body ==
          R"({"size":4,"withExif":true,"filter":{"type":{"eq":"IMAGE"},"visibility":{"eq":"timeline"},"isFavorite":{"eq":true}}})");
 
+  const auto legacy_sync = make_album_sync_search(16, album, Api::Legacy, 7, {});
+  assert(legacy_sync.path == "/search/metadata" && legacy_sync.paged);
+  assert(legacy_sync.body == R"({"page":7,"size":16,"withExif":true,"type":"IMAGE","visibility":"timeline","albumIds":["c48e2980-18ac-4d7d-876a-a636759a1aec"]})");
+  const auto cursor_sync = make_album_sync_search(16, album, Api::Structured, 7, "opaque\"cursor");
+  assert(cursor_sync.path == "/search/metadata" && cursor_sync.paged);
+  assert(cursor_sync.body == R"({"cursor":"opaque\"cursor","size":16,"withExif":true,"filter":{"type":{"eq":"IMAGE"},"visibility":{"eq":"timeline"},"albumIds":{"any":["c48e2980-18ac-4d7d-876a-a636759a1aec"]}}})");
+  const auto structured_page = parse_photo_search(
+      R"({"assets":{"items":[{"id":"c48e2980-18ac-4d7d-876a-a636759a1aec","updatedAt":"2026-12-23T02:12:04Z"}],"nextCursor":"more"}})",
+      16, true, false, {}, false, PhotoOrientation::Any, Api::Structured);
+  assert(structured_page.valid && structured_page.next_cursor == "more" && structured_page.photos.size() == 1);
+  assert(structured_page.photos[0].preview_revision != 0);
+  assert(!parse_photo_search(R"({"assets":{"items":[]}})", 16, true, false, {}, false,
+                             PhotoOrientation::Any, Api::Structured).valid);
+  assert(parse_photo_search(R"({"assets":{"items":[],"nextCursor":null}})", 16, true, false, {}, false,
+                            PhotoOrientation::Any, Api::Structured).valid);
+  assert(!parse_photo_search(R"({"assets":{"items":[],"nextPage":"wrong"}})", 16, true, false, {}, false,
+                             PhotoOrientation::Any, Api::Legacy).valid);
   const auto page = parse_photo_search(R"({"assets":{"items":[{"id":"c48e2980-18ac-4d7d-876a-a636759a1aec"}],"nextPage":"8"}})",
                                        16, true, false);
   assert(page.valid && page.photos.size() == 1 && page.next_page == 8 && page.has_next_page(7));
