@@ -82,7 +82,7 @@ int main() {
   auto companion = [&](const std::string &body, const std::string &date, uint32_t *next = nullptr) {
     return find_immich_portrait_companion_url(body, base, "primary", date, next);
   };
-  const std::string suffix = "/thumbnail?size=preview";
+  const std::string suffix = "/thumbnail?size=preview&edited=true";
   // A full first page can miss a companion that exists on a later cursor page.
   std::string first_page = "{\"assets\":{\"nextCursor\":\"opaque-page-2\",\"items\":[";
   for (int i = 0; i < 20; ++i) {
@@ -126,7 +126,7 @@ int main() {
   const std::string portrait_id = "11111111-1111-4111-8111-111111111111";
   ImmichAssetMeta meta;
   assert(parse_immich_asset(fixture("asset-portrait"), base, &meta) ==
-         base + "/api/assets/" + portrait_id + "/thumbnail?size=preview");
+         base + "/api/assets/" + portrait_id + "/thumbnail?size=preview&edited=true");
   assert(meta.asset_id == portrait_id && meta.is_portrait && meta.orientation_known);
   assert(meta.date == "21 April, 2026" && meta.location == "London, UK" && meta.person == "Alex");
   assert(!parse_immich_asset(fixture("random-assets"), base, &meta, "Portrait Only").empty());

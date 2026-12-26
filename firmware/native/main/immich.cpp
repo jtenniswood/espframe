@@ -611,7 +611,7 @@ ImmichSource::PreviewStatus ImmichSource::load_preview_(const AssetId &id, Decod
         this->response_ = immich_response(status);
     }
   } else {
-    const auto path = std::string("/assets/") + id.data() + "/thumbnail?size=preview";
+    const auto path = std::string("/assets/") + id.data() + "/thumbnail?size=preview&edited=true";
     status = this->fetch_(path, {}, photo_capacity, length, deadline_us, report_response);
     if constexpr (SWIPE_TRIAL_IMMICH) {
       record_live_trial_preview(status);
@@ -674,7 +674,7 @@ bool ImmichSource::load_thumbnail_(const AssetId &id, DecodedPreview &preview, P
       record_live_trial_preparation_time(TrialPreparationStage::ThumbnailPrefetchWait,
                                          static_cast<uint32_t>(esp_timer_get_time() - started), length);
   } else if (!cancelled_) {
-    const auto path = std::string("/assets/") + id.data() + "/thumbnail?size=thumbnail";
+    const auto path = std::string("/assets/") + id.data() + "/thumbnail?size=thumbnail&edited=true";
     const auto status = fetch_(path, {}, thumbnail_capacity, length, deadline, false);
     if constexpr (SWIPE_TRIAL_IMMICH)
       record_live_trial_preparation_time(TrialPreparationStage::ThumbnailTransfer,

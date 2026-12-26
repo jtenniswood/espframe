@@ -32,7 +32,7 @@ function immichApi(value: string) {
 }
 
 async function readPreview(base: URL, key: string, id: string) {
-  const url = new URL(`assets/${id}/thumbnail?size=preview`, base)
+  const url = new URL(`assets/${id}/thumbnail?size=preview&edited=true`, base)
   let response: Response
   try {
     response = await fetch(url, { headers: { 'x-api-key': key }, signal: AbortSignal.timeout(12_000), redirect: 'error' })

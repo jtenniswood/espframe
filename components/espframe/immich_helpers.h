@@ -1569,7 +1569,7 @@ inline std::string parse_immich_asset_object(JsonObject asset,
     }
   }
 
-  std::string img_url = base_url + "/api/assets/" + asset_id + "/thumbnail?size=preview";
+  std::string img_url = base_url + "/api/assets/" + asset_id + "/thumbnail?size=preview&edited=true";
   out_meta->asset_id = asset_id;
   out_meta->image_url = img_url;
   out_meta->date = photo_date;
@@ -1959,7 +1959,7 @@ inline std::string find_immich_portrait_companion_url(const std::string &body,
 
   const std::string &asset_id = selector.asset_id();
   if (asset_id.empty()) return "";
-  return base_url + "/api/assets/" + asset_id + "/thumbnail?size=preview";
+  return base_url + "/api/assets/" + asset_id + "/thumbnail?size=preview&edited=true";
 }
 
 #endif  // USE_JSON
