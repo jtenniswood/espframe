@@ -5,6 +5,7 @@ const compoundPresets = ['Album', 'Person', 'Tag']
 const groupFlags = { album: 'albums_enabled', person: 'people_enabled', tag: 'tags_enabled' }
 const placeFields = { filter_country: 'country', filter_state: 'state', filter_city: 'city' }
 const displayModes = ['Fill', 'Fit']
+const singlePortraitFramings = ['Follow photo framing', 'Fit']
 const transitions = ['None', 'Cross Fade', 'Fade to Black', 'Fade to White',
   'Slide Left', 'Slide Right', 'Slide Up', 'Slide Down', 'Random']
 const transitionSpeeds = ['Fast', 'Normal', 'Slow']
@@ -250,6 +251,11 @@ export function readBackup(data) {
     if (displayModes.includes(photos.display_mode)) settings.display_mode = photos.display_mode
     else notices.push('Choose a display mode.')
   }
+  if (own(photos, 'single_portrait_framing')) {
+    if (singlePortraitFramings.includes(photos.single_portrait_framing))
+      settings.single_portrait_framing = photos.single_portrait_framing
+    else notices.push('Choose how to frame single portraits.')
+  }
   if (own(photos, 'portrait_pair_framing')) {
     if (pairFramings.includes(photos.portrait_pair_framing)) settings.portrait_pair_framing = photos.portrait_pair_framing
     else notices.push('Choose how to frame portrait pairs.')
@@ -373,6 +379,8 @@ export function createBackup(settings, date = new Date()) {
       ...(typeof settings.portrait_pairs_only === 'boolean' ? { portrait_pairs_only: settings.portrait_pairs_only } : {}),
       ...(pairingRanges.includes(settings.portrait_pairing_range) ? { portrait_pairing_range: settings.portrait_pairing_range } : {}),
       ...(displayModes.includes(settings.display_mode) ? { display_mode: settings.display_mode } : {}),
+      ...(singlePortraitFramings.includes(settings.single_portrait_framing)
+        ? { single_portrait_framing: settings.single_portrait_framing } : {}),
       ...(transitions.includes(settings.transition) ? { transition: settings.transition } : {}),
       ...(transitionSpeeds.includes(settings.transition_speed) ? { transition_speed: settings.transition_speed } : {}),
       ...(pairFramings.includes(settings.portrait_pair_framing) ? { portrait_pair_framing: settings.portrait_pair_framing }

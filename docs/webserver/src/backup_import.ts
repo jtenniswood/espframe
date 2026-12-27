@@ -310,6 +310,9 @@
         !["City, Country", "City", "Country"].includes(value)) {
       return backupImportValidation(false, value, backupImportFieldLabel(entry) + " had an unsupported option - not imported");
     }
+    nativeAdminOnly: if (stateKey === "single_portrait_framing" && value !== "Follow photo framing" && value !== "Fit") {
+      return backupImportValidation(false, value, "Single portrait framing had an unsupported option and was skipped.");
+    }
     if (!spec || !spec.domain) return backupImportValidation(true, value);
 
     if (spec.domain === "switch") {

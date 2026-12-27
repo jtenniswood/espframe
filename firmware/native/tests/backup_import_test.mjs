@@ -132,6 +132,9 @@ assert.equal(readBackup({ version: 3, metadata: { location_format: 'Region' } })
 
 const invalidPairFraming = readBackup({ ...stock, photos: { ...legacyPhotos, portrait_pair_framing: 'Stretch' } })
 assert.equal(invalidPairFraming.settings.portrait_pair_framing, undefined)
+const invalidSingleFraming = readBackup({ version: 3, photos: { display_mode: 'Fill', single_portrait_framing: 'Fill' } })
+assert.deepEqual(invalidSingleFraming.settings, { display_mode: 'Fill' })
+assert.match(invalidSingleFraming.notices[0], /frame single portraits/)
 const invalidUpdates = readBackup({
   version: 3, firmware_updates: { auto_update: false, update_frequency: 'Yearly', wifi_auto_update: 'false', unknown: true },
 })
@@ -280,6 +283,7 @@ for (const source of ['all', 'favorites', 'album', 'memories']) {
       portrait_pairs_only: duration !== 2,
       portrait_pairing_range: duration % 60 ? 'Within 1 Day' : 'Within 2 Days',
       portrait_pair_framing: duration % 60 ? 'Fill' : 'Follow photo framing',
+      single_portrait_framing: duration % 60 ? 'Follow photo framing' : 'Fit',
       slide_seconds: duration, display_mode: duration % 60 ? 'Fit' : 'Fill',
       transition: duration % 60 ? 'Slide Up' : 'None', transition_speed: 'Normal',
       brightness_day: duration % 60 ? 10 : 100,

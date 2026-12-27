@@ -112,8 +112,8 @@ int ImmichHttp::read(const std::string &url, const char *api_key, std::string_vi
   received = 0;
   if (cancelled_)
     return 0;
-  const bool thumbnail = url.ends_with("/thumbnail?size=thumbnail");
-  assert(url.starts_with(base_url + "/assets/") && (thumbnail || url.ends_with("/thumbnail?size=preview")));
+  const bool thumbnail = url.ends_with("/thumbnail?size=thumbnail&edited=true");
+  assert(url.starts_with(base_url + "/assets/") && (thumbnail || url.ends_with("/thumbnail?size=preview&edited=true")));
   assert(api_key == key && query.empty() && deadline > esp_timer_get_time());
   assert(output.size() == (thumbnail ? PreviewPrefetch::thumbnail_capacity : PreviewPrefetch::capacity));
   ++requests;

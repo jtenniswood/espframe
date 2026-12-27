@@ -54,9 +54,9 @@ int main() {
   const RecentPreviews::PreparedKey slide{id(1), id(2)};
   mixed.remember(id(1), encoded);
   mixed.remember_prepared(slide, tiny);
-  const RecentPreviews::PreparedKey cropped{id(1), id(2), DisplayMode::Fill};
-  const RecentPreviews::PreparedKey portrait{id(1), id(2), DisplayMode::Fit, PhotoOrientation::Portrait};
-  const RecentPreviews::PreparedKey reversed{id(1), id(2), DisplayMode::Fit, PhotoOrientation::Any,
+  const RecentPreviews::PreparedKey cropped{id(1), id(2), PreparedMode::Fill};
+  const RecentPreviews::PreparedKey portrait{id(1), id(2), PreparedMode::Fit, PhotoOrientation::Portrait};
+  const RecentPreviews::PreparedKey reversed{id(1), id(2), PreparedMode::Fit, PhotoOrientation::Any,
                                              ScreenRotation::UpsideDown};
   assert(mixed.find(reversed).empty());
   assert(mixed.find(cropped).empty() && mixed.find(portrait).empty());
@@ -65,6 +65,8 @@ int main() {
   assert(mixed.find(id(1)).size() == encoded.size());
   assert(mixed.find(slide).size() == tiny.size());
   assert(mixed.find(RecentPreviews::PreparedKey{id(1), {}}).empty());
+  mixed.remember_prepared({id(1), {}, PreparedMode::FillFrame}, tiny);
+  assert(mixed.find(RecentPreviews::PreparedKey{id(1), {}, PreparedMode::Fill}).empty());
   assert(mixed.find(RecentPreviews::PreparedKey{id(2), id(1)}).empty());
   mixed.discard(id(1));
   assert(mixed.find(id(1)).empty() && mixed.find(slide).front() == 8);

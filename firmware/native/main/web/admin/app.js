@@ -2809,6 +2809,13 @@
       })
     );
     photoBody.appendChild(fDisplayMode);
+    nativeAdminOnly: if (nativeSettings.has("single_portrait_framing")) {
+      var fSinglePortrait = field("Single portrait framing");
+      fSinglePortrait.appendChild(singlePortraitFramingSelect(S2.single_portrait_framing, function(v2) {
+        saveSetting("single_portrait_framing", v2);
+      }));
+      photoBody.appendChild(fSinglePortrait);
+    }
     var fTransition = field("Transition");
     fTransition.appendChild(
       selectFromOptions(productSettingOptions("transition"), S2.transition, function(v2) {
@@ -4119,6 +4126,14 @@
     };
     return sel;
   }
+  function singlePortraitFramingSelect(current, onChange) {
+    return selectFromOptions(
+      ["Follow photo framing", "Fit"],
+      current,
+      onChange,
+      (value) => value === "Fit" ? "Show full image" : value
+    );
+  }
   function productSelectSettingField(labelText, key, options) {
     var opts = options || {};
     var f3 = field(labelText);
@@ -5358,6 +5373,9 @@
     }
     nativeAdminOnly: if (stateKey === "photo_metadata_location_format" && !["City, Country", "City", "Country"].includes(value)) {
       return backupImportValidation(false, value, backupImportFieldLabel(entry) + " had an unsupported option - not imported");
+    }
+    nativeAdminOnly: if (stateKey === "single_portrait_framing" && value !== "Follow photo framing" && value !== "Fit") {
+      return backupImportValidation(false, value, "Single portrait framing had an unsupported option and was skipped.");
     }
     if (!spec || !spec.domain) return backupImportValidation(true, value);
     if (spec.domain === "switch") {
