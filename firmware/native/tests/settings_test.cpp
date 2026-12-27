@@ -183,6 +183,7 @@ void verify_setup_preferences() {
   stored_blobs.clear();
   Settings settings;
   assert(Settings::save(first_setup));
+  assert(!stored_blobs.contains("settings_v1") && stored.at("settings_v1").find("\"photo_order\"") == std::string::npos);
   assert(settings.read());
   assert_new_setup_preferences(settings);
 
@@ -898,6 +899,7 @@ int main() {
   const std::unique_ptr<char, decltype(&cJSON_free)> serialized(cJSON_PrintUnformatted(large_update.get()), cJSON_free);
   assert(serialized && !update_configuration(serialized.get()).error);
   assert(stored_blobs.contains("settings_v1") && current.read() && current.photo_filters.criteria.excluded_tag_ids == ids);
+  assert(!current.cycle_photos && stored.at("settings_v1").find("\"photo_order\"") == std::string::npos);
   assert(current.photo_filters.criteria.city == std::string(96, '"'));
   assert(!reset_configuration(ResetMode::Customization).error);
   assert(!stored_blobs.contains("settings_v1") && current.read());
@@ -1416,6 +1418,10 @@ int main() {
   assert(resumed_filters.cycle_photos);
   const auto random_order = apply_shared_filters(R"({"values":{"photo_order":"Random"}})");
   assert(!random_order.cycle_photos && !current.cycle_photos && random_order.photo_source.mode == PhotoSourceMode::Custom);
+  assert(stored.at("settings_v1").find("\"photo_order\"") == std::string::npos);
+  const Json random_snapshot(configuration_snapshot(current), cJSON_Delete);
+  const auto *random_values = cJSON_GetObjectItemCaseSensitive(random_snapshot.get(), "values");
+  assert(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(random_values, "photo_order")) == std::string_view("Random"));
   const auto person_preset = apply_shared_filters(R"({"values":{"photo_source":"Person",
       "person_ids":"22222222-2222-4222-8222-222222222222","person_labels":"Family"}})");
   assert(person_preset.photo_source.preset() == PhotoPreset::Person && person_preset.photo_filters.criteria.people_enabled);

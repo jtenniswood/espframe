@@ -748,7 +748,14 @@ bool write(const char *json, bool clear_legacy) {
   return ok;
 }
 
-bool write_document(const cJSON *document, bool clear_legacy = false) {
+bool write_document(cJSON *document, bool clear_legacy = false) {
+  // Missing photo_order already means Random. Keep older records near the
+  // storage limit writable when an unrelated preference changes.
+  const auto *order = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(document, "photo_order"));
+  if (order && std::string_view(order) == Settings::random_order) {
+    while (cJSON_GetObjectItemCaseSensitive(document, "photo_order"))
+      cJSON_DeleteItemFromObjectCaseSensitive(document, "photo_order");
+  }
   const std::unique_ptr<char, decltype(&cJSON_free)> serialized(cJSON_PrintUnformatted(document), cJSON_free);
   if (!serialized || !write(serialized.get(), clear_legacy))
     return false;

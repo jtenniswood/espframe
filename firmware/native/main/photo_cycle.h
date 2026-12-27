@@ -33,7 +33,9 @@ class PhotoCycle {
   // Only called when the previous batch (including retries) has drained.
   void begin(size_t branches) {
     if (!more()) {
-      reset();
+      // A natural wrap can complete an odd pair. A selection change calls
+      // reset() separately and drops the waiting portrait too.
+      streams_.clear();
       streams_.resize(branches);
     }
   }
@@ -74,12 +76,8 @@ class PhotoCycle {
     std::reverse(stream.photos.begin(), stream.photos.end());
   }
 
-  // A required portrait pair can straddle pages. Try the last unmatched
-  // portrait again with the next batch, never with photos from another pass.
-  void defer_portrait(const ImmichPhoto &photo) {
-    if (more())
-      unpaired_ = photo;
-  }
+  // A required portrait pair can straddle two pages or two passes.
+  void defer_portrait(const ImmichPhoto &photo) { unpaired_ = photo; }
 
   std::vector<ImmichPhoto> take() {
     std::vector<ImmichPhoto> batch;
@@ -100,7 +98,8 @@ class PhotoCycle {
       if (batch.empty()) {
         batch.reserve(photo_search_batch);
         if (unpaired_) {
-          batch.push_back(*unpaired_);
+          if (unpaired_->id != next->id)
+            batch.push_back(*unpaired_);
           unpaired_.reset();
         }
       }
@@ -110,6 +109,9 @@ class PhotoCycle {
           stream.photos.pop_back();
       }
     }
+    // A filtered-out final page doesn't mean the whole selection is empty.
+    if (unpaired_ && !more() && std::ranges::all_of(streams_, [](const Stream &s) { return !s.last[0]; }))
+      unpaired_.reset();
     return batch;
   }
 

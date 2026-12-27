@@ -100,8 +100,7 @@ void test_photo_cycle() {
   const auto last = cycle.take();
   assert(last.size() == 1 && last[0].id == d.id && !cycle.more());
 
-  // An unmatched portrait can pair across pages, but cannot leak into
-  // a new pass or a different selection after the frame resets the cycle.
+  // An unmatched portrait can pair across pages, even after an empty page.
   cycle.begin(1);
   cycle.accept(0, {{a}, 0, "more", true});
   auto portrait = cycle.take().front();
@@ -112,6 +111,46 @@ void test_photo_cycle() {
   cycle.accept(0, {{b}, 0, {}, true});
   const auto pair = cycle.take();
   assert(pair.size() == 2 && pair.front().id == a.id && pair.back().id == b.id && !cycle.more());
+
+  // With three compatible portraits, the last one needs the first partner
+  // from the next pass. Two passes should yield AB, CA, BC.
+  auto portraits = std::vector{a, b, c};
+  for (auto &photo : portraits)
+    photo.portrait = photo.orientation_known = true;
+  cycle.begin(1);
+  cycle.accept(0, {portraits, 0, {}, true});
+  const auto odd = cycle.take();
+  assert(odd.size() == 3 && !cycle.more());
+  cycle.defer_portrait(odd.back());
+  cycle.begin(1);
+  cycle.accept(0, {portraits, 0, {}, true});
+  const auto wrapped = cycle.take();
+  assert(wrapped.size() == 4 && wrapped[0].id == c.id && wrapped[1].id == a.id &&
+         wrapped[2].id == b.id && wrapped[3].id == c.id);
+
+  // Filtering out just the last page still leaves a portrait waiting,
+  // whereas a completely empty pass clears it.
+  cycle.begin(1);
+  cycle.accept(0, {{portrait}, 0, "filtered", true});
+  cycle.defer_portrait(cycle.take().front());
+  cycle.accept(0, {{}, 0, {}, true});
+  assert(cycle.take().empty() && !cycle.more());
+  cycle.begin(1);
+  cycle.accept(0, {{b}, 0, {}, true});
+  assert(cycle.take().size() == 2);
+  cycle.defer_portrait(portrait);
+  cycle.begin(1);
+  cycle.accept(0, {{}, 0, {}, true});
+  assert(cycle.take().empty() && !cycle.more());
+  cycle.begin(1);
+  cycle.accept(0, {{b}, 0, {}, true});
+  assert(cycle.take().size() == 1);
+
+  // A lone portrait must never pair with itself or leak into a changed selection.
+  cycle.defer_portrait(portrait);
+  cycle.begin(1);
+  cycle.accept(0, {{portrait}, 0, {}, true});
+  assert(cycle.take().size() == 1);
   cycle.begin(1);
   cycle.accept(0, {{a}, 0, "another", true});
   cycle.defer_portrait(cycle.take().front());

@@ -494,8 +494,18 @@ bool ImmichSource::select_pair_or_landscape_(ImmichPhoto &seed, AssetId &compani
     }
     if (companion[0] != '\0')
       return true;
-    if (cycling_())
+    if (cycling_()) {
+      // Decode a possible partner with missing dimensions first. Keep the
+      // known portrait in the queue until we can confirm the pair.
+      const auto unknown = std::find_if(pending_.rbegin(), pending_.rend(), [&](const ImmichPhoto &candidate) {
+        return !candidate.orientation_known && is_portrait_companion(candidate, seed, feed_().portrait_pairing_days());
+      });
+      if (unknown != pending_.rend()) {
+        std::swap(seed, *unknown);
+        return true;
+      }
       cycle_.defer_portrait(seed);
+    }
     if (search == pairing_searches_per_prepare || esp_timer_get_time() >= deadline || !this->take_pending_(seed))
       return false;
   }
@@ -518,6 +528,12 @@ AssetId ImmichSource::companion_for_(const ImmichPhoto &primary, std::optional<i
         continue;
       if (!this->uses_prepared_slides_() && this->unavailable_.contains(candidate.id, now))
         continue;
+      // The queue drains from the back. Take the next compatible portrait
+      // in cycle order, even when it appeared in the previous pass.
+      if (cycling_()) {
+        best = candidate.id;
+        continue;
+      }
       const bool seen = this->history_.recently_seen(candidate.id, photo_search_batch);
       const auto distance = candidate.metadata.capture_day && primary.metadata.capture_day
                                 ? std::chrono::abs(*candidate.metadata.capture_day - *primary.metadata.capture_day)
@@ -1088,8 +1104,13 @@ ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *pa
       if (this->cancelled_)
         return retry_frame();
       if (frame.companion[0] == '\0') {
-        if (cycling_() && !remembered)
-          cycle_.defer_portrait(seed);
+        if (cycling_() && !remembered) {
+          // The preview resolved missing dimensions. Retry selection with
+          // this photo available as a known portrait.
+          seed.orientation_known = seed.portrait = true;
+          pending_.push_back(seed);
+          return PrepareResult::NextCandidate;
+        }
         this->source_status_ = PhotoSourceStatus::WaitingForPair;
         return reject_candidate(frame.primary);
       }
