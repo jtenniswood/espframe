@@ -536,6 +536,7 @@
     ["Photo captions", [
       ["photo_metadata_date_enabled", "Show date"],
       ["photo_metadata_location_enabled", "Show location"],
+      ["photo_metadata_location_format", "Location format"],
       ["photo_metadata_date_format", "Date format"],
       ["photo_metadata_date_taken_format", "Date taken format"]
     ]],
@@ -570,7 +571,7 @@
     if (key === "single_portrait_framing") return singlePortraitFramingSelect(value, function() {
     });
     const spec = PRODUCT_SETTINGS[key];
-    const options = key === "timezone" ? TIMEZONES.slice() : key === "portrait_pair_framing" ? ["Follow photo framing", "Fill", "Fit"] : key === "portrait_pair_divider" ? ["Black", "White"] : key === "screen_rotation" && !developer ? ["0", "180"] : (_b = (_a = spec == null ? void 0 : spec.options) == null ? void 0 : _a.slice()) != null ? _b : [];
+    const options = key === "timezone" ? TIMEZONES.slice() : key === "portrait_pair_framing" ? ["Follow photo framing", "Fill", "Fit"] : key === "portrait_pair_divider" ? ["Black", "White"] : key === "photo_metadata_location_format" ? ["City, Country", "City", "Country"] : key === "screen_rotation" && !developer ? ["0", "180"] : (_b = (_a = spec == null ? void 0 : spec.options) == null ? void 0 : _a.slice()) != null ? _b : [];
     if (options.length) {
       const current = String(value);
       if (!options.includes(current)) options.push(current);
