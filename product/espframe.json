@@ -1412,6 +1412,7 @@
       "api_key_configured",
       "immich_filter_support",
       "photo_source_mode",
+      "single_portrait_framing",
       "album_id",
       "wireguard_available",
       "wireguard_private_key_configured",

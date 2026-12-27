@@ -414,6 +414,7 @@ script:
                       std::string asset_id;
                       std::string asset_type;
                       std::string orientation;
+                      bool edited = false;
                       int width = 0;
                       int height = 0;
                       int exif_width = 0;
@@ -428,6 +429,14 @@ script:
                           if (ch == '"') {
                             if (!this->read_string_after_open(
                                   key == "id" ? &asset_id : &asset_type)) return false;
+                          } else if (!this->skip_value_from(ch)) {
+                            return false;
+                          }
+                        } else if (key == "isEdited") {
+                          ch = this->next_non_whitespace();
+                          edited = ch == 't';
+                          if (edited) {
+                            if (this->read() != 'r' || this->read() != 'u' || this->read() != 'e') return false;
                           } else if (!this->skip_value_from(ch)) {
                             return false;
                           }
@@ -450,7 +459,8 @@ script:
                         if (ch != ',') return false;
                       }
                       if (!asset_id.empty() && (asset_type.empty() || asset_type == "IMAGE")) {
-                        const bool has_raw_exif_dimensions = exif_width > 0 && exif_height > 0;
+                        const bool has_raw_exif_dimensions = immich_use_exif_dimensions(
+                            edited, width, height, exif_width, exif_height);
                         if (has_raw_exif_dimensions) {
                           width = exif_width;
                           height = exif_height;

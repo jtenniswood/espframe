@@ -156,6 +156,12 @@ int main() {
            photo.may_match_orientation(PhotoOrientation::Portrait) && photo.may_match_orientation(PhotoOrientation::Landscape) &&
            !photo.can_stage_unpaired(PhotoOrientation::Any, false));
   assert(!only_pairs(uncertain));
+  const auto cropped = parse_photo_asset(R"({
+    "id":"ed492926-9046-408b-be47-a959620753bb","type":"IMAGE","localDateTime":"2024-03-01T19:00:00Z",
+    "isEdited":true,"width":600,"height":900,"exifInfo":{"exifImageWidth":1920,"exifImageHeight":1080}
+  })");
+  assert(cropped && !cropped->orientation_known && is_portrait_companion(primary, *cropped));
+  assert(!is_portrait_companion(primary, uncertain.back()));
   auto undated_preview = uncertain.front();
   undated_preview.metadata.capture_day.reset();
   assert(can_play_with_required_pairs(undated_preview, PhotoOrientation::Any));
