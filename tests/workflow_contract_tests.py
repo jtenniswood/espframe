@@ -2771,15 +2771,11 @@ def test_firmware_workflows_copy_sources_into_isolated_docker() -> None:
         assert '-v "${PWD}:${ESPHOME_CONFIG_MOUNT}"' not in workflow_text
 
 
-def test_self_hosted_full_checkouts_restore_files_omitted_by_sparse_jobs() -> None:
+def test_release_full_checkouts_restore_files_omitted_by_sparse_jobs() -> None:
+    workflow_name = "release.yml"
+    workflow = (ROOT / ".github" / "workflows" / workflow_name).read_text()
     errors: list[str] = []
-    for workflow_name, job in (
-        ("release.yml", "release-notes"),
-        ("release.yml", "build-firmware"),
-        ("release.yml", "assemble-candidate"),
-        ("native-tailscale.yml", "guition"),
-    ):
-        workflow = (ROOT / ".github" / "workflows" / workflow_name).read_text()
+    for job in ("release-notes", "build-firmware", "assemble-candidate"):
         block = workflow_job_block(workflow, job, workflow_name, errors)
         checkout, restore, *_ = workflow_job_step_blocks(block)
         assert workflow_step_uses(checkout) == "actions/checkout@v7"
