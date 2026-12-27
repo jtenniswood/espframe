@@ -306,6 +306,9 @@
         (!Number.isInteger(value) || value < 0 || value > 100)) {
       return backupImportValidation(false, value, "Text shadow must be between 0% and 100%.");
     }
+    nativeAdminOnly: if (stateKey === "single_portrait_framing" && value !== "Follow photo framing" && value !== "Fit") {
+      return backupImportValidation(false, value, "Single portrait framing had an unsupported option and was skipped.");
+    }
     if (!spec || !spec.domain) return backupImportValidation(true, value);
 
     if (spec.domain === "switch") {

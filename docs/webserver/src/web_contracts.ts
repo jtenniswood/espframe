@@ -59,6 +59,7 @@ interface ProductSetting {
 interface RuntimeState {
   diagnostics_enabled?: boolean;
   immich_filter_support?: "unknown" | "legacy" | "structured";
+  single_portrait_framing?: string;
   portrait_pair_framing?: string;
   photo_source_mode?: string;
   album_id?: string;

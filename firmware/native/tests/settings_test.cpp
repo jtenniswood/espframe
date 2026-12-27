@@ -164,6 +164,7 @@ void assert_new_setup_preferences(const espframe::native::Settings &settings) {
   using namespace espframe::native;
   assert(settings.portrait_pairing && settings.portrait_pairs_only && settings.portrait_pairing_days() == 2);
   assert(settings.pair_framing == PairFraming::FollowPhotos && settings.pair_divider == PairDivider::Black);
+  assert(settings.single_portrait_framing == SinglePortraitFraming::FollowPhotos);
   assert(settings.photo_orientation == PhotoOrientation::Any && settings.display_mode == DisplayMode::Fill);
   assert(settings.transition == "Cross Fade" && settings.transition_speed == "Fast");
   assert(!settings.metadata.show_location && !settings.metadata.show_date && !settings.clock.show);
@@ -186,10 +187,14 @@ void verify_setup_preferences() {
   assert_new_setup_preferences(settings);
 
   assert(Settings::save(R"({"immich_url":"http://photos.test","immich_key":"next-key","display_mode":"Fit",
+      "single_portrait_framing":"Fit",
       "portrait_pair_framing":"Fill","portrait_pairs_only":false,"portrait_pairing_range":"Same Day",
       "brightness_day":80,"show_clock":true,"photo_metadata_date_enabled":true,"warm_tone_override":false})"));
   assert(Settings::save(reuse_wifi));
   assert(settings.read() && settings.display_mode == DisplayMode::Fit && settings.pair_display_mode() == DisplayMode::Fill);
+  assert(settings.single_portrait_framing == SinglePortraitFraming::Fit);
+  assert(settings.prepared_mode(false, PhotoOrientation::Any) == PreparedMode::Fit);
+  assert(settings.prepared_mode(true, PhotoOrientation::Portrait) == PreparedMode::Fill);
   assert(!settings.portrait_pairs_only && settings.portrait_pairing_days() == 0);
   assert(settings.brightness_day == 80 && settings.brightness_night == 70);
   assert(settings.clock.show && settings.metadata.show_date && !settings.tone.night_override);
@@ -199,6 +204,7 @@ void verify_setup_preferences() {
                                 "immich_key":"legacy-key"})"}};
   assert(Settings::save(reuse_wifi));
   assert(settings.read() && settings.display_mode == DisplayMode::Fit);
+  assert(settings.single_portrait_framing == SinglePortraitFraming::FollowPhotos);
   assert(!settings.portrait_pairs_only && !settings.brightness_night && settings.brightness_day == 64);
   assert(settings.metadata.show_date && !settings.tone.night_enabled);
 
@@ -1076,11 +1082,31 @@ int main() {
   assert(update_configuration(R"({"values":{"portrait_pair_divider":"Grey"}})").error);
   assert(stored == prior_framing);
   assert(update_configuration(R"({"values":{"portrait_pair_framing":"Stretch"}})").error);
+  assert(update_configuration(R"({"values":{"single_portrait_framing":"Fill"}})").error);
+  assert(update_configuration(R"({"values":{"single_portrait_framing":true}})").error);
   assert(stored == prior_framing);
   assert(!update_configuration(R"({"values":{"display_mode":"Fill","portrait_pair_framing":"Fit"}})").error);
   assert(current.read() && current.display_mode == DisplayMode::Fill && current.pair_display_mode() == DisplayMode::Fit);
+  using espframe::native::PreparedMode;
+  using espframe::native::SinglePortraitFraming;
+  assert(current.prepared_mode(false, PhotoOrientation::Any) == PreparedMode::FillFrame);
+  assert(current.prepared_mode(false, PhotoOrientation::Landscape) == PreparedMode::Fill);
+  const auto before_single = espframe::native::photo_source_revision.load();
+  const auto selection = espframe::native::photo_selection_revision.load();
+  const auto single = update_configuration(R"({"values":{"single_portrait_framing":"Fit"}})");
+  assert(!single.error && !single.restart_required && espframe::native::photo_source_revision.load() == before_single + 1);
+  assert(espframe::native::photo_selection_revision.load() == selection);
+  assert(current.read() && current.single_portrait_framing == SinglePortraitFraming::Fit);
+  assert(current.display_mode == DisplayMode::Fill && current.prepared_mode(true, PhotoOrientation::Any) == PreparedMode::Fit);
+  assert(current.prepared_mode(false, PhotoOrientation::Any) == PreparedMode::Fill);
+  assert(current.prepared_mode(false, PhotoOrientation::Portrait) == PreparedMode::Fill);
+  const Json single_snapshot(configuration_snapshot(current), cJSON_Delete);
+  assert(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(
+      cJSON_GetObjectItemCaseSensitive(single_snapshot.get(), "values"), "single_portrait_framing")) == std::string_view("Fit"));
   assert(!update_configuration(R"({"values":{"portrait_pair_framing":"Follow photo framing"}})").error);
   assert(current.read() && current.pair_display_mode() == DisplayMode::Fill);
+  assert(!update_configuration(R"({"values":{"single_portrait_framing":"Follow photo framing"}})").error);
+  assert(current.read() && current.single_portrait_framing == SinglePortraitFraming::FollowPhotos);
   const Json named_snapshot(configuration_snapshot(current), cJSON_Delete);
   assert(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(
       cJSON_GetObjectItemCaseSensitive(named_snapshot.get(), "values"), "frame_name")) == std::string_view(named.name));
