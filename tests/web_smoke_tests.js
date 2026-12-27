@@ -463,6 +463,9 @@ function browserScriptForScenario(scenario) {
       "Screen: Rotation": "0",
       "Developer: Features": false
     };
+    if (${JSON.stringify(!!scenario.legacyConfigurationSnapshot)}) {
+      delete endpointValues["Device: Metadata Album"];
+    }
     if (${JSON.stringify(!!scenario.wireguardAvailable)}) {
       Object.assign(endpointValues, {
         "WireGuard: Enabled": false,
@@ -1717,6 +1720,13 @@ function smokeAssertionsForScenario(scenario) {
           await new Promise(resolve => setTimeout(resolve, 500));
           if (document.querySelector("#sp-immich .card")) throw new Error("Settings appeared before snapshot completed");
           await waitFor(() => pageText().includes("Filters"), 8000, "hydrated settings");
+          if (${JSON.stringify(!!scenario.legacyConfigurationSnapshot)}) {
+            const display = expandCard("Display");
+            const labels = Array.from(display.querySelectorAll(".toggle-row span"), label => label.textContent.trim());
+            if (!labels.includes("Date") || labels.includes("Album")) {
+              throw new Error("Older firmware must keep Date without showing the unsupported Album toggle");
+            }
+          }
           const wrap = document.querySelector("#sp-immich .sp-settings-wrap").firstElementChild;
           if (getComputedStyle(wrap).animationName !== "none") throw new Error("Settings replay a fade animation");
           const source = window.__smoke.eventSource;
@@ -2002,17 +2012,23 @@ function smokeAssertionsForScenario(scenario) {
               await waitFor(() => toggleByText("Filter by " + label).getAttribute("aria-disabled") === "false", 4000, noun + " exclusion cleared");
             }
             toggleByText("Filter by Albums").click();
-            toggleByText("Filter by People").click();
-            const recovery = fieldByLabel("Inclusion Groups");
-            if (getComputedStyle(recovery).display === "none") throw new Error("Compound matching recovery missing after enabling groups");
-            if (getComputedStyle(recovery.querySelector(".compatibility-disabled")).display === "none") throw new Error("Compound matching warning missing");
-            setSelect("Inclusion Groups", "Match any enabled group");
-            await waitFor(() => {
-              try {
-                requireLatestPostValue("Inclusion recovery", "Photos: Inclusion Groups", "Match any enabled group");
-                return true;
-              } catch (_) { return false; }
-            }, 4000, "inclusion recovery saved");
+          } else {
+            toggleByText("Filter by Tags").click();
+          }
+          people.click();
+          const inclusion = selectByLabel("Inclusion Groups");
+          if (!inclusion.getClientRects().length || inclusion.disabled || inclusion.value !== "Match all enabled groups") {
+            throw new Error("Inclusion Groups must show the saved matching mode and allow changes");
+          }
+          const warning = fieldByLabel("Inclusion Groups").querySelector(".compatibility-disabled");
+          if (Boolean(warning && warning.getClientRects().length) !== !structured) {
+            throw new Error("Incorrect inclusion matching compatibility warning");
+          }
+          setSelect("Inclusion Groups", "Match any enabled group");
+          await waitFor(() => latestConfigurationValue("Photos: Inclusion Groups").value === "Match any enabled group",
+            4000, "inclusion matching saved");
+          if (structured && hasConfigurationPost("Photos: Excluded Tag IDs")) {
+            throw new Error("Changing inclusion matching must leave tag exclusions untouched");
           }
         } else {
           await waitFor(() => pageText().indexOf("Filters") !== -1, 8000, "settings");

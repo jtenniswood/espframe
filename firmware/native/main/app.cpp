@@ -528,6 +528,8 @@ class SlideLoader {
         result = source_ready ? loader.source_.prepare(lease.slide, lease.pixels, lease.replacement,
                                                        presentation, request.preparation, request.rotation) : Result::Retry;
         loader.source_.end_preview_promotion();
+      } else if (request.preparation == Preparation::CaptionOnly) {
+        result = Result::NextCandidate;
       } else {
         const int fixture = lease.slide % fixture_count;
         const auto &photo = photos[fixture];
@@ -548,7 +550,7 @@ class SlideLoader {
       // The worker owns every pixel until it publishes the lease. Sync it
       // here so scanout can borrow immutable rows without a per-frame flush.
       if constexpr (linked_scanout) {
-        if (result == Result::Ready &&
+        if (lease.pixels && result == Result::Ready &&
             esp_cache_msync(lease.pixels, pixel_count * sizeof(*lease.pixels), ESP_CACHE_MSYNC_FLAG_DIR_C2M) != ESP_OK)
           result = Result::Retry;
       }
@@ -644,6 +646,8 @@ void run(void *) {
   const std::span<const uint8_t> date_glyphs{date_atlas, static_cast<size_t>(date_atlas_end - date_atlas)};
   PhotoCaptionFade caption_fade;
   PhotoCaptionSample last_caption;
+  bool album_caption_logged = false;
+  uint8_t last_text_shadow_level = default_text_shadow_level;
   const auto cache_slots = static_cast<unsigned>(cache.size());
   ESP_LOGI(tag, "Decoded photo cache: %u slides", cache_slots);
   trace_memory("display-ready");
@@ -818,6 +822,8 @@ void run(void *) {
 
   while (true) {
     auto now = esp_timer_get_time();
+    const auto text_shadow_level = active_text_shadow_level.load(std::memory_order_relaxed);
+    clock.set_shadow_strength(text_shadow_level);
     const auto requested_revision = esphome_trial ? 0 : photo_source_revision.load(std::memory_order_acquire);
     if constexpr (!esphome_trial) {
       const auto levels = active_screen_brightness.load(std::memory_order_relaxed);
@@ -995,14 +1001,24 @@ void run(void *) {
     // Leave a completed replacement in the queue while a gesture can still
     // see the old crop. A superseded replacement can be released immediately.
     if ((!preparing_refresh || can_accept_refresh || discard_refresh) && loader.poll(completion)) {
-      const bool ready = completion.result == SlideLoader::Result::Ready && !discard_refresh;
+      bool ready = completion.result == SlideLoader::Result::Ready && !discard_refresh;
       const bool next_candidate = completion.result == SlideLoader::Result::NextCandidate;
       const bool caption_only = completion.preparation == Preparation::CaptionOnly;
       const bool refining = completion.preparation == Preparation::RefineThumbnail;
-      const bool waiting_caption = ready && completion.presentation.caption_time;
-      ESP_ERROR_CHECK(cache.complete(completion.lease, ready, waiting_caption, completion.presentation.caption_details,
-                                    completion.presentation.thumbnail) ? ESP_OK : ESP_ERR_INVALID_STATE);
-      refresh_waiting_captions |= local_time_ready && waiting_caption;
+      if (caption_only) {
+        // A superseded or interrupted lookup remains eligible after the swipe.
+        if (!discard_refresh && wanted_rotation == rotation && (ready || next_candidate)) {
+          const bool applied = cache.complete_caption(completion.lease, completion.presentation.caption_time);
+          ready = ready && applied;
+        } else {
+          ready = false;
+        }
+      } else {
+        ESP_ERROR_CHECK(cache.complete(completion.lease, ready, completion.presentation.caption_time,
+                                      completion.presentation.caption_details, completion.presentation.thumbnail)
+                            ? ESP_OK : ESP_ERR_INVALID_STATE);
+      }
+      refresh_waiting_captions |= local_time_ready && ready && completion.presentation.caption_time;
       const auto slide = completion.lease.slide;
       if constexpr (trace_enabled) {
         if (!caption_only) {
@@ -1019,8 +1035,9 @@ void run(void *) {
         if (next_candidate && !completion.cancelled)
           record_live_trial_candidate_retry();
       }
-      if (ready) {
+      if (ready)
         captions[completion.lease.slot] = completion.presentation.caption;
+      if (ready && !caption_only) {
         paired_slots[completion.lease.slot] = completion.presentation.paired;
         if constexpr (trial_detail_metrics) {
           if (completion.presentation.thumbnail)
@@ -1052,8 +1069,9 @@ void run(void *) {
           clock.set_rotation(rotation);
           caption_fade = {};
           last_caption = {};
+          album_caption_logged = false;
           input.wait_for_new_contact();
-          cache.discard_other_ready_slides(center);
+          cache.discard_other_ready_slides(center, /*keep_caption=*/true);
           if (completion.rotation_fallback && center > 0 && live)
             cache.mark_ready_for_refresh();
           prefetch = SlidePrefetch(center, cache_slots, viewport.width);
@@ -1067,12 +1085,8 @@ void run(void *) {
             initial_photo_timeout.observe(now, ready, completion.response);
         }
         if (completion.lease.replacement && !discard_refresh) {
-          if (next_candidate && !refining) {
-            if (caption_only)
-              cache.stop_caption_details(slide);
-            else
-              cache.stop_refresh(slide);
-          }
+          if (next_candidate && !refining && !caption_only)
+            cache.stop_refresh(slide);
           if (ready && slide == center) {
             last_submitted = -1;
             if (!caption_only && !refining)
@@ -1269,7 +1283,12 @@ void run(void *) {
       prefetch.prepared(*wanted);
     const auto keep = prefetch.window(available);
     const auto active_connection = network.photo_connection();
+    // A pending OTA boot must present a real photo before the rollback timer
+    // expires. Keep the backlight off and stop at the first photo during sleep.
+    const bool sleeping_trial = !input.awake() && live && firmware_boot_needs_photo(showed_photo);
     const auto eligible = [&](SlideIndex candidate) {
+      if (sleeping_trial && candidate > 1)
+        return false;
       // Live photos have to be assigned in order. Trying a later index would
       // give it a retry delay even though no request for it has gone to Immich.
       // A gesture taking over a transition can reach beyond the speculative window.
@@ -1316,7 +1335,8 @@ void run(void *) {
           }
         }
       }
-    } else if (!awaiting_rotation_frame && !blend.pending() && (esphome_trial || !backlight_ready || input.awake())) {
+    } else if (!awaiting_rotation_frame && !blend.pending() &&
+               (esphome_trial || !backlight_ready || input.awake() || sleeping_trial)) {
       // Until PPA finishes, its input slides must stay readable even if a
       // touch has moved the cache window in the other direction.
       const auto retained_during_motion = swipe.retain_for_motion(keep, display.handoff_position());
@@ -1368,18 +1388,20 @@ void run(void *) {
       }
       if constexpr (!esphome_trial) {
         if (preparing < 0 && at_source_handoff && !contact_engaged && active_connection && eligible(center) &&
-            !cache.has_thumbnail(center) && cache.needs_caption_details(center) &&
-            !prefetch.has_nearby_refill(cache, eligible)) {
-          // A detail lookup may paint a richer caption once nearby photos
-          // are ready. Initial playback never waits for this request.
-          submit(center, prefetch.nearby_window(), true, Preparation::CaptionOnly);
+            source_anchor < 0 && wanted_rotation == rotation && requested_revision == source_revision) {
+          if (const auto request = cache.caption_request(center);
+              request && !prefetch.has_nearby_refill(cache, eligible)) {
+            loader.submit(*request, source_revision, false, Preparation::CaptionOnly, rotation, {});
+            preparing = center;
+            preparing_refresh = true;
+          }
         }
       }
     }
     const bool was_settling = swipe.settling();
     swipe.tick(now);
     auto position = swipe.position();
-    const bool photo_at_rest = backlight_ready && input.awake() && !display.borrowing() &&
+    const bool photo_at_rest = backlight_ready && (input.awake() || sleeping_trial) && !display.borrowing() &&
                                position == display.presented_position();
     const bool visible_and_idle = photo_at_rest && swipe.idle() && !input.engaged();
     if constexpr (track_physical_drags) {
@@ -1566,12 +1588,14 @@ void run(void *) {
                               : nullptr;
     if (!caption)
       caption_sample = {};
+    const bool shadow_changed = text_shadow_level != last_text_shadow_level &&
+                                ((show_clock && clock.visible()) || caption);
     if (auto *output = display.writable_buffer(); output != nullptr &&
         (position != last_submitted || inside != last_inside || control_progress != last_control_progress ||
          (control_progress == 0 &&
           (source_notice != painted_source_status || connection_notice != painted_connection_notice ||
            notice_language != painted_notice_language ||
-           (display.borrowing() && !sliding) || clock_changed || caption_sample != last_caption ||
+           (display.borrowing() && !sliding) || clock_changed || caption_sample != last_caption || shadow_changed ||
            ring_progress != last_ring_progress)))) {
       const auto index = inside / viewport.width;
       const int offset = inside % viewport.width;
@@ -1634,7 +1658,8 @@ void run(void *) {
         };
         const auto paint_caption = [&] {
           if (caption)
-            paint_photo_caption(output, caption_glyphs, date_glyphs, *caption, rotation, caption_sample.opacity);
+            paint_photo_caption(output, caption_glyphs, date_glyphs, *caption, rotation, caption_sample.opacity,
+                                text_shadow_level);
         };
         // Protect the first frame of a resisted drag, but let the urgent
         // refill run between copies and after the initial touch window.
@@ -1703,8 +1728,13 @@ void run(void *) {
             paint_slideshow_progress_ring(output, viewport, ring_progress);
           submit_frame(position, position != last_submitted, use_edge);
         }
+        if (!album_caption_logged && caption && caption->album.width && caption_sample.opacity == PhotoCaptionFade::opaque) {
+          ESP_LOGI(tag, "Album caption rendered for %s playback", viewport.portrait ? "portrait" : "landscape");
+          album_caption_logged = true;
+        }
         last_ring_progress = ring_progress;
         last_caption = caption_sample;
+        last_text_shadow_level = text_shadow_level;
         finish_render(started_submit);
       }
     }

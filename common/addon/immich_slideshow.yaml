@@ -1078,6 +1078,8 @@ script:
     then:
       - lambda: |-
           const auto &display = id(espframe_core).slideshow().state().current_display;
+          if (!id(photo_metadata_album_enabled).state || display.album_lookup_complete ||
+              display.filter_display_album_ids.empty()) return;
           id(immich_fetch_display_album).execute(display.asset_id, display.filter_display_album_ids,
             id(immich_request_state).photo_source_generation);
 
@@ -1086,119 +1088,83 @@ script:
     mode: single
     then:
       - lambda: |-
+          const auto &state = id(espframe_core).slideshow().state();
+          const auto &display = state.current_display;
           std::string location_text;
           std::string date_text;
           std::string album_text;
-          if (id(espframe_core).slideshow().state().active_slot_displayed) {
-            if (id(photo_metadata_location_enabled).state && !id(espframe_core).slideshow().state().current_display.location.empty()) {
-              location_text = id(espframe_core).slideshow().state().current_display.location;
+          if (state.active_slot_displayed) {
+            if (id(photo_metadata_location_enabled).state && !display.location.empty()) {
+              location_text = display.location;
             }
             if (id(photo_metadata_album_enabled).state && id(immich_albums_enabled).state &&
-                id(espframe_core).slideshow().state().current_display.filter_display_album_ids ==
-                  id(immich_album_ids).state) {
-              album_text = id(espframe_core).slideshow().state().current_display.album;
+                display.filter_display_album_ids == id(immich_album_ids).state) {
+              album_text = display.album;
             }
             if (id(photo_metadata_date_enabled).state) {
               const std::string mode = id(photo_metadata_date_format).current_option();
               if (mode == "Relative Date") {
                 auto now = id(sntp_time).now();
                 if (now.is_valid()) {
-                  date_text = format_photo_age(id(espframe_core).slideshow().state().current_display.year, id(espframe_core).slideshow().state().current_display.month, id(espframe_core).slideshow().state().current_display.day,
+                  date_text = format_photo_age(display.year, display.month, display.day,
                                                now.year, now.month, now.day_of_month);
                 }
               } else {
                 const std::string format = id(photo_metadata_date_taken_format).current_option();
                 if (format == "January 2026") {
-                  date_text = format_photo_date_month_year(id(espframe_core).slideshow().state().current_display.year, id(espframe_core).slideshow().state().current_display.month);
+                  date_text = format_photo_date_month_year(display.year, display.month);
                 } else if (format == "January 1, 2026" || format == "January 1, 2000" || format == "Month Day, Year") {
-                  date_text = format_photo_date_month_day_year(id(espframe_core).slideshow().state().current_display.year, id(espframe_core).slideshow().state().current_display.month, id(espframe_core).slideshow().state().current_display.day);
+                  date_text = format_photo_date_month_day_year(display.year, display.month, display.day);
                 } else {
-                  date_text = format_photo_date_full(id(espframe_core).slideshow().state().current_display.year, id(espframe_core).slideshow().state().current_display.month, id(espframe_core).slideshow().state().current_display.day);
+                  date_text = format_photo_date_full(display.year, display.month, display.day);
                 }
               }
             }
           }
 
-          const bool has_location = !location_text.empty();
-          const bool has_date = !date_text.empty();
-          const bool has_album = !album_text.empty();
-          lv_label_set_text(id(photo_metadata_location_label), location_text.c_str());
-          lv_label_set_text(id(photo_metadata_location_label_shadow), location_text.c_str());
-          lv_label_set_text(id(photo_metadata_date_label), date_text.c_str());
-          lv_label_set_text(id(photo_metadata_date_label_shadow), date_text.c_str());
-          lv_label_set_text(id(photo_metadata_album_label), album_text.c_str());
-          lv_label_set_text(id(photo_metadata_album_label_shadow), album_text.c_str());
-          lv_label_set_text(id(portrait_metadata_location_label), location_text.c_str());
-          lv_label_set_text(id(portrait_metadata_location_label_shadow), location_text.c_str());
-          lv_label_set_text(id(portrait_metadata_date_label), date_text.c_str());
-          lv_label_set_text(id(portrait_metadata_date_label_shadow), date_text.c_str());
-          lv_label_set_text(id(portrait_metadata_album_label), album_text.c_str());
-          lv_label_set_text(id(portrait_metadata_album_label_shadow), album_text.c_str());
-
-          const bool portrait_screen = id(screen_rotation_select).current_option() == "90" ||
-                                       id(screen_rotation_select).current_option() == "270";
-
-          if (has_location && !portrait_screen) {
-            lv_obj_clear_flag(id(photo_metadata_location_label), LV_OBJ_FLAG_HIDDEN);
-            lv_obj_clear_flag(id(photo_metadata_location_label_shadow), LV_OBJ_FLAG_HIDDEN);
-          } else {
-            lv_obj_add_flag(id(photo_metadata_location_label), LV_OBJ_FLAG_HIDDEN);
-            lv_obj_add_flag(id(photo_metadata_location_label_shadow), LV_OBJ_FLAG_HIDDEN);
-          }
-          if (has_date && !portrait_screen) {
-            lv_obj_clear_flag(id(photo_metadata_date_label), LV_OBJ_FLAG_HIDDEN);
-            lv_obj_clear_flag(id(photo_metadata_date_label_shadow), LV_OBJ_FLAG_HIDDEN);
-          } else {
-            lv_obj_add_flag(id(photo_metadata_date_label), LV_OBJ_FLAG_HIDDEN);
-            lv_obj_add_flag(id(photo_metadata_date_label_shadow), LV_OBJ_FLAG_HIDDEN);
-          }
-          if (has_album && !portrait_screen) {
-            lv_obj_clear_flag(id(photo_metadata_album_label), LV_OBJ_FLAG_HIDDEN);
-            lv_obj_clear_flag(id(photo_metadata_album_label_shadow), LV_OBJ_FLAG_HIDDEN);
-          } else {
-            lv_obj_add_flag(id(photo_metadata_album_label), LV_OBJ_FLAG_HIDDEN);
-            lv_obj_add_flag(id(photo_metadata_album_label_shadow), LV_OBJ_FLAG_HIDDEN);
-          }
-
-          if (has_location && portrait_screen) {
-            lv_obj_clear_flag(id(portrait_metadata_location_label), LV_OBJ_FLAG_HIDDEN);
-            lv_obj_clear_flag(id(portrait_metadata_location_label_shadow), LV_OBJ_FLAG_HIDDEN);
-          } else {
-            lv_obj_add_flag(id(portrait_metadata_location_label), LV_OBJ_FLAG_HIDDEN);
-            lv_obj_add_flag(id(portrait_metadata_location_label_shadow), LV_OBJ_FLAG_HIDDEN);
-          }
-          if (has_date && portrait_screen) {
-            lv_obj_clear_flag(id(portrait_metadata_date_label), LV_OBJ_FLAG_HIDDEN);
-            lv_obj_clear_flag(id(portrait_metadata_date_label_shadow), LV_OBJ_FLAG_HIDDEN);
-          } else {
-            lv_obj_add_flag(id(portrait_metadata_date_label), LV_OBJ_FLAG_HIDDEN);
-            lv_obj_add_flag(id(portrait_metadata_date_label_shadow), LV_OBJ_FLAG_HIDDEN);
-          }
-          if (has_album && portrait_screen) {
-            lv_obj_clear_flag(id(portrait_metadata_album_label), LV_OBJ_FLAG_HIDDEN);
-            lv_obj_clear_flag(id(portrait_metadata_album_label_shadow), LV_OBJ_FLAG_HIDDEN);
-          } else {
-            lv_obj_add_flag(id(portrait_metadata_album_label), LV_OBJ_FLAG_HIDDEN);
-            lv_obj_add_flag(id(portrait_metadata_album_label_shadow), LV_OBJ_FLAG_HIDDEN);
-          }
+          const bool portrait = id(screen_rotation_select).current_option() == "90" ||
+                                id(screen_rotation_select).current_option() == "270";
+          const bool has_metadata = !location_text.empty() || !date_text.empty() || !album_text.empty();
+          auto visible = [](lv_obj_t *obj, bool show) {
+            if (show) lv_obj_clear_flag(obj, LV_OBJ_FLAG_HIDDEN);
+            else lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
+          };
+          visible(id(photo_metadata_overlay), has_metadata && !portrait);
+          visible(id(portrait_metadata_overlay), has_metadata && portrait);
 
           lv_obj_update_layout(id(info_overlay));
-          const int32_t metadata_width = lv_obj_get_width(id(info_overlay));
-          lv_obj_set_width(id(photo_metadata_overlay), metadata_width);
-          lv_obj_set_width(id(photo_metadata_shadow_row), metadata_width);
-          lv_obj_set_width(id(photo_metadata_row), metadata_width);
-          lv_obj_set_width(id(photo_metadata_location_label), metadata_width);
-          lv_obj_set_width(id(photo_metadata_location_label_shadow), metadata_width);
-          lv_obj_set_width(id(photo_metadata_date_label), metadata_width);
-          lv_obj_set_width(id(photo_metadata_date_label_shadow), metadata_width);
-          lv_obj_set_width(id(photo_metadata_album_label), metadata_width);
-          lv_obj_set_width(id(photo_metadata_album_label_shadow), metadata_width);
+          const int32_t width = lv_obj_get_width(id(info_overlay));
+          lv_obj_set_width(id(photo_metadata_overlay), width);
+          lv_obj_set_width(id(photo_metadata_shadow_row), width);
+          lv_obj_set_width(id(photo_metadata_row), width);
 
-          if (portrait_screen || (!has_location && !has_date && !has_album)) {
-            lv_obj_add_flag(id(photo_metadata_overlay), LV_OBJ_FLAG_HIDDEN);
-          } else {
-            lv_obj_clear_flag(id(photo_metadata_overlay), LV_OBJ_FLAG_HIDDEN);
-          }
+          // Stack only visible rows. Portrait captions remain visible without a clock.
+          int32_t portrait_height = 0;
+          auto set_line = [&](const std::string &text, lv_obj_t *landscape, lv_obj_t *landscape_shadow,
+                              lv_obj_t *vertical, lv_obj_t *vertical_shadow) {
+            auto *label = portrait ? vertical : landscape;
+            auto *shadow = portrait ? vertical_shadow : landscape_shadow;
+            visible(label, !text.empty());
+            visible(shadow, !text.empty());
+            if (text.empty()) return;
+            if (portrait) {
+              lv_obj_set_y(label, portrait_height);
+              lv_obj_set_y(shadow, portrait_height + 2);
+              portrait_height += 53;
+            } else {
+              lv_obj_set_width(label, width);
+              lv_obj_set_width(shadow, width);
+            }
+            lv_label_set_text(label, text.c_str());
+            lv_label_set_text(shadow, text.c_str());
+          };
+          set_line(location_text, id(photo_metadata_location_label), id(photo_metadata_location_label_shadow),
+                   id(portrait_metadata_location_label), id(portrait_metadata_location_label_shadow));
+          set_line(date_text, id(photo_metadata_date_label), id(photo_metadata_date_label_shadow),
+                   id(portrait_metadata_date_label), id(portrait_metadata_date_label_shadow));
+          set_line(album_text, id(photo_metadata_album_label), id(photo_metadata_album_label_shadow),
+                   id(portrait_metadata_album_label), id(portrait_metadata_album_label_shadow));
+          lv_obj_set_style_translate_y(id(clock_container), -portrait_height, LV_PART_MAIN);
 
   # Prefetch chain: fill the next empty slot(s) ahead of active_slot (skipped when backlight paused)
   - id: immich_prefetch_chain

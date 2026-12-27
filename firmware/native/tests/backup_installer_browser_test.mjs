@@ -25,7 +25,7 @@ const backup = {
   identity: { name: '  Salon été & famille  ', hostname: 'old-frame-9876' },
   connection: { immich_url: 'https://photos.test', api_key: 'old-api-key', home_assistant_key: 'backup-key' },
   firmware_updates: JSON.parse(oldBackup).firmware_updates,
-  photos: { source: 'Memories', album_ids: album, portrait_pairing: false, portrait_pairs_only: true,
+  photos: { source: 'Memories', album_ids: album, show_album: true, portrait_pairing: false, portrait_pairs_only: true,
     portrait_pairing_range: 'Any Time', display_mode: 'Fit', orientation: 'Landscape Only',
     transition: 'Slide Down', transition_speed: 'Slow',
     memories_window: 'Within 7 Days', memories_fallback: false, date_filter_enabled: true,
@@ -105,7 +105,8 @@ const verify = `
       || form.elements.brightness_day.value !== '100' || form.elements.brightness_night.value !== '70')
       throw new Error('Fresh setup did not show the requested photo and brightness defaults')
     if (form.elements.show_clock.checked || form.elements.photo_metadata_date_enabled.checked
-      || form.elements.photo_metadata_location_enabled.checked || form.elements.clock_format.value !== '24 Hour'
+      || form.elements.photo_metadata_location_enabled.checked || form.elements.photo_metadata_album_enabled.checked
+      || form.elements.clock_format.value !== '24 Hour'
       || form.elements.timezone.value !== 'Europe/London (GMT+0)')
       throw new Error('Fresh setup did not show the requested clock and metadata defaults')
     if (!form.elements.base_tone_enabled.checked || !form.elements.warm_tones_enabled.checked
@@ -219,6 +220,7 @@ const verify = `
       || received.date_to !== '' || received.relative_amount !== 2 || received.relative_unit !== 'Months')
       throw new Error('The capture date filter did not reach USB setup')
     if (!received.photo_metadata_date_enabled || received.photo_metadata_location_enabled !== false
+      || received.photo_metadata_album_enabled !== true
       || received.photo_metadata_date_format !== 'Relative Date' || received.photo_metadata_date_taken_format !== 'January 1, 2026')
       throw new Error('The caption settings did not reach USB setup')
     if (received.brightness_day !== 75 || received.brightness_night !== 35)
@@ -253,7 +255,7 @@ const verify = `
     if (attempts !== 4 || received.immich_key !== 'after-improv'
       || Object.hasOwn(received, 'ssid') || Object.hasOwn(received, 'password') || Object.hasOwn(received, 'frame_name')
       || Object.hasOwn(received, 'home_assistant_key') || Object.hasOwn(received, 'display_mode')
-      || Object.hasOwn(received, 'web_password')
+      || Object.hasOwn(received, 'web_password') || Object.hasOwn(received, 'photo_metadata_album_enabled')
       || Object.hasOwn(received, 'portrait_pair_framing') || Object.hasOwn(received, 'portrait_pairs_only')
       || Object.hasOwn(received, 'brightness_day') || Object.hasOwn(received, 'warm_tone_override')
       || Object.hasOwn(received, 'prepared_slide_url')

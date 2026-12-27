@@ -262,21 +262,11 @@ std::optional<std::string> parse_photo_album_names(std::string_view json, const 
   const auto albums = parse_json(json);
   if (!cJSON_IsArray(albums.get()))
     return std::nullopt;
-  const auto selected = split_valid_uuid_csv(album_ids);
-  constexpr size_t max_caption_bytes = 130;
   std::string names;
   const cJSON *album;
   cJSON_ArrayForEach(album, albums.get()) {
-    const char *id = get_text(album, "id");
-    const char *name = get_text(album, "albumName");
-    if (!id || !name || !*name || std::ranges::find(selected, id) == selected.end())
-      continue;
-    if (!names.empty()) {
-      if (names.size() + 2 >= max_caption_bytes)
-        break;
-      names += ", ";
-    }
-    names.append(std::string_view{name}.substr(0, max_caption_bytes - names.size()));
+    if (!append_immich_album_name(names, album_ids, get_text(album, "id"), get_text(album, "albumName")))
+      break;
   }
   return names;
 }

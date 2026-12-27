@@ -18,6 +18,13 @@ for (const name of ['é'.repeat(61), 'bad\x00name', 'bad\ud800', null]) {
 }
 assert.deepEqual(createBackup({ frame_name: 'Salon été', slide_seconds: 20 }).identity, { name: 'Salon été' })
 
+const albumCaption = JSON.parse(await readFile(
+  new URL('../../../tests/fixtures/compat/espframe-config-v3-album-caption.json', import.meta.url), 'utf8'))
+assert.deepEqual(readBackup(albumCaption).settings, { photo_metadata_album_enabled: true })
+assert.deepEqual(readBackup({ version: 3, metadata: { show_album: false } }).settings,
+  { photo_metadata_album_enabled: false })
+assert.deepEqual(readBackup({ version: 3, photos: { show_album: 'false' } }).settings, {})
+
 const brightnessTransitions = {
   brightness_morning_transition: '30 minutes',
   brightness_evening_transition: '120 minutes',
@@ -282,6 +289,7 @@ for (const source of ['all', 'favorites', 'album', 'memories']) {
       schedule_enabled: duration % 60 !== 0, schedule_on_hour: 22, schedule_off_hour: 0, schedule_wake_timeout: 3600,
       show_clock: false, clock_format: '12 Hour', timezone: 'America/New_York (GMT-5)',
       photo_metadata_date_enabled: false, photo_metadata_location_enabled: true,
+      photo_metadata_album_enabled: source === 'album',
       photo_metadata_date_format: 'Relative Date',
       photo_metadata_date_taken_format: duration % 60 ? 'January 2026' : 'January 1, 2026',
       memories_window: 'Within 7 Days', memories_fallback: false,
@@ -294,6 +302,7 @@ for (const source of ['all', 'favorites', 'album', 'memories']) {
       { ...settings, ssid: 'secret', password: 'secret', immich_key: 'secret', web_password: 'secret' },
       new Date('2026-11-18T00:00:00Z'))
     assert.doesNotMatch(JSON.stringify(exported), /secret/)
+    assert.equal(exported.photos.show_album, settings.photo_metadata_album_enabled)
     const expected = source === 'memories' ? { ...settings, album_ids: album } : settings
     assert.deepEqual(readBackup(exported), { settings: expected, notices: [], chooseSource: false })
   }

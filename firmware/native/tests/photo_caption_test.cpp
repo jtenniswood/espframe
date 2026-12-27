@@ -23,7 +23,7 @@ int main(int argc, char **argv) {
 
   const auto paint = [&](uint16_t *frame, const PhotoMetadata &metadata, const PhotoMetadataSettings &style,
                          ScreenRotation rotation, bool clock, const std::optional<std::tm> &time = {}) {
-    const auto caption = prepare_photo_caption(atlas, dates, metadata, style, clock, time);
+    const auto caption = prepare_photo_caption(atlas, dates, metadata, style, clock, time, rotation);
     paint_photo_caption(frame, atlas, dates, caption, rotation, PhotoCaptionFade::opaque);
   };
 
@@ -88,6 +88,16 @@ int main(int argc, char **argv) {
     paint_photo_caption(with_album.data(), atlas, dates, caption, angle, PhotoCaptionFade::opaque);
     paint(without_album.data(), album_photo, settings, angle, true, local);
     assert(with_album != without_album);
+
+    auto only_album = album_settings;
+    only_album.show_date = only_album.show_location = false;
+    const auto line = prepare_photo_caption(atlas, dates, album_photo, only_album, false, local, angle);
+    assert(line.band_rows() && !line.date.width && !line.location.width);
+    auto plain = blank;
+    auto shadowed = blank;
+    paint_photo_caption(plain.data(), atlas, dates, line, angle, PhotoCaptionFade::opaque, 0);
+    paint_photo_caption(shadowed.data(), atlas, dates, line, angle, PhotoCaptionFade::opaque, 100);
+    assert(plain != blank && plain != shadowed);
   }
 
   auto country_only = blank;
@@ -159,6 +169,21 @@ int main(int argc, char **argv) {
       shadow_tones.push_back(pixel);
   }
   assert(shadow_tones.size() >= 3);
+  auto no_shadow = blank;
+  auto half_shadow = blank;
+  auto strongest_shadow = blank;
+  paint_photo_caption(no_shadow.data(), atlas, dates, caption, ScreenRotation::Normal, PhotoCaptionFade::opaque, 0);
+  paint_photo_caption(half_shadow.data(), atlas, dates, caption, ScreenRotation::Normal, PhotoCaptionFade::opaque, 35);
+  paint_photo_caption(strongest_shadow.data(), atlas, dates, caption, ScreenRotation::Normal, PhotoCaptionFade::opaque,
+                      100);
+  assert(no_shadow != blank && half_shadow != no_shadow && half_shadow != clock_visible);
+  assert(strongest_shadow != clock_visible);
+  for (size_t i = 0; i < blank.size(); ++i) {
+    assert(no_shadow[i] >= background);
+    assert(strongest_shadow[i] <= clock_visible[i] && clock_visible[i] <= half_shadow[i] && half_shadow[i] <= no_shadow[i]);
+    if (clock_visible[i] == 0xffff)
+      assert(no_shadow[i] == 0xffff);
+  }
   auto invisible = blank;
   paint_photo_caption(invisible.data(), atlas, dates, caption, ScreenRotation::Normal, 0);
   assert(invisible == blank);

@@ -90,7 +90,7 @@ import {
     Object.keys(PRODUCT_SETTINGS).forEach(function (key) {
       var spec = PRODUCT_SETTINGS[key];
       // Keep optional entities absent until a compatible frame reports them.
-      if (!spec || key === "slideshow_progress_ring_enabled" || isBrightnessTransition(key)) return;
+      if (!spec || isOptionalSwitch(key) || isBrightnessTransition(key)) return;
       if (S[key] === undefined) S[key] = spec.default !== undefined ? spec.default : "";
     });
   }
@@ -322,6 +322,7 @@ import {
     var domain = settingEntityDomain(key);
     var savedValue = value;
     if (domain === "switch") savedValue = !!value;
+    nativeAdminOnly: if (key === "text_shadow_level") domain = "number";
     if (domain === "number") {
       var numberValue = Number(value);
       if (isFinite(numberValue)) savedValue = numberValue;
@@ -330,8 +331,12 @@ import {
     return saveSettingValues({ [key]: savedValue });
   }
 
+  function isOptionalSwitch(key) {
+    return key === "slideshow_progress_ring_enabled" || key === "photo_metadata_album_enabled";
+  }
+
   function hasWritableSetting(key) {
-    if (key === "slideshow_progress_ring_enabled" && S[key] === undefined) return false;
+    if (isOptionalSwitch(key) && S[key] === undefined) return false;
     return nativeAdmin ? nativeSettings.has(key) : !!endpoints[key];
   }
 

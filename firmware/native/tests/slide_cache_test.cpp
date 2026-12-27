@@ -139,26 +139,38 @@ int main() {
   assert(!captions.needs_refresh(10));
   const auto old_source = captions.reserve(12, 10, 12);
   assert(old_source && captions.complete(*old_source, true, true, true));
-  assert(captions.needs_caption_details(12));
+  assert(captions.caption_request(12));
   captions.discard_other_ready_slides(12);
   captions.mark_waiting_captions_for_refresh();
-  assert(captions.find(12) == old_source->pixels && !captions.needs_refresh(12) && !captions.needs_caption_details(12));
+  assert(captions.find(12) == old_source->pixels && !captions.needs_refresh(12) && !captions.caption_request(12));
 
-  // Missing asset details do not prevent the uncaptioned slide from being
-  // read. Failed and cancelled lookups leave the visible pixels untouched.
-  const auto without_details = captions.reserve(13, 12, 13);
-  assert(without_details && captions.complete(*without_details, true, false, true));
-  assert(captions.find(13) == without_details->pixels && captions.needs_caption_details(13));
-  const auto cancelled_details = captions.reserve(13, 12, 13, true);
-  assert(cancelled_details && captions.complete(*cancelled_details, false));
-  assert(captions.find(13) == without_details->pixels && captions.needs_caption_details(13));
-  const auto new_caption = captions.reserve(13, 12, 13, true);
-  assert(new_caption && captions.complete(*new_caption, true));
-  assert(captions.find(13) == new_caption->pixels && !captions.needs_caption_details(13));
-  const auto another = captions.reserve(14, 12, 14);
-  assert(another && captions.complete(*another, true, false, true));
-  captions.stop_caption_details(14);
-  assert(captions.find(14) == another->pixels && !captions.needs_caption_details(14));
+  // Rotation retains pending captions. Cancelling and retrying a lookup
+  // neither reserves writable pixels nor evicts any swipe neighbours.
+  const auto rotated = captions.reserve(13, 12, 13);
+  assert(rotated && captions.complete(*rotated, true, true, true));
+  captions.discard_other_ready_slides(13, /*keep_caption=*/true);
+  for (int slide = 14; slide <= 21; ++slide) {
+    const auto neighbour = captions.reserve(slide, 13, 21);
+    assert(neighbour && captions.complete(*neighbour, true));
+  }
+  const auto cancelled = captions.caption_request(13);
+  assert(cancelled && !cancelled->pixels && !captions.reserve(13, 13, 21, true));
+  const auto caption_retry = captions.caption_request(13);
+  assert(caption_retry && captions.complete_caption(*caption_retry, true));
+  assert(!captions.caption_request(13) && !captions.complete_caption(*cancelled, false));
+  assert(captions.find(13) == rotated->pixels);
+  for (int slide = 14; slide <= 21; ++slide)
+    assert(captions.find(slide));
+  captions.mark_waiting_captions_for_refresh();
+  assert(captions.needs_refresh(13));
+
+  // A late reply cannot modify a new crop of the same slide.
+  const auto next = captions.reserve(13, 13, 16, true);
+  assert(next && captions.complete(*next, true, false, true));
+  assert(!captions.complete_caption(*caption_retry, false) && captions.caption_request(13));
+  const auto small_preview = captions.reserve(13, 13, 16, true);
+  assert(small_preview && captions.complete(*small_preview, true, false, true, true));
+  assert(!captions.caption_request(13));
 
   // A worker reading the previous pixels can finish after a new crop or
   // feed replaces the photo. Its result then fails the current-source check.

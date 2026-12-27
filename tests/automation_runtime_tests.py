@@ -55,6 +55,29 @@ def main():
     ] + [{'id': name, 'mode': 'restart', 'then': [
         {'delay': '100ms'}, {'lambda': 'id(worker_count)++;'},
     ]} for name in workers]
+    # Exercise the real hourly decision and switch actions with a delayed
+    # network lease. Only the Wi-Fi condition and HTTP request are simulated.
+    firmware = yaml.safe_load((ROOT / 'common/addon/firmware_update.yaml').read_text())
+    auto = firmware['switch'][0]
+    auto.pop('web_server')
+    auto['restore_mode'] = 'ALWAYS_OFF'
+    frequency = firmware['select'][0]
+    frequency.pop('web_server')
+    frequency['restore_value'] = False
+    globals_ += [g for g in firmware['globals'] if g['id'] in ('manual_check_only', 'update_check_counter')]
+    globals_ += [{'id': 'online', 'type': 'bool', 'initial_value': 'false'},
+                 {'id': 'checks', 'type': 'int', 'initial_value': '0'}]
+    check = next(s for s in firmware['script'] if s['id'] == 'firmware_check_when_online')
+    for action in check['then']:
+        if 'delay' in action:
+            action['delay'] = '50ms'
+        if action.get('wait_until') == {'wifi.connected': None}:
+            action['wait_until'] = {'lambda': 'return id(online);'}
+        if 'if' in action:
+            assert action['if']['then'] == [{'update.check': 'firmware_update'}]
+            action['if']['then'] = [{'lambda': 'id(checks)++;'}]
+    scripts.append(check)
+    tick = firmware['interval'][0]['then']
     actions = [{'delay': '300ms'}, {'lambda': '''
       automation_require(!id(portrait_pairing_enabled).state, "boot preserves pairing OFF");
       id(portrait_pairing_enabled).turn_on();
@@ -82,6 +105,24 @@ def main():
       id(portrait_pairing_enabled).turn_on();
       automation_require(id(portrait_pairing_enabled).state, "direct pairing write succeeds in landscape");
     '''}]
+    actions += [{'switch.turn_on': 'auto_update_switch'}, *tick, {'delay': '150ms'},
+                {'lambda': '''
+      automation_require(id(checks) == 0, "no update check before DHCP");
+      id(online) = true;
+    '''}, {'delay': '150ms'}, *tick, {'delay': '150ms'}, {'lambda': '''
+      automation_require(id(checks) == 1, "one check on connection, daily cadence preserved");
+      id(online) = false;
+      id(update_check_counter) = 24;
+    '''}, *tick, {'delay': '150ms'}, {'lambda': '''
+      automation_require(id(firmware_check_when_online).is_running(), "daily check waits offline");
+      id(auto_update_switch).turn_off();
+      automation_require(!id(firmware_check_when_online).is_running(), "disabling cancels queued check");
+      id(online) = true;
+      id(manual_check_only) = true;
+      id(auto_update_switch).turn_on();
+    '''}, {'delay': '150ms'}, {'lambda': '''
+      automation_require(id(checks) == 1, "manual check remains check-only");
+    '''}]
     start = '\n'.join(f'id({worker}).execute();' for worker in workers)
     stopped = ' && '.join(f'!id({worker}).is_running()' for worker in workers)
     actions += [{'lambda': start + '\nesphome::espframe::stop_scripts_in_order(' + recovery + ');\n'
@@ -97,8 +138,8 @@ def main():
         'esphome': {'name': 'automation-runtime-test',
                     'build_flags': [f'-include {ROOT / "tests/automation_runtime_fixture.h"}'],
                     'on_boot': boot_actions + [{'priority': -200, 'then': actions}]},
-        'host': {}, 'logger': {'level': 'INFO'}, 'globals': globals_, 'select': [select],
-        'switch': [developer_switch, pairing_switch],
+        'host': {}, 'logger': {'level': 'INFO'}, 'globals': globals_, 'select': [select, frequency],
+        'switch': [developer_switch, pairing_switch, auto],
         'script': scripts,
     }
     CACHE.mkdir(parents=True, exist_ok=True)

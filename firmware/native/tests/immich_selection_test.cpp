@@ -9,13 +9,16 @@ using namespace std::chrono;
 void test_unavailable_previews(const AssetId &first, const AssetId &second) {
   UnavailablePreviews unavailable;
   assert(!unavailable.contains(first, 0));
-  for (const int status : {0, 400, 401, 403, 408, 429, 500, 503})
+  for (const int status : {0, 401, 403, 408, 429, 500, 503})
     assert(!unavailable.remember_failure(first, status, 1));
   assert(!unavailable.contains(first, 1));
-  assert(unavailable.remember_failure(first, 404, 1));
-  assert(unavailable.contains(first, 30'000'000));
-  assert(!unavailable.contains(first, 30'000'001));
-  assert(!unavailable.contains(second, 1));
+  for (const int status : {400, 404}) {
+    assert(unavailable.remember_failure(first, status, 1));
+    assert(unavailable.contains(first, 30'000'000));
+    assert(!unavailable.contains(second, 1));
+    assert(!unavailable.contains(first, 30'000'001));
+    unavailable.clear();
+  }
   assert(unavailable.remember_failure(first, 410, 2));
   assert(unavailable.remember_failure(second, 413, 3));
   for (char suffix : std::string_view{"0123456789abcdefghijklmnopqrst"}) {
@@ -47,6 +50,16 @@ int main() {
     {"id":"22222222-2222-4222-8222-222222222222","albumName":"Family"}
   ])";
   assert(parse_photo_album_names(album_list, album_filter) == "Holiday, Family");
+  assert(parse_photo_album_names(album_list, "") == "");
+  assert(parse_photo_album_names(R"([
+    {"id":"bad","albumName":"Unselected"},
+    {"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","albumName":"  "},
+    {"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","albumName":"  Montréal  "}
+  ])", "bad, AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA") == "Montréal");
+  const std::string long_name(128, 'a');
+  const auto long_list = R"([{"id":"11111111-1111-4111-8111-111111111111","albumName":")" + long_name +
+                         R"(日"},{"id":"22222222-2222-4222-8222-222222222222","albumName":"Other"}])";
+  assert(parse_photo_album_names(long_list, album_filter) == long_name);
   assert(parse_photo_album_names("[]", album_filter) == "");
   assert(!parse_photo_album_names("{}", album_filter));
   assert(!parse_photo_album_names("[{", album_filter));

@@ -126,19 +126,26 @@ class SlideCache {
     }
   }
 
-  bool needs_caption_details(SlideIndex slide) const {
-    for (const auto &entry : this->entries_) {
-      if (entry.state == State::Ready && entry.slide == slide)
-        return entry.caption_waiting_for_details;
-    }
-    return false;
+  // A caption lookup identifies a ready slide without reserving a pixel
+  // buffer or evicting one of its neighbours.
+  std::optional<Lease> caption_request(SlideIndex slide) const {
+    const auto slot = ready_slot(slide);
+    if (!slot)
+      return std::nullopt;
+    const auto &entry = entries_[*slot];
+    if (entry.thumbnail || !entry.caption_waiting_for_details)
+      return std::nullopt;
+    return Lease{nullptr, slide, *slot, entry.ticket, true};
   }
 
-  void stop_caption_details(SlideIndex slide) {
-    for (auto &entry : this->entries_) {
-      if (entry.state == State::Ready && entry.slide == slide)
-        entry.caption_waiting_for_details = false;
-    }
+  bool complete_caption(const Lease &request, bool waiting_for_time) {
+    const auto current = caption_request(request.slide);
+    if (!current || current->slot != request.slot || current->ticket != request.ticket || request.pixels)
+      return false;
+    auto &entry = entries_[request.slot];
+    entry.caption_waiting_for_time = waiting_for_time;
+    entry.caption_waiting_for_details = false;
+    return true;
   }
 
   std::optional<Lease> reserve(SlideIndex slide, SlideIndex keep_first, SlideIndex keep_last, bool replacement = false) {
@@ -196,14 +203,16 @@ class SlideCache {
     return true;
   }
 
-  void discard_other_ready_slides(SlideIndex keep) {
+  void discard_other_ready_slides(SlideIndex keep, bool keep_caption = false) {
     for (auto &entry : this->entries_) {
       if (entry.state == State::Ready) {
         if (entry.slide != keep)
           entry.state = State::Empty;
         entry.needs_refresh = false;
-        entry.caption_waiting_for_time = false;
-        entry.caption_waiting_for_details = false;
+        if (!keep_caption) {
+          entry.caption_waiting_for_time = false;
+          entry.caption_waiting_for_details = false;
+        }
       }
     }
   }

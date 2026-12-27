@@ -1160,13 +1160,19 @@ script:
       album_ids: string
       source_generation: uint32_t
     then:
+      # Let LVGL present the slide and coalesce rapid changes before blocking on HTTP.
+      - delay: 300ms
       - if:
           condition:
             lambda: |-
               const auto &state = id(espframe_core).slideshow().state();
               return id(photo_metadata_album_enabled).state && id(immich_albums_enabled).state &&
                 state.active_slot_displayed && !state.current_display.album_lookup_complete &&
-                !album_ids.empty() && !asset_id.empty() && !id(immich_api_key_value).empty() &&
+                state.current_display.asset_id == asset_id &&
+                state.current_display.filter_display_album_ids == album_ids &&
+                source_generation == id(immich_request_state).photo_source_generation &&
+                !album_ids.empty() && album_ids == id(immich_album_ids).state &&
+                !asset_id.empty() && !id(immich_api_key_value).empty() &&
                 !id(immich_url).state.empty() && wifi::global_wifi_component->is_connected();
           then:
             - http_request.get:
@@ -1183,7 +1189,9 @@ script:
                     - lambda: |-
                         auto &state = id(espframe_core).slideshow().state();
                         auto &display = state.current_display;
-                        if (!state.active_slot_displayed || display.asset_id != asset_id ||
+                        if (!id(photo_metadata_album_enabled).state || !id(immich_albums_enabled).state ||
+                            album_ids != id(immich_album_ids).state ||
+                            !state.active_slot_displayed || display.asset_id != asset_id ||
                             display.filter_display_album_ids != album_ids ||
                             source_generation != id(immich_request_state).photo_source_generation) {
                           return;
@@ -1199,8 +1207,6 @@ script:
                           slot.album = display.album;
                           slot.album_lookup_complete = true;
                         }
-                        ESP_LOGD("immich", "Album lookup for visible asset %s: %s",
-                                 asset_id.c_str(), display.album.c_str());
                         id(update_photo_metadata_display).execute();
                 on_error:
                   then:

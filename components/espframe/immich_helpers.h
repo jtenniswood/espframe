@@ -3,6 +3,7 @@
 #include "esp_random.h"
 #include "immich_filter_config.h"
 #include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -1086,6 +1087,36 @@ inline std::vector<std::string> split_valid_uuid_csv(const std::string &csv) {
   return valid;
 }
 
+// Both JSON parsers visit albums in Immich's response order. Stop when the
+// next name no longer fits the native caption line, including its separator.
+inline bool append_immich_album_name(std::string &caption, std::string_view selected_ids,
+                                     const char *id, const char *name) {
+  constexpr size_t max_caption_bytes = 130;
+  if (!id || !name || !is_valid_immich_uuid(id)) return true;
+  const std::string_view album_id(id);
+  while (!selected_ids.empty()) {
+    const auto selected = next_uuid_field(selected_ids);
+    if (!std::equal(selected.begin(), selected.end(), album_id.begin(), album_id.end(),
+                    [](unsigned char a, unsigned char b) { return std::tolower(a) == std::tolower(b); }))
+      continue;
+
+    std::string_view text(name);
+    const auto first = text.find_first_not_of(" \t\r\n");
+    if (first == text.npos) return true;
+    text = text.substr(first, text.find_last_not_of(" \t\r\n") - first + 1);
+    const size_t offset = caption.size() + (caption.empty() ? 0 : 2);
+    if (offset >= max_caption_bytes) return false;
+    size_t length = std::min(text.size(), max_caption_bytes - offset);
+    // Back up over UTF-8 continuation bytes before taking a partial name.
+    while (length && length < text.size() && (text[length] & 0xc0) == 0x80) --length;
+    if (!length) return false;
+    if (!caption.empty()) caption += ", ";
+    caption.append(text.data(), length);
+    return length == text.size() && caption.size() < max_caption_bytes;
+  }
+  return true;
+}
+
 inline bool immich_filter_branch_requires_tag_scope_resolution(
     const ImmichFilterConfig &config, const ImmichFilterBranch &branch,
     ImmichApiGeneration generation) {
@@ -1693,39 +1724,21 @@ inline std::string immich_asset_filter_scope(const std::string &body,
   return "";
 }
 
-// ============================================================================
-// Immich album membership — GET /api/albums?assetId={id}
-// ============================================================================
-// Immich's asset response does not carry album membership, so displaying an
-// album name needs this separate request. body is that endpoint's response
-// (a JSON array of album objects, each with "id" and "albumName"). Returns
-// the names of albums whose id is in configured_album_ids (the CSV of album
-// IDs in the active album filter), comma-joined in the order Immich returned
-// them. An asset can be in more than one of the configured albums; showing
-// every match instead of picking one avoids silently hiding that. Returns ""
-// if configured_album_ids is empty (no album filter active) or none of the
-// returned albums match it.
+// GET /api/albums?assetId={id} returns all memberships, including albums
+// outside the current filter. Only show names from the selected albums.
 inline std::string parse_immich_albums_response(const std::string &body,
-                                                const std::string &configured_album_ids) {
+                                               const std::string &configured_album_ids) {
   if (configured_album_ids.empty()) return "";
   auto doc = esphome::json::parse_json(body);
   if (doc.isNull()) return "";
   JsonArray albums = doc.as<JsonArray>();
   if (albums.isNull()) return "";
 
-  const auto configured_ids = split_valid_uuid_csv(configured_album_ids);
   std::string result;
-  for (size_t i = 0; i < albums.size(); i++) {
-    JsonObject album = albums[i].as<JsonObject>();
-    if (album.isNull() || !album["id"].is<const char *>() ||
-        !album["albumName"].is<const char *>()) continue;
-    const std::string album_id = album["id"].as<std::string>();
-    if (std::find(configured_ids.begin(), configured_ids.end(), album_id) == configured_ids.end())
-      continue;
-    const auto name = album["albumName"].as<std::string>();
-    if (name.empty()) continue;
-    if (!result.empty()) result += ", ";
-    result += name;
+  for (JsonObject album : albums) {
+    if (!append_immich_album_name(result, configured_album_ids, album["id"].as<const char *>(),
+                                  album["albumName"].as<const char *>()))
+      break;
   }
   return result;
 }

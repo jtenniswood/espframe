@@ -37,13 +37,15 @@ for (const language of deviceLanguages)
   form.elements.device_language.add(new Option(deviceLanguageLabel(language), language))
 const refreshSource = bindPhotoSource(form)
 const refreshPairing = bindPortraitPairing(form)
-const percentageFields = ['brightness_day', 'brightness_night', 'base_tone', 'warm_tone_intensity']
+const percentageFields = ['brightness_day', 'brightness_night', 'base_tone', 'warm_tone_intensity', 'text_shadow_level']
 // Let firmware apply fresh defaults or keep saved choices until the user
 // changes or imports a setup preference.
 const setupPreferences = new Set([
   'portrait_pairing', 'portrait_pairs_only', 'portrait_pairing_range', 'portrait_pair_framing',
   'portrait_pair_divider', 'photo_orientation', 'display_mode', 'transition', 'transition_speed',
-  'photo_metadata_date_enabled', 'photo_metadata_location_enabled', 'show_clock', 'clock_format', 'timezone',
+  'photo_metadata_date_enabled', 'photo_metadata_location_enabled', 'photo_metadata_album_enabled',
+  'show_clock', 'clock_format', 'timezone',
+  'text_shadow_level',
   'brightness_day', 'brightness_night', 'brightness_morning_transition', 'brightness_evening_transition',
   'base_tone_enabled', 'base_tone', 'warm_tones_enabled',
   'warm_tone_intensity', 'warm_tone_override',
@@ -374,6 +376,7 @@ if ('serial' in navigator) {
     data.memories_fallback = form.elements.memories_fallback.checked
     data.photo_metadata_date_enabled = form.elements.photo_metadata_date_enabled.checked
     data.photo_metadata_location_enabled = form.elements.photo_metadata_location_enabled.checked
+    data.photo_metadata_album_enabled = form.elements.photo_metadata_album_enabled.checked
     data.schedule_enabled = form.elements.schedule_enabled.checked
     data.schedule_on_hour = Number(data.schedule_on_hour)
     data.schedule_off_hour = Number(data.schedule_off_hour)

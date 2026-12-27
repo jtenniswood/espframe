@@ -257,6 +257,15 @@ void start_firmware_boot_check() {
     reject_boot();
 }
 
+bool firmware_boot_needs_photo(bool showed_photo) {
+#if NATIVE_LEGACY_MIGRATION
+  return !showed_photo && checking_boot.load();
+#else
+  (void) showed_photo;
+  return false;
+#endif
+}
+
 void confirm_firmware_boot() {
 #if !SWIPE_NATIVE_OTA_TEST_FAIL && !NATIVE_LEGACY_REHEARSAL_FAIL
   if (!checking_boot.load() || !checking_boot.exchange(false))
