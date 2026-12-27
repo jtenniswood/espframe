@@ -6,6 +6,9 @@ Upstream: https://github.com/esphome/esphome/tree/2026.8.2/esphome/components/mi
 
 Local changes:
 
+- Backport cache-safe DSI interrupts from [ESPHome 2026.11.1](https://github.com/esphome/esphome/tree/2026.11.1/esphome/components/mipi_dsi).
+  Both buffer callbacks and their shared semaphore helper run in IRAM so
+  the panel can keep refreshing during flash writes.
 - `MipiDsi::setup()` value-initializes `phy_clk_src` instead of assigning
   `MIPI_DSI_PHY_CLK_SRC_DEFAULT`. ESP-IDF chooses the silicon-appropriate PHY
   source for production ESP32-P4 v3.x. The deprecated alias selects the legacy

@@ -5,6 +5,7 @@
 
 #include "driver/gpio.h"
 #include "driver/ledc.h"
+#include "esp_attr.h"
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
 #include "esp_ldo_regulator.h"
@@ -148,7 +149,8 @@ unsigned Display::nominal_frame_period_us() {
   return (columns * rows + pixel_clock_mhz / 2) / pixel_clock_mhz;
 }
 
-bool Display::frame_done_([[maybe_unused]] esp_lcd_panel_handle_t panel, esp_lcd_dpi_panel_event_data_t *, void *context) {
+bool IRAM_ATTR Display::frame_done_([[maybe_unused]] esp_lcd_panel_handle_t panel, esp_lcd_dpi_panel_event_data_t *,
+                                    void *context) {
   auto &display = *static_cast<Display *>(context);
   portENTER_CRITICAL_ISR(&display.boundary_lock_);
 #if SWIPE_LINKED_SCANOUT
