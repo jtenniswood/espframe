@@ -145,6 +145,9 @@ backup.addEventListener('change', async () => {
     form.elements.single_portrait_framing.value = ''
     form.elements.portrait_pair_framing.value = ''
     form.elements.portrait_pair_divider.value = ''
+    specifiedSetupPreferences.delete('photo_metadata_location_enabled')
+    form.elements.photo_metadata_location_enabled.checked = form.elements.photo_metadata_location_enabled.defaultChecked
+    form.elements.photo_metadata_location_format.value = ''
     form.elements.conn_timeout.value = ''
     form.elements.device_language.value = ''
     form.elements.warm_tone_override.value = ''
@@ -378,6 +381,7 @@ if ('serial' in navigator) {
     data.memories_fallback = form.elements.memories_fallback.checked
     data.photo_metadata_date_enabled = form.elements.photo_metadata_date_enabled.checked
     data.photo_metadata_location_enabled = form.elements.photo_metadata_location_enabled.checked
+    if (!data.photo_metadata_location_format) delete data.photo_metadata_location_format
     data.photo_metadata_album_enabled = form.elements.photo_metadata_album_enabled.checked
     data.schedule_enabled = form.elements.schedule_enabled.checked
     data.schedule_on_hour = Number(data.schedule_on_hour)
