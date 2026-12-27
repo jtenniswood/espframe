@@ -1024,8 +1024,14 @@ int main() {
       "display_mode":"Fit"})"));
   assert(current.read() && current.pair_divider == espframe::native::PairDivider::White);
   assert(current.metadata.location_style == espframe::native::PhotoMetadataSettings::LocationFormat::CityAndCountry);
+  const auto before_location = espframe::native::photo_source_revision.load();
+  const auto before_location_selection = espframe::native::photo_selection_revision.load();
   const auto city_location = update_configuration(R"({"values":{"photo_metadata_location_format":"City"}})");
   assert(!city_location.error && !city_location.restart_required);
+  assert(espframe::native::photo_source_revision.load() == before_location + 1);
+  assert(espframe::native::photo_selection_revision.load() == before_location_selection);
+  const auto location_feed = Settings::take_live_photo_feed(before_location + 1);
+  assert(location_feed && location_feed->metadata.location_style == espframe::native::PhotoMetadataSettings::LocationFormat::City);
   assert(current.read() &&
          current.metadata.location_style == espframe::native::PhotoMetadataSettings::LocationFormat::City);
   const std::unique_ptr<cJSON, decltype(&cJSON_Delete)> location_snapshot(configuration_snapshot(current), cJSON_Delete);

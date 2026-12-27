@@ -43,8 +43,8 @@ const percentageFields = ['brightness_day', 'brightness_night', 'base_tone', 'wa
 const setupPreferences = new Set([
   'portrait_pairing', 'portrait_pairs_only', 'portrait_pairing_range', 'portrait_pair_framing',
   'portrait_pair_divider', 'photo_orientation', 'display_mode', 'transition', 'transition_speed',
-  'photo_metadata_date_enabled', 'photo_metadata_location_enabled', 'photo_metadata_location_format',
-  'show_clock', 'clock_format', 'timezone', 'text_shadow_level',
+  'photo_metadata_date_enabled', 'photo_metadata_location_enabled', 'show_clock', 'clock_format', 'timezone',
+  'text_shadow_level',
   'brightness_day', 'brightness_night', 'brightness_morning_transition', 'brightness_evening_transition',
   'base_tone_enabled', 'base_tone', 'warm_tones_enabled',
   'warm_tone_intensity', 'warm_tone_override',
@@ -143,6 +143,9 @@ backup.addEventListener('change', async () => {
     form.elements.display_mode.value = ''
     form.elements.portrait_pair_framing.value = ''
     form.elements.portrait_pair_divider.value = ''
+    specifiedSetupPreferences.delete('photo_metadata_location_enabled')
+    form.elements.photo_metadata_location_enabled.checked = form.elements.photo_metadata_location_enabled.defaultChecked
+    form.elements.photo_metadata_location_format.value = ''
     form.elements.conn_timeout.value = ''
     form.elements.device_language.value = ''
     form.elements.warm_tone_override.value = ''
@@ -375,6 +378,7 @@ if ('serial' in navigator) {
     data.memories_fallback = form.elements.memories_fallback.checked
     data.photo_metadata_date_enabled = form.elements.photo_metadata_date_enabled.checked
     data.photo_metadata_location_enabled = form.elements.photo_metadata_location_enabled.checked
+    if (!data.photo_metadata_location_format) delete data.photo_metadata_location_format
     data.schedule_enabled = form.elements.schedule_enabled.checked
     data.schedule_on_hour = Number(data.schedule_on_hour)
     data.schedule_off_hour = Number(data.schedule_off_hour)
