@@ -49,6 +49,7 @@ constexpr char new_setup_preferences[] = R"json({
   "portrait_pairing_range": "Within 2 Days",
   "portrait_pair_framing": "Follow photo framing",
   "portrait_pair_divider": "Black",
+  "photo_order": "Random",
   "photo_orientation": "Any",
   "display_mode": "Fill",
   "transition": "Cross Fade",
@@ -616,6 +617,10 @@ bool read_text_shadow_level(const cJSON *root, uint8_t &level) {
 }
 
 bool read_playback(const cJSON *root, Settings &settings) {
+  std::string order = settings.photo_order_name();
+  if (!read_choice(root, "photo_order", order, {Settings::random_order, Settings::cycle_order}))
+    return false;
+  settings.cycle_photos = order == Settings::cycle_order;
   return read_integer(root, "slide_seconds", 2, 86'400, settings.slide_seconds) && read_pairing(root, settings) &&
          read_flag(root, "slideshow_progress_ring_enabled", settings.slideshow_progress_ring_enabled) &&
          read_transition(root, settings) && read_connection_timeout(root, settings.connection_timeout_seconds) &&
@@ -861,7 +866,7 @@ bool changes_photo_source(std::string_view key) {
 bool changes_photo_selection(std::string_view key) {
   constexpr std::string_view options[]{
       "memories_window", "memories_fallback", "date_filter_enabled", "date_filter_mode", "date_from", "date_to",
-      "relative_amount", "relative_unit", "photo_orientation", "portrait_pairing", "portrait_pairs_only",
+      "relative_amount", "relative_unit", "photo_order", "photo_orientation", "portrait_pairing", "portrait_pairs_only",
       "portrait_pairing_range"};
   return changes_photo_source(key) || std::ranges::find(options, key) != std::end(options);
 }
@@ -1327,6 +1332,7 @@ bool Settings::add_playback_fields(cJSON *object, PhotoFilterUpdate filter_updat
          cJSON_AddStringToObject(object, "portrait_pair_framing", pair_framing_name(pair_framing)) &&
          cJSON_AddStringToObject(object, "portrait_pair_divider", pair_divider_name(pair_divider)) &&
          cJSON_AddStringToObject(object, "display_mode", display_mode_name(display_mode)) &&
+         cJSON_AddStringToObject(object, "photo_order", photo_order_name()) &&
          cJSON_AddStringToObject(object, "photo_orientation", photo_orientation_name(photo_orientation)) &&
          cJSON_AddStringToObject(object, "screen_rotation", screen_rotation_name(screen_rotation)) &&
          cJSON_AddBoolToObject(object, "developer_features_enabled", developer_features_enabled) &&

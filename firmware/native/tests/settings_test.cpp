@@ -165,6 +165,7 @@ void assert_new_setup_preferences(const espframe::native::Settings &settings) {
   assert(settings.portrait_pairing && settings.portrait_pairs_only && settings.portrait_pairing_days() == 2);
   assert(settings.pair_framing == PairFraming::FollowPhotos && settings.pair_divider == PairDivider::Black);
   assert(settings.photo_orientation == PhotoOrientation::Any && settings.display_mode == DisplayMode::Fill);
+  assert(!settings.cycle_photos);
   assert(settings.transition == "Cross Fade" && settings.transition_speed == "Fast");
   assert(!settings.metadata.show_location && !settings.metadata.show_date && !settings.clock.show);
   assert(settings.clock.format == "24 Hour" && settings.clock.timezone == "Europe/London (GMT+0)");
@@ -186,10 +187,12 @@ void verify_setup_preferences() {
   assert_new_setup_preferences(settings);
 
   assert(Settings::save(R"({"immich_url":"http://photos.test","immich_key":"next-key","display_mode":"Fit",
+      "photo_order":"Cycle through all photos",
       "portrait_pair_framing":"Fill","portrait_pairs_only":false,"portrait_pairing_range":"Same Day",
       "brightness_day":80,"show_clock":true,"photo_metadata_date_enabled":true,"warm_tone_override":false})"));
   assert(Settings::save(reuse_wifi));
   assert(settings.read() && settings.display_mode == DisplayMode::Fit && settings.pair_display_mode() == DisplayMode::Fill);
+  assert(settings.cycle_photos);
   assert(!settings.portrait_pairs_only && settings.portrait_pairing_days() == 0);
   assert(settings.brightness_day == 80 && settings.brightness_night == 70);
   assert(settings.clock.show && settings.metadata.show_date && !settings.tone.night_override);
@@ -199,6 +202,7 @@ void verify_setup_preferences() {
                                 "immich_key":"legacy-key"})"}};
   assert(Settings::save(reuse_wifi));
   assert(settings.read() && settings.display_mode == DisplayMode::Fit);
+  assert(!settings.cycle_photos);
   assert(!settings.portrait_pairs_only && !settings.brightness_night && settings.brightness_day == 64);
   assert(settings.metadata.show_date && !settings.tone.night_enabled);
 
@@ -1391,12 +1395,27 @@ int main() {
   assert(composed_album.photo_filters.criteria.location_enabled && composed_album.photo_filters.criteria.city == "London");
 
   save_filter_frame("album");
+  const auto cycling = apply_shared_filters(R"({"values":{"photo_order":"Cycle through all photos"}})");
+  assert(cycling.cycle_photos && current.cycle_photos && cycling.photo_source.mode == PhotoSourceMode::Album);
+  assert(cycling.photo_filters.album_order == "Random albums");
+  const Json cycle_snapshot(configuration_snapshot(current), cJSON_Delete);
+  const auto *cycle_values = cJSON_GetObjectItemCaseSensitive(cycle_snapshot.get(), "values");
+  assert(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cycle_values, "photo_order")) ==
+         std::string_view("Cycle through all photos"));
+  const auto cycle_revision = photo_source_revision.load();
+  assert(update_configuration(R"({"values":{"photo_order":"Album list order"}})").error);
+  assert(update_configuration(R"({"values":{"photo_order":true}})").error);
+  assert(!update_configuration(R"({"values":{"photo_order":"Cycle through all photos"}})").error);
+  assert(current.read() && current.cycle_photos && photo_source_revision.load() == cycle_revision);
   const auto memories_with_album = apply_shared_filters(R"({"values":{"photo_source":"Memories"}})");
-  assert(memories_with_album.photo_source.mode == PhotoSourceMode::Memories);
+  assert(memories_with_album.photo_source.mode == PhotoSourceMode::Memories && memories_with_album.cycle_photos);
   assert(memories_with_album.photo_filters.criteria.albums_enabled &&
          memories_with_album.photo_filters.criteria.album_ids == "11111111-1111-4111-8111-111111111111");
   const auto resumed_filters = apply_shared_filters(R"({"values":{"photo_source":"Custom"}})");
   assert(resumed_filters.photo_source.mode == PhotoSourceMode::Custom && resumed_filters.photo_filters.criteria.albums_enabled);
+  assert(resumed_filters.cycle_photos);
+  const auto random_order = apply_shared_filters(R"({"values":{"photo_order":"Random"}})");
+  assert(!random_order.cycle_photos && !current.cycle_photos && random_order.photo_source.mode == PhotoSourceMode::Custom);
   const auto person_preset = apply_shared_filters(R"({"values":{"photo_source":"Person",
       "person_ids":"22222222-2222-4222-8222-222222222222","person_labels":"Family"}})");
   assert(person_preset.photo_source.preset() == PhotoPreset::Person && person_preset.photo_filters.criteria.people_enabled);

@@ -124,6 +124,7 @@ window.espframeShowLogs = (() => {
 
 window.espframeNativeBackupSchema = function (schema) {
   schema.push(
+    { group: "photos", field: "photo_order", state_keys: ["photo_order"] },
     { group: "photos", field: "portrait_pair_framing", state_keys: ["portrait_pair_framing"] },
     { group: "photos", field: "portrait_pair_divider", state_keys: ["portrait_pair_divider"] },
     { group: "screen", field: "text_shadow_level", state_keys: ["text_shadow_level"] }
