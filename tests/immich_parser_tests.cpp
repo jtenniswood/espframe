@@ -69,7 +69,43 @@ static void test_independent_photo_selection() {
   esp_random_test_value = 0;
 }
 
+static void test_edited_photo_orientation() {
+  const std::string base = "https://immich.example.test";
+  const std::string cropped = R"({
+    "id":"cropped","isEdited":true,"width":600,"height":900,
+    "exifInfo":{"exifImageWidth":1600,"exifImageHeight":1200,"orientation":"1"}
+  })";
+  const std::string rotated = R"({
+    "id":"rotated","isEdited":true,"width":1600,"height":1200,
+    "exifInfo":{"exifImageWidth":1600,"exifImageHeight":1200,"orientation":"6"}
+  })";
+  ImmichAssetMeta meta;
+  assert(!parse_immich_asset(cropped, base, &meta, "Portrait Only").empty());
+  assert(meta.orientation_known && meta.is_portrait);
+  assert(parse_immich_asset(cropped, base, &meta, "Landscape Only").empty());
+  assert(!parse_immich_asset(rotated, base, &meta, "Landscape Only").empty());
+  assert(meta.orientation_known && !meta.is_portrait);
+  assert(parse_immich_asset(rotated, base, &meta, "Portrait Only").empty());
+  assert(find_immich_portrait_companion_url("[" + rotated + "," + cropped + "]", base, "primary") ==
+         base + "/api/assets/cropped/thumbnail?size=preview&edited=true");
+
+  // A missing edited dimension still requires the complete original EXIF pair.
+  const std::string incomplete = R"({
+    "id":"partial","isEdited":true,"width":1600,"height":null,
+    "exifInfo":{"exifImageWidth":1600,"exifImageHeight":1200,"orientation":"6"}
+  })";
+  assert(!parse_immich_asset(incomplete, base, &meta, "Portrait Only").empty());
+  const std::string unedited = R"({
+    "id":"original","isEdited":false,"width":1600,"height":1200,
+    "exifInfo":{"exifImageWidth":1600,"exifImageHeight":1200,"orientation":"6"}
+  })";
+  assert(!parse_immich_asset(unedited, base, &meta, "Portrait Only").empty());
+  assert(find_immich_portrait_companion_url("[" + unedited + "]", base, "primary") ==
+         base + "/api/assets/original/thumbnail?size=preview&edited=true");
+}
+
 int main() {
+  test_edited_photo_orientation();
   test_independent_photo_selection();
   const std::string base = "https://immich.example.test";
   const std::string candidates = R"JSON([
