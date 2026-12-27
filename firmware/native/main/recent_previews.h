@@ -24,7 +24,7 @@ class RecentPreviews {
   struct PreparedKey {
     AssetId primary;
     AssetId companion;
-    DisplayMode framing{DisplayMode::Fit};
+    PreparedMode mode{PreparedMode::Fit};
     PhotoOrientation orientation{PhotoOrientation::Any};
     ScreenRotation rotation{ScreenRotation::Normal};
     bool operator==(const PreparedKey &) const = default;

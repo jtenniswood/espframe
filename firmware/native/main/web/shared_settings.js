@@ -226,11 +226,19 @@
       return a;
     }, o = document.createElement("select");
     return o.className = "select", e.forEach(function(a) {
-      var d = document.createElement("option");
-      d.value = a, d.textContent = i(a), a === n && (d.selected = true), o.appendChild(d);
+      var l = document.createElement("option");
+      l.value = a, l.textContent = i(a), a === n && (l.selected = true), o.appendChild(l);
     }), o.onchange = function() {
       t(o.value);
     }, o;
+  }
+  function singlePortraitFramingSelect(e, n) {
+    return selectFromOptions(
+      ["Follow photo framing", "Fit"],
+      e,
+      n,
+      (t) => t === "Fit" ? "Show full image" : t
+    );
   }
   function el(e, n) {
     var t = document.createElement(e);
@@ -269,15 +277,15 @@
     });
   }
   function makeCollapsibleCard(e, n, t, r) {
-    var i = el("div", "card"), o = el("div", "card-header"), a = document.createElement("h3"), d = el("button", "card-toggle");
-    d.type = "button", d.textContent = e, a.appendChild(d);
-    var l = el("div", "card-header-right");
-    r && l.appendChild(r);
+    var i = el("div", "card"), o = el("div", "card-header"), a = document.createElement("h3"), l = el("button", "card-toggle");
+    l.type = "button", l.textContent = e, a.appendChild(l);
+    var d = el("div", "card-header-right");
+    r && d.appendChild(r);
     var p2 = el("span", "card-chevron");
-    p2.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>', l.appendChild(p2), o.appendChild(a), o.appendChild(l);
+    p2.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>', d.appendChild(p2), o.appendChild(a), o.appendChild(d);
     var c2 = el("div", "card-body");
-    return c2.appendChild(n), i.appendChild(o), i.appendChild(c2), t && i.classList.add("collapsed"), bindDisclosure(d, i, c2, "collapsed", false), o.onclick = function() {
-      d.click();
+    return c2.appendChild(n), i.appendChild(o), i.appendChild(c2), t && i.classList.add("collapsed"), bindDisclosure(l, i, c2, "collapsed", false), o.onclick = function() {
+      l.click();
     }, i;
   }
   function field(e) {
@@ -507,6 +515,7 @@
       ["slideshow_progress_ring_enabled", "Slideshow Progress Ring"],
       ["photo_orientation", "Display photos"],
       ["display_mode", "Photo framing"],
+      ["single_portrait_framing", "Single portrait framing"],
       ["transition", "Slideshow transition"],
       ["transition_speed", "Transition speed"],
       ["portrait_pairing", "Pair portrait photos"],
@@ -558,6 +567,8 @@
   }
   function nativeSettingControl(key, value, developer) {
     var _a, _b;
+    if (key === "single_portrait_framing") return singlePortraitFramingSelect(value, function() {
+    });
     const spec = PRODUCT_SETTINGS[key];
     const options = key === "timezone" ? TIMEZONES.slice() : key === "portrait_pair_framing" ? ["Follow photo framing", "Fill", "Fit"] : key === "portrait_pair_divider" ? ["Black", "White"] : key === "screen_rotation" && !developer ? ["0", "180"] : (_b = (_a = spec == null ? void 0 : spec.options) == null ? void 0 : _a.slice()) != null ? _b : [];
     if (options.length) {

@@ -141,6 +141,23 @@ void verify(const char *path) {
   assert(decoded.decode(photo.data(), photo.size() / 2) == Decode::Invalid);
 }
 
+void verify_single_portrait(const char *path) {
+  const auto photo = load(path);
+  DecodedPreview decoded;
+  std::vector<uint16_t> full(pixel_count);
+  std::vector<uint16_t> panel(pixel_count);
+  assert(decoded.decode(photo.data(), photo.size()) == Decode::Ready && decoded.portrait());
+  assert(decoded.render(full.data()));
+  for (const auto target : {PreviewTarget::Slide, PreviewTarget::OptionalPair}) {
+    PreviewLayout layout{target, DisplayMode::Fill, DisplayMode::Fill};
+    assert(decoded.decode(photo.data(), photo.size(), layout) == Decode::Ready);
+    assert(decoded.render(panel.data()) && panel != full);
+    layout.single_portrait = SinglePortraitFraming::Fit;
+    assert(decoded.decode(photo.data(), photo.size(), layout) == Decode::Ready);
+    assert(decoded.render(panel.data(), nullptr, DisplayMode::Fill) && panel == full);
+  }
+}
+
 void verify_pair(const char *primary_path, const char *companion_path) {
   DecodedPreview left;
   DecodedPreview right;
@@ -183,6 +200,11 @@ void verify_pair(const char *primary_path, const char *companion_path) {
   assert((at(panel, 639, 420) & 0xf800) >= 0xf000 && (at(panel, 640, 420) & 0x001f) >= 0x001e);
   expect_flipped(panel, left, &right, DisplayMode::Fill);
   assert(replay_pair_fills_panes(panel.data() + 1, ScreenRotation::Normal));
+  const auto filled_pair = panel;
+  const PreviewLayout fit_single{PreviewTarget::OptionalPair, DisplayMode::Fill, DisplayMode::Fill,
+                                 ScreenRotation::Normal, SinglePortraitFraming::Fit};
+  assert(left.decode(primary.data(), primary.size(), fit_single) == Decode::Ready);
+  assert(left.render(panel.data() + 1, &right, DisplayMode::Fill) && panel == filled_pair);
   std::vector<uint16_t> rotated(pixel_count);
   assert(left.render(rotated.data(), &right, DisplayMode::Fill, ScreenRotation::UpsideDown));
   assert(replay_pair_fills_panes(rotated.data(), ScreenRotation::UpsideDown));
@@ -207,6 +229,8 @@ void verify_pair(const char *primary_path, const char *companion_path) {
   rotated[panel_offset(slide_width - 1, 0, ScreenRotation::UpsideDown)] = 0;
   assert(!replay_pair_fills_panes(rotated.data(), ScreenRotation::UpsideDown));
   assert(right.decode(companion.data(), companion.size() / 2, {PreviewTarget::PairPane}) == Decode::Invalid);
+  assert(left.render(panel.data() + 1, &right, DisplayMode::Fill) && at(panel, 0, 420) == 0);
+  assert(left.decode(primary.data(), primary.size(), {PreviewTarget::OptionalPair, DisplayMode::Fill}) == Decode::Ready);
   left.render(panel.data() + 1, &right);
   assert((at(panel, 640, 420) & 0xf800) >= 0xf000 && at(panel, 0, 0) != 0 && at(panel, 1279, 799) != 0);
   fail_heap_allocations = true;
@@ -251,6 +275,9 @@ void verify_landscape_with_required_pairs(const char *path) {
   std::vector<uint16_t> pairs_only(pixel_count);
   assert(decoded.decode(photo.data(), photo.size(), {PreviewTarget::Slide, DisplayMode::Fill}) == Decode::Ready);
   assert(!decoded.portrait() && decoded.render(single.data()));
+  assert(decoded.decode(photo.data(), photo.size(), {PreviewTarget::Slide, DisplayMode::Fill, DisplayMode::Fit,
+                        ScreenRotation::Normal, SinglePortraitFraming::Fit}) == Decode::Ready);
+  assert(decoded.render(pairs_only.data()) && single == pairs_only);
   assert(decoded.decode(photo.data(), photo.size(),
                         {PreviewTarget::RequiredPair, DisplayMode::Fill, DisplayMode::Fit}) == Decode::Ready);
   assert(!decoded.portrait() && decoded.render(pairs_only.data()));
@@ -551,6 +578,8 @@ int main(int argc, char **argv) {
   assert(narrow.source.x == 0 && narrow.source.y == 62 && narrow.source.width == 600 && narrow.source.height == 375);
   for (int i = 1; i < 4; ++i)
     verify(argv[i]);
+  verify_single_portrait(argv[4]);
+  verify_single_portrait(argv[5]);
   verify_pair(argv[4], argv[5]);
   verify_landscape_with_required_pairs(argv[1]);
   verify_landscape_with_required_pairs(argv[7]);
