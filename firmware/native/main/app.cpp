@@ -525,8 +525,13 @@ class SlideLoader {
             }
           }
         }
-        result = source_ready ? loader.source_.prepare(lease.slide, lease.pixels, lease.replacement,
-                                                       presentation, request.preparation, request.rotation) : Result::Retry;
+        if (!source_ready)
+          result = Result::Retry;
+        else if (lease.layout_caption)
+          presentation = loader.source_.describe_cached_slide(lease.slide, request.rotation);
+        else
+          result = loader.source_.prepare(lease.slide, lease.pixels, lease.replacement,
+                                          presentation, request.preparation, request.rotation);
         loader.source_.end_preview_promotion();
       } else if (request.preparation == Preparation::CaptionOnly) {
         result = Result::NextCandidate;
@@ -778,6 +783,7 @@ void run(void *) {
   SlideIndex next_photo = 1;
   uint32_t source_revision{};
   uint32_t selection_revision{};
+  uint32_t pixel_revision{};
   SlideIndex source_anchor = -1;
   bool preparing_refresh = false;
   std::optional<ScreenRotation> preparing_rotation;
@@ -1008,7 +1014,8 @@ void run(void *) {
       if (caption_only) {
         // A superseded or interrupted lookup remains eligible after the swipe.
         if (!discard_refresh && wanted_rotation == rotation && (ready || next_candidate)) {
-          const bool applied = cache.complete_caption(completion.lease, completion.presentation.caption_time);
+          const bool applied = cache.complete_caption(completion.lease, completion.presentation.caption_time,
+                                                      completion.presentation.caption_details);
           ready = ready && applied;
         } else {
           ready = false;
@@ -1127,10 +1134,18 @@ void run(void *) {
           loader.yield_to_swipe();
         } else {
           const auto requested_selection = photo_selection_revision.load(std::memory_order_relaxed);
+          const auto requested_pixels = photo_pixel_revision.load(std::memory_order_relaxed);
           const bool same_selection = center > 0 && source_anchor < 0 && requested_selection == selection_revision;
+          const bool captions_only = same_selection && requested_pixels == pixel_revision;
           source_revision = requested_revision;
           selection_revision = requested_selection;
-          if (same_selection) {
+          pixel_revision = requested_pixels;
+          if (captions_only) {
+            // Never reveal stale labels on a swipe. Rebuild from history as
+            // each photo comes into view, even when Immich is offline.
+            captions.fill({});
+            cache.mark_captions_for_refresh();
+          } else if (same_selection) {
             cache.mark_ready_for_refresh();
           } else {
             // Keep the displayed slide alive as a bridge to the new feed.
@@ -1140,10 +1155,12 @@ void run(void *) {
             first_photo = next_photo = center + 1;
             prefetch = SlidePrefetch(center, cache_slots, viewport.width);
           }
-          source_status = PhotoSourceStatus::None;
-          initial_photo_timeout = {};
-          retries.fill({});
-          dwell.reset();
+          if (!captions_only) {
+            source_status = PhotoSourceStatus::None;
+            initial_photo_timeout = {};
+            retries.fill({});
+            dwell.reset();
+          }
         }
       }
     }
@@ -1355,10 +1372,21 @@ void run(void *) {
         preparing_refresh = refresh;
         return true;
       };
+      const bool can_update_caption = !esphome_trial && at_source_handoff && !contact_engaged &&
+                                      source_anchor < 0 && wanted_rotation == rotation &&
+                                      requested_revision == source_revision && center > 0;
+      const auto caption_request = can_update_caption ? cache.caption_request(center) : std::nullopt;
+      const auto submit_caption = [&] {
+        loader.submit(*caption_request, source_revision, false, Preparation::CaptionOnly, rotation, {});
+        preparing = center;
+        preparing_refresh = true;
+      };
+      if (caption_request && caption_request->layout_caption)
+        submit_caption();
       if constexpr (stage_at_edge || stage_all_pairs) {
         // Leave a forward swipe ready before spending the pause sharpening
         // the current slide. A new edge drag can cancel the replacement.
-        if (center > 0 && source_anchor < 0 && requested_revision == source_revision && active_connection &&
+        if (preparing < 0 && center > 0 && source_anchor < 0 && requested_revision == source_revision && active_connection &&
             at_source_handoff && !contact_engaged && cache.has_thumbnail(center) &&
             now - last_detail_motion_us >= detail_idle_us && eligible(center) &&
             (ready.last > center || !eligible(center + 1)) &&
@@ -1386,17 +1414,9 @@ void run(void *) {
         if (submit(candidate, retained, refresh, staged ? Preparation::AllowThumbnail : Preparation::FullPreview))
           break;
       }
-      if constexpr (!esphome_trial) {
-        if (preparing < 0 && at_source_handoff && !contact_engaged && active_connection && eligible(center) &&
-            source_anchor < 0 && wanted_rotation == rotation && requested_revision == source_revision) {
-          if (const auto request = cache.caption_request(center);
-              request && !prefetch.has_nearby_refill(cache, eligible)) {
-            loader.submit(*request, source_revision, false, Preparation::CaptionOnly, rotation, {});
-            preparing = center;
-            preparing_refresh = true;
-          }
-        }
-      }
+      if (preparing < 0 && caption_request && active_connection && eligible(center) &&
+          !prefetch.has_nearby_refill(cache, eligible))
+        submit_caption();
     }
     const bool was_settling = swipe.settling();
     swipe.tick(now);

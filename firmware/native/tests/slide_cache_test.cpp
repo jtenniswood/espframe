@@ -132,11 +132,13 @@ int main() {
   assert(!captions.needs_refresh(10) && !captions.needs_refresh(11));
   assert(captions.complete(*waiting, true, true));
   captions.mark_waiting_captions_for_refresh();
-  assert(captions.needs_refresh(10) && !captions.needs_refresh(11));
+  assert(!captions.needs_refresh(10) && !captions.needs_refresh(11));
+  const auto time_layout = captions.caption_request(10);
+  assert(time_layout && time_layout->layout_caption && !captions.caption_request(11));
   assert(captions.find(10) == waiting->pixels && captions.find(11) == dated->pixels);
-  captions.stop_refresh(10);
+  assert(captions.complete_caption(*time_layout, false));
   captions.mark_waiting_captions_for_refresh();
-  assert(!captions.needs_refresh(10));
+  assert(!captions.caption_request(10));
   const auto old_source = captions.reserve(12, 10, 12);
   assert(old_source && captions.complete(*old_source, true, true, true));
   assert(captions.caption_request(12));
@@ -162,7 +164,24 @@ int main() {
   for (int slide = 14; slide <= 21; ++slide)
     assert(captions.find(slide));
   captions.mark_waiting_captions_for_refresh();
-  assert(captions.needs_refresh(13));
+  assert(!captions.needs_refresh(13) && captions.caption_request(13)->layout_caption);
+
+  // A settings change refreshes each cached caption locally. If a name is
+  // still missing, only the current photo needs a subsequent network request.
+  captions.mark_captions_for_refresh();
+  for (int slide = 13; slide <= 21; ++slide) {
+    const auto layout = captions.caption_request(slide);
+    assert(layout && layout->layout_caption && !layout->pixels && !captions.needs_refresh(slide));
+    assert(captions.complete_caption(*layout, false, slide == 13));
+    assert(!captions.complete_caption(*layout, false));
+    assert(captions.caption_request(slide).has_value() == (slide == 13));
+  }
+  const auto lookup = captions.caption_request(13);
+  assert(lookup && !lookup->layout_caption && captions.complete_caption(*lookup, false, true));
+  assert(!captions.caption_request(13) && captions.find(13) == rotated->pixels);
+  captions.mark_ready_for_refresh();
+  captions.mark_captions_for_refresh();
+  assert(captions.needs_refresh(13) && captions.caption_request(13)->layout_caption);
 
   // A late reply cannot modify a new crop of the same slide.
   const auto next = captions.reserve(13, 13, 16, true);

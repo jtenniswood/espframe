@@ -887,7 +887,7 @@ bool changes_live_presentation(std::string_view key) {
          std::ranges::find(ntp_fields, key) != std::end(ntp_fields);
 }
 
-void publish_photo_feed(PhotoFeedSettings &&feed, bool selection_changed) {
+void publish_photo_feed(PhotoFeedSettings &&feed, bool selection_changed, bool pixels_changed = true) {
   active_photo_preset.store(feed.photo_source.preset(), std::memory_order_relaxed);
   active_warm_tone_override.store(feed.tone.night_override, std::memory_order_relaxed);
   active_device_language.store(feed.metadata.language, std::memory_order_relaxed);
@@ -895,10 +895,11 @@ void publish_photo_feed(PhotoFeedSettings &&feed, bool selection_changed) {
     feed.pending_connection = std::move(published_feed->pending_connection);
   published_feed = std::move(feed);
   const auto revision = photo_source_revision.load(std::memory_order_relaxed) + 1;
-  // The last selection revision survives if another save publishes a
-  // framing change before the player has picked up the new selection.
+  // A later caption edit must not mask a pending selection or framing change.
   if (selection_changed)
     photo_selection_revision.store(revision, std::memory_order_relaxed);
+  if (pixels_changed)
+    photo_pixel_revision.store(revision, std::memory_order_relaxed);
   photo_source_revision.store(revision, std::memory_order_release);
 }
 
@@ -1489,6 +1490,7 @@ Settings::UpdateResult Settings::update_playback(const cJSON *update, std::optio
                  settings.stock_update_preferences != previous_updates;
   bool selection_changed = connection_changed;
   bool photo_changed = connection_changed;
+  bool pixels_changed = connection_changed;
   bool live_presentation_changed = false;
   bool filters_changed = false;
   const cJSON *field;
@@ -1513,6 +1515,7 @@ Settings::UpdateResult Settings::update_playback(const cJSON *update, std::optio
                                           key == "portrait_pairing";
     selection_changed |= selects_photos && !rotation_disables_pairing;
     photo_changed |= selects_photos || presents_photos;
+    pixels_changed |= selects_photos || (presents_photos && !key.starts_with("photo_metadata_"));
     live_presentation_changed |= presents_playback;
     restart |= !selects_photos && !presents_photos && !presents_playback && key != "developer_features_enabled";
   }
@@ -1548,7 +1551,7 @@ Settings::UpdateResult Settings::update_playback(const cJSON *update, std::optio
     if (connection_changed)
       settings.pending_connection = std::move(static_cast<PhotoConnectionSettings &>(settings));
     if (photo_changed || change_preset)
-      publish_photo_feed(std::move(settings), selection_changed || change_preset);
+      publish_photo_feed(std::move(settings), selection_changed || change_preset, pixels_changed || change_preset);
     return UpdateResult::SavedLive;
   }
   return result;

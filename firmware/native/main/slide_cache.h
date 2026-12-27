@@ -23,6 +23,7 @@ class SlideCache {
     size_t slot;
     uint32_t ticket;
     bool replacement{};
+    bool layout_caption{};
   };
 
   explicit SlideCache(const Buffers &buffers) : buffers_(buffers) {}
@@ -110,11 +111,18 @@ class SlideCache {
     }
   }
 
+  void mark_captions_for_refresh() {
+    for (auto &entry : entries_) {
+      if (entry.state == State::Ready)
+        entry.caption_needs_layout = true;
+    }
+  }
+
   void mark_waiting_captions_for_refresh() {
     for (auto &entry : this->entries_) {
       if (entry.state == State::Ready && entry.caption_waiting_for_time) {
         entry.caption_waiting_for_time = false;
-        entry.needs_refresh = true;
+        entry.caption_needs_layout = true;
       }
     }
   }
@@ -133,18 +141,21 @@ class SlideCache {
     if (!slot)
       return std::nullopt;
     const auto &entry = entries_[*slot];
-    if (entry.thumbnail || !entry.caption_waiting_for_details)
+    if (!entry.caption_needs_layout && (entry.thumbnail || !entry.caption_waiting_for_details))
       return std::nullopt;
-    return Lease{nullptr, slide, *slot, entry.ticket, true};
+    return Lease{nullptr, slide, *slot, entry.ticket, true, entry.caption_needs_layout};
   }
 
-  bool complete_caption(const Lease &request, bool waiting_for_time) {
+  bool complete_caption(const Lease &request, bool waiting_for_time, bool waiting_for_details = false) {
     const auto current = caption_request(request.slide);
-    if (!current || current->slot != request.slot || current->ticket != request.ticket || request.pixels)
+    if (!current || current->slot != request.slot || current->ticket != request.ticket ||
+        current->layout_caption != request.layout_caption || request.pixels)
       return false;
     auto &entry = entries_[request.slot];
+    entry.caption_needs_layout = false;
     entry.caption_waiting_for_time = waiting_for_time;
-    entry.caption_waiting_for_details = false;
+    // Only the local layout pass can queue a lookup. A failed request must not spin.
+    entry.caption_waiting_for_details = request.layout_caption && waiting_for_details;
     return true;
   }
 
@@ -210,6 +221,7 @@ class SlideCache {
           entry.state = State::Empty;
         entry.needs_refresh = false;
         if (!keep_caption) {
+          entry.caption_needs_layout = false;
           entry.caption_waiting_for_time = false;
           entry.caption_waiting_for_details = false;
         }
@@ -224,6 +236,7 @@ class SlideCache {
     SlideIndex slide{};
     uint32_t ticket{};
     bool needs_refresh{};
+    bool caption_needs_layout{};
     bool caption_waiting_for_time{};
     bool caption_waiting_for_details{};
     bool thumbnail{};

@@ -1619,12 +1619,31 @@ int main() {
   assert(current.read() && current.web_password == "test-admin-password" && current.slide_seconds == 30);
   assert(Settings::save(R"({"immich_url":"https://photos.test","immich_key":"test-immich-key","web_password":"replacement-admin"})"));
   assert(current.read() && current.web_password == "replacement-admin");
+  const auto before_album = photo_source_revision.load();
+  const auto before_album_pixels = espframe::native::photo_pixel_revision.load();
   assert(update_configuration(R"({"values":{"photo_metadata_album_enabled":true}})").error == nullptr);
   Settings album_settings;
   assert(album_settings.read() && album_settings.metadata.show_album);
+  assert(photo_source_revision.load() == before_album + 1);
+  assert(espframe::native::photo_pixel_revision.load() == before_album_pixels);
   assert(update_configuration(R"({"values":{"photo_metadata_album_enabled":false}})").error == nullptr);
   assert(album_settings.read() && !album_settings.metadata.show_album);
   assert(update_configuration(R"({"values":{"photo_metadata_date_enabled":false}})").error == nullptr);
+  assert(espframe::native::photo_pixel_revision.load() == before_album_pixels);
+
+  // A caption save can land before the player consumes a queued crop or feed.
+  assert(!update_configuration(R"({"values":{"display_mode":"Fit"}})").error);
+  const auto crop_revision = photo_source_revision.load();
+  assert(espframe::native::photo_pixel_revision.load() == crop_revision);
+  assert(!update_configuration(R"({"values":{"photo_metadata_album_enabled":true}})").error);
+  assert(espframe::native::photo_pixel_revision.load() == crop_revision);
+  assert(!update_configuration(R"({"values":{"photo_source":"Favorites"}})").error);
+  const auto feed_revision = photo_source_revision.load();
+  assert(photo_selection_revision.load() == feed_revision);
+  assert(!update_configuration(R"({"values":{"photo_metadata_album_enabled":false}})").error);
+  assert(photo_selection_revision.load() == feed_revision && espframe::native::photo_pixel_revision.load() == feed_revision);
+  const auto album_update = Settings::take_live_photo_feed(photo_source_revision.load());
+  assert(album_update && !album_update->metadata.show_album && album_update->display_mode == DisplayMode::Fit);
   assert(!Settings::save(R"({"web_password":""})", current.reset_epoch + 1));
   assert(Settings::save(R"({"web_password":""})", current.reset_epoch));
   assert(current.read() && current.web_password.empty() && current.ssid == "Test Wi-Fi" &&
