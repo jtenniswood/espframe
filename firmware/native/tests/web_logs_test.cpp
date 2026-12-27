@@ -49,12 +49,22 @@ int main() {
   assert(lines[0].id == 1 && lines[0].level == 1 && std::string_view(lines[0].message.data()) == "E (12) immich: Preview failed");
   assert(lines[1].id == 2 && lines[1].level == 2 && std::string_view(lines[1].message.data()).starts_with("\x1b[0;33mW"));
   assert(lines[2].id == 3 && lines[2].level == 3 && std::string_view(lines[2].message.data()).size() == lines[2].message.size() - 1);
+  std::array<char, WebLogBuffer::export_capacity> text{};
+  const auto start = buffer.position();
+  assert(buffer.export_text(start, text) == 0);
+  const std::string_view recent(text.data(), buffer.export_text(1, text));
+  assert(recent.starts_with("W (13) network: Disconnected\nI swipe-probe: "));
+  assert(recent.ends_with("\nD firmware-update: Details\n"));
+  assert(recent.find('\x1b') == std::string_view::npos);
   page = buffer.read(17, 3, lines);
   assert(page.count == 1 && !page.more && lines[0].id == 4 && lines[0].level == 5);
   assert(buffer.read(17, 99, lines).count == 0);
 
   for (size_t i = 0; i < WebLogBuffer::capacity + 2; ++i)
     buffer.append("I network: Connected");
+  const std::string_view wrapped(text.data(), buffer.export_text(start, text));
+  assert(std::ranges::count(wrapped, '\n') == WebLogBuffer::capacity);
+  assert(wrapped.starts_with("I network: Connected\n") && wrapped.find("firmware-update") == std::string_view::npos);
   page = buffer.read(17, 4, lines);
   assert(page.count == 3 && page.more && lines[0].id == 7 && lines[2].id == 9);
   page = buffer.read(17, WebLogBuffer::capacity + 5, lines);

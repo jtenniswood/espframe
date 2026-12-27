@@ -59,6 +59,8 @@ const wifiPath = '/api/firmware/wifi'
 const writes = []
 const deviceActions = []
 const logPositions = []
+let captureRequests = 0
+let logExports = 0
 const releaseRequests = []
 const wifiRequests = []
 const wifiNetworkWrites = []
@@ -107,6 +109,7 @@ const snapshot = {
     photo_orientation: 'Any', display_mode: 'Fit', transition: 'Cross Fade', transition_speed: 'Fast',
     screen_rotation: '0',
     developer_features_enabled: false,
+    diagnostics_enabled: false,
     brightness_day: 90,
     brightness_night: 75,
     schedule_enabled: true, schedule_on_hour: 6, schedule_off_hour: 23, schedule_wake_timeout: 60,
@@ -500,7 +503,17 @@ const browserTest = String.raw`
       return values.brightness_day === 87 && values.auto_update === false && values.update_frequency === 'Weekly'
     }, 'brightness and update preference saves')
     if (!document.querySelector('a.sp-tab-docs')) throw new Error('Shared Docs link is missing')
-    tab('Logs').click()
+    const diagnostics = () => openCard('Diagnostics')
+    const enable = () => setting(diagnostics(), 'Enable Diagnostics')
+    const capture = () => button(diagnostics(), 'Capture current frame')
+    const visible = element => !!element?.getClientRects().length
+    if (card('Diagnostics')?.closest('.settings-section')?.querySelector('.settings-section-title')?.textContent !== 'System' ||
+        enable()?.getAttribute('aria-checked') !== 'false' || visible(capture()) || visible(button(diagnostics(), 'Export device logs')))
+      throw new Error('Diagnostics must start disabled in System')
+    enable().click()
+    await until(async () => await savedValue('diagnostics_enabled', true) && visible(capture()), 'enabling diagnostics')
+    button(diagnostics(), 'View live logs').click()
+    if (tab('Logs').getAttribute('aria-selected') !== 'true') throw new Error('Live logs did not open the Logs tab')
     const log = document.querySelector('.sp-log-output')
     await until(() => log.querySelector('.sp-log-info')?.textContent.includes('Player ready'), 'the startup log')
     await until(() => log.querySelector('.sp-log-warn')?.textContent.includes('Preview unavailable'), 'the live warning')
@@ -510,28 +523,64 @@ const browserTest = String.raw`
     await until(() => log.textContent.includes('Frame restarted'), 'the log stream after reboot')
     if (log.children.length !== 2 || log.textContent.includes('Preview unavailable')) throw new Error('Old logs were replayed')
     tab('Device').click()
-    let exported
+
+    const preview = () => diagnostics().querySelector('img[src]')
+    const download = () => diagnostics().querySelector('a[download][href]')
+    const diagnosticStatus = () => diagnostics().querySelector('[role="status"]')?.textContent.trim()
+    capture().click()
+    await until(() => diagnosticStatus()?.includes('Wake the frame'), 'guidance for a sleeping display')
+    capture().click()
+    await until(() => !capture().disabled && diagnosticStatus() && !diagnosticStatus().includes('Wake the frame'),
+      'an error for an incomplete frame')
+    if (preview() || download()) throw new Error('An invalid frame produced a capture')
+    capture().click()
+    await until(() => preview()?.naturalWidth && visible(download()), 'the captured screen')
+    const image = preview()
+    if (!visible(image) || image.naturalWidth !== 800 || image.naturalHeight !== 1280 ||
+        !image.src.startsWith('data:image/png;') || download().href !== image.src ||
+        download().download !== 'espframe-screen.png' || download().textContent.trim() !== 'Download capture')
+      throw new Error('The preview and download must use the same native-resolution PNG')
+    const context = document.createElement('canvas').getContext('2d')
+    context.drawImage(image, 0, 0)
+    if (context.getImageData(0, 0, 3, 1).data.join() !== '255,0,0,255,0,255,0,255,0,0,255,255')
+      throw new Error('The screen preview did not preserve RGB565 pixel order and colours')
+
+    let exported, filename
     const createObjectURL = URL.createObjectURL.bind(URL)
     URL.createObjectURL = blob => {
-      exported = blob.text().then(JSON.parse)
+      exported = blob.text()
       return createObjectURL(blob)
     }
     const click = HTMLAnchorElement.prototype.click
     HTMLAnchorElement.prototype.click = function () {
-      if (!this.download) click.call(this)
+      if (this.download) filename = this.download
+      else click.call(this)
     }
+    button(diagnostics(), 'Export device logs').click()
+    await until(() => diagnosticStatus()?.includes('No new log entries'), 'an empty diagnostics log notice')
+    if (filename) throw new Error('An empty log produced a download')
+    button(diagnostics(), 'Export device logs').click()
+    await until(() => filename, 'the device log download')
+    if (filename !== 'espframe-device-logs.txt' || await exported !== 'Player ready\nPreview unavailable\n')
+      throw new Error('The diagnostics log download had the wrong filename or contents')
+    exported = undefined
+
     const exportButton = button(openCard('Backup'), 'Export')
     await until(() => !exportButton.disabled, 'backup export')
     exportButton.click()
     await until(() => exported, 'the exported backup')
-    const backup = await exported
+    const backup = JSON.parse(await exported)
     if (backup.version !== 3 || backup.photos.portrait_pair_framing !== 'Fill' ||
         backup.photos.portrait_pair_divider !== 'White' || backup.screen.text_shadow_level !== 0 ||
+        JSON.stringify(backup).includes('"diagnostics_enabled"') ||
         backup.connection.api_key !== undefined || backup.wireguard !== undefined ||
         backup.firmware_updates.wifi_auto_update !== false || backup.frequency.interval !== '43 seconds' ||
         backup.screen.brightness_day !== 87 || backup.screen.schedule_wake_timeout !== 73) {
       throw new Error('Backup included a secret or lost a native setting')
     }
+    enable().click()
+    await until(async () => await savedValue('diagnostics_enabled', false) && !visible(capture()), 'disabling diagnostics')
+    if (preview() || download()) throw new Error('Disabling diagnostics left a photo in the page')
     tab('Immich').click()
     const frequency = openCard('Frequency')
     const liveSelect = frequency.querySelector('select')
@@ -756,6 +805,24 @@ const server = createServer(async (req, res) => {
     case '/test/approve-tailscale':
       tailscale = { state: 'connected', enabled: true, immich: 'reachable', address: '100.64.0.5' }
       return res.writeHead(204).end()
+    case '/espframe/api/v1/diagnostics/frame': {
+      assert.equal(req.method, 'GET')
+      assert.equal(snapshot.values.diagnostics_enabled, true)
+      if (++captureRequests === 1)
+        return res.writeHead(409, { 'content-type': 'text/plain; charset=utf-8' }).end('Wake the frame to capture the screen.')
+      res.setHeader('X-Frame-Geometry', '800,1280')
+      const pixels = Buffer.alloc(captureRequests === 2 ? 6 : 800 * 1280 * 2)
+      pixels.writeUInt16LE(0xf800, 0)
+      pixels.writeUInt16LE(0x07e0, 2)
+      pixels.writeUInt16LE(0x001f, 4)
+      return send(pixels, 'application/octet-stream')
+    }
+    case '/espframe/api/v1/diagnostics/logs':
+      assert.equal(req.method, 'GET')
+      assert.equal(snapshot.values.diagnostics_enabled, true)
+      if (++logExports === 1)
+        return res.writeHead(409, { 'content-type': 'text/plain; charset=utf-8' }).end('No new log entries yet.')
+      return send('Player ready\nPreview unavailable\n', 'text/plain; charset=utf-8')
     case '/espframe/api/v1/logs': {
       const after = Number(route.searchParams.get('after'))
       logPositions.push(after)
@@ -876,6 +943,8 @@ try {
     { c6_auto_update: false },
     { update_frequency: 'Weekly' },
     { auto_update: false },
+    { diagnostics_enabled: true },
+    { diagnostics_enabled: false },
     { wireguard_enabled: false },
     { wireguard_enabled: true },
     { wireguard_enabled: false },
@@ -892,6 +961,8 @@ try {
       interval: '47 seconds', schedule_wake_timeout: 83, portrait_pair_framing: 'Fit', c6_auto_update: true, text_shadow_level: 35 } },
   ])
   assert.deepEqual(deviceActions, ['reboot', 'reboot', 'customization'])
+  assert.equal(captureRequests, 3)
+  assert.equal(logExports, 2)
   assert.deepEqual(logPositions, [0, 1, 1, 2, 3, 0])
   assert.deepEqual(releaseRequests, ['', '', 'v0.1.0-preview.10', 'v0.1.0-preview.8', ''])
   assert.deepEqual(wifiRequests, ['check', 'install'])
@@ -901,7 +972,7 @@ try {
   assert.ok(bootChecks > 2)
   assert.deepEqual(unexpected, [])
   assert.deepEqual(tailscaleActions, ['connect', 'disconnect', 'connect', 'disconnect'])
-  console.log('Shared admin verified VPN switching, photo sources, display settings, firmware updates, backups, logs and resets')
+  console.log('Shared admin verified VPN switching, photo sources, display settings, firmware updates, backups, diagnostics, logs and resets')
 } finally {
   server.close()
 }

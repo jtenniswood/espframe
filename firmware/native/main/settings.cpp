@@ -657,6 +657,7 @@ bool parse_all(const cJSON *root, Settings &settings) {
          read_field(root, "prepared_slide_token", settings.prepared_slide_token, true) &&
          read_field(root, "web_password", settings.web_password, true) &&
          read_home_assistant_key(root, settings) &&
+         read_flag(root, "diagnostics_enabled", settings.diagnostics_enabled) &&
          read_field(root, "frame_name", settings.frame_name, true) &&
          read_integer(root, "reset_epoch", 0, std::numeric_limits<uint32_t>::max(), settings.reset_epoch) &&
          read_playback(root, settings) && read_saved_photo_preset(root, settings.photo_source) &&
@@ -908,6 +909,7 @@ Settings::UpdateResult store_settings(Settings &settings, bool clear_legacy = fa
       !cJSON_AddStringToObject(updated.get(), "immich_key", settings.immich_key.c_str()) ||
       !cJSON_AddStringToObject(updated.get(), "prepared_slide_token", settings.prepared_slide_token.c_str()) ||
       !cJSON_AddStringToObject(updated.get(), "web_password", settings.web_password.c_str()) ||
+      (settings.diagnostics_enabled && !cJSON_AddTrueToObject(updated.get(), "diagnostics_enabled")) ||
       (settings.home_assistant_key_set &&
        !cJSON_AddStringToObject(updated.get(), "home_assistant_key", settings.home_assistant_key.c_str())) ||
       !put_epoch(updated.get(), settings.reset_epoch) || !settings.add_playback_fields(updated.get()) ||
@@ -996,6 +998,7 @@ std::optional<Settings> Settings::convert_esphome_migration(const std::string &s
   Settings imported;
   if (!parse_all(document.get(), imported) || !imported.has_immich())
     return std::nullopt;
+  imported.diagnostics_enabled = false;
   imported.pair_framing = PairFraming::Fill;
   // Legacy presets carry their filters alongside the selected label.
   // Preserve the saved criteria rather than resetting them to preset defaults.
@@ -1051,6 +1054,9 @@ Settings::UsbSaveResult Settings::save_usb(const char *json, std::optional<uint3
   if (!cJSON_IsObject(document.get()))
     return Result::Rejected;
   const auto provided = [&](const char *field) { return cJSON_HasObjectItem(document.get(), field); };
+  // Diagnostic access is an opt-in on this frame, separate from installer and playback settings.
+  if (provided("diagnostics_enabled"))
+    return Result::Rejected;
   const bool new_key = provided("home_assistant_key");
   const bool new_wifi = provided("ssid") || provided("password");
   if ((request.any() && !read_stock) || (request.wifi && new_wifi) || (request.pairing && new_key) ||
@@ -1106,6 +1112,8 @@ Settings::UsbSaveResult Settings::save_usb(const char *json, std::optional<uint3
     return Result::Rejected;
   if (configured && !provided("web_password") && !saved.web_password.empty() &&
       !cJSON_AddStringToObject(document.get(), "web_password", saved.web_password.c_str()))
+    return Result::Rejected;
+  if (configured && saved.diagnostics_enabled && !cJSON_AddTrueToObject(document.get(), "diagnostics_enabled"))
     return Result::Rejected;
   if (!new_key && saved.home_assistant_key_set &&
       !cJSON_AddStringToObject(document.get(), "home_assistant_key", saved.home_assistant_key.c_str()))
@@ -1366,7 +1374,7 @@ bool Settings::add_stock_update_preferences(cJSON *object) const {
 
 bool Settings::save_playback(const char *json, bool *restart_required) {
   const auto update = parse(json);
-  if (!cJSON_HasObjectItem(update.get(), "immich_url"))
+  if (!cJSON_HasObjectItem(update.get(), "immich_url") || cJSON_HasObjectItem(update.get(), "diagnostics_enabled"))
     return false;
   std::optional<uint32_t> expected_epoch;
   if (cJSON_HasObjectItem(update.get(), "reset_epoch")) {
@@ -1524,8 +1532,15 @@ Settings::UpdateResult Settings::update_playback(const cJSON *update, std::optio
   if (!read_wireguard_fields(update, settings.wireguard))
     return UpdateResult::Invalid;
   changed |= settings.wireguard != previous_wireguard;
-  if (!changed && !change_preset && previous_labels == settings.photo_filters.labels)
-    return UpdateResult::Unchanged;
+  const bool previous_diagnostics = settings.diagnostics_enabled;
+  if (!read_flag(update, "diagnostics_enabled", settings.diagnostics_enabled))
+    return UpdateResult::Invalid;
+  if (!changed && !change_preset && previous_labels == settings.photo_filters.labels) {
+    if (previous_diagnostics == settings.diagnostics_enabled)
+      return UpdateResult::Unchanged;
+    // Diagnostics alone never needs a restart, even before Immich is configured.
+    restart = false;
+  }
   if (filters_changed) {
     const auto &criteria = settings.photo_filters.criteria;
     const bool any_enabled = std::ranges::any_of(filter_flags, [&](const auto &flag) {

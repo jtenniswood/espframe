@@ -23,6 +23,7 @@ struct ConfigurationUpdate {
   size_t updated{};
   std::optional<std::string> frame_name{};
   bool restart_required{};
+  std::optional<bool> diagnostics_enabled{};
 };
 
 cJSON *configuration_capabilities();

@@ -1404,6 +1404,7 @@
   },
   "web_local_state_keys": [
     "api_key_configured",
+    "diagnostics_enabled",
     "immich_filter_support",
     "photo_source_mode",
     "album_id",
