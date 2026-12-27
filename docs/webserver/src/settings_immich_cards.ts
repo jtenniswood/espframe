@@ -391,6 +391,14 @@
       "Enter up to 4 networks such as 192.168.88.0/24.",
       normalizeWireguardAllowedIps
     ));
+    if (S.wireguard_dns_servers !== undefined) {
+      detailsBody.appendChild(textField(
+        "DNS Servers", "wireguard_dns_servers", "192.168.88.2, 192.168.88.3",
+        "Overrides Wi-Fi DNS for the whole frame while connected. Include the DNS and Immich addresses in Allowed IPs. Leave blank to use Wi-Fi DNS.",
+        64, normalizeWireguardDnsServers, "Enter one or two different IPv4 addresses separated by a comma.",
+        normalizeWireguardDnsServers
+      ));
+    }
     detailsBody.appendChild(textField(
       "Server Public Key", "wireguard_peer_public_key", "",
       "The public key of the WireGuard interface on your server.",

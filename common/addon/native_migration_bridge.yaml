@@ -132,7 +132,7 @@ interval:
                     if (values["wireguard_enabled"].as<bool>() || !id(wireguard_private_key_value).empty() ||
                         !id(wireguard_endpoint).state.empty() || !id(wireguard_address).state.empty() ||
                         !id(wireguard_peer_public_key).state.empty() || !id(wireguard_allowed_ips).state.empty() ||
-                        id(wireguard_netmask).state != "255.255.255.255" ||
+                        !id(wireguard_dns_servers).state.empty() || id(wireguard_netmask).state != "255.255.255.255" ||
                         id(wireguard_port).state != 51820) {
                       id(native_migration_status) = "Configured WireGuard stays on ESPHome";
                       ESP_LOGW("native-migration", "Configured WireGuard stays on ESPHome");

@@ -19,6 +19,7 @@ void set_wireguard_photo_url(const std::string &immich_url);
 void poll_wireguard(uint32_t station_lease);
 void apply_wireguard_disable();
 bool wireguard_stopped_live();
+uint32_t wireguard_dns_revision();
 WireguardStatus wireguard_status();
 
 }  // namespace espframe::native
