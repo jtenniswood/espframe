@@ -42,27 +42,36 @@ struct PhotoSearchRequest {
   bool filters_albums{};
 };
 
-// A removed or inaccessible album can make the same search fail on every
-// refill. Delay only that request, never drop IDs or substitute the library.
-class RejectedAlbumSearch {
+// "Any selected album" can alternate between inaccessible albums. Delay
+// only rejected requests, never drop IDs or substitute the library.
+class RejectedAlbumSearches {
  public:
-  bool delayed(const PhotoSearchRequest &request, int64_t now) const {
-    return now < retry_at_ && request.filters_albums && request.path == path_ && request.body == body_;
+  bool delayed(const PhotoSearchRequest &request, int64_t now) {
+    std::erase_if(entries_, [now](const Entry &entry) { return now >= entry.retry_at; });
+    for (const auto &entry : entries_) {
+      if (request.filters_albums && request.path == entry.path && request.body == entry.body)
+        return true;
+    }
+    return false;
   }
 
   bool remember(const PhotoSearchRequest &request, int status, int64_t now) {
     if (status != 400 || !request.filters_albums)
       return false;
-    path_ = request.path;
-    body_ = request.body;
-    retry_at_ = now + 30'000'000;
+    // Bound memory even if rapid swipes bypass the normal two-second retry.
+    if (entries_.size() == 16)
+      entries_.erase(entries_.begin());
+    entries_.push_back({std::string(request.path), request.body, now + 30'000'000});
     return true;
   }
 
  private:
-  std::string path_;
-  std::string body_;
-  int64_t retry_at_{};
+  struct Entry {
+    std::string path;
+    std::string body;
+    int64_t retry_at;
+  };
+  std::vector<Entry> entries_;
 };
 
 struct PhotoSearchResult {

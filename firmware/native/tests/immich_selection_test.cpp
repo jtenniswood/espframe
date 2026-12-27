@@ -237,18 +237,19 @@ int main() {
   assert(legacy.body == R"({"type":"IMAGE","visibility":"timeline","size":16,"page":7,"albumIds":["c48e2980-18ac-4d7d-876a-a636759a1aec"]})");
   const auto modern = make_photo_search(16, album, Api::Structured);
   assert(modern.path == "/search/random" && !modern.paged);
-  RejectedAlbumSearch rejected;
+  RejectedAlbumSearches rejected;
   assert(!rejected.remember(make_photo_search(16, favorites, Api::Structured), 400, 1));
   assert(!rejected.remember(modern, 503, 1));
   assert(!rejected.delayed(modern, 2));
   assert(rejected.remember(modern, 400, 10));
-  assert(rejected.delayed(modern, 30'000'009) && !rejected.delayed(modern, 30'000'010));
   const PhotoSource accessible{PhotoSourceMode::Album, "0406c468-dabf-4777-bb93-ac6fdac62857"};
   assert(!rejected.delayed(make_photo_search(16, accessible, Api::Structured), 11));
   assert(!rejected.delayed(legacy, 11));
   assert(rejected.remember(legacy, 400, 12) && rejected.delayed(legacy, 13));
+  assert(rejected.delayed(modern, 30'000'009) && !rejected.delayed(modern, 30'000'010));
+  assert(rejected.delayed(legacy, 30'000'010));
   rejected = {};
-  assert(!rejected.delayed(legacy, 14));
+  assert(!rejected.delayed(legacy, 30'000'011));
   assert(modern.body == R"({"size":16,"filter":{"type":{"eq":"IMAGE"},"visibility":{"eq":"timeline"},"albumIds":{"any":["c48e2980-18ac-4d7d-876a-a636759a1aec"]}}})");
   assert(make_photo_search(4, album, Api::Legacy).body ==
          R"({"type":"IMAGE","visibility":"timeline","size":4,"page":1,"albumIds":["c48e2980-18ac-4d7d-876a-a636759a1aec"]})");
@@ -317,7 +318,11 @@ int main() {
   const auto filtered = make_filtered_photo_search(16, filters, first, Api::Structured, {}, 1, false, march, 0);
   assert(filtered.path == "/search/random" && !filtered.paged && filtered.dates == march);
   assert(rejected.remember(filtered, 400, 1) && rejected.delayed(filtered, 2));
-  assert(!rejected.delayed(make_filtered_photo_search(16, filters, second, Api::Structured, {}, 1, false, march, 0), 2));
+  const auto alternate = make_filtered_photo_search(16, filters, second, Api::Structured, {}, 1, false, march, 0);
+  assert(!rejected.delayed(alternate, 2));
+  assert(rejected.remember(alternate, 400, 3));
+  assert(rejected.delayed(filtered, 4) && rejected.delayed(alternate, 5));
+  assert(!rejected.delayed(filtered, 30'000'001) && rejected.delayed(alternate, 30'000'001));
   for (const auto value : {
            R"("albumIds":{"any":["c48e2980-18ac-4d7d-876a-a636759a1aec"]})",
            R"("personIds":{"any":["eb492926-9046-408b-be47-a959620753bb"]})",

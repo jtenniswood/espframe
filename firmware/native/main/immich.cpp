@@ -92,7 +92,7 @@ void ImmichSource::apply_photo_settings(PhotoFeedSettings feed, std::optional<Sl
   this->pending_.clear();
   this->pending_is_paged_ = this->pending_has_next_page_ = false;
   this->album_pages_.clear();
-  this->rejected_album_search_ = {};
+  this->rejected_album_searches_ = {};
   this->filter_branch_ = {};
   this->next_filter_group_ = this->next_filter_album_ = 0;
   this->memory_day_.reset();
@@ -105,7 +105,7 @@ void ImmichSource::apply_photo_settings(PhotoFeedSettings feed, std::optional<Sl
 
 void ImmichSource::reset_transfers_() {
   http_.reset();
-  rejected_album_search_ = {};
+  rejected_album_searches_ = {};
   prepared_http_.reset();
   prefetch_.cancel();
   if (++prefetch_connection_ == 0)
@@ -227,10 +227,10 @@ std::vector<ImmichPhoto> ImmichSource::search_(const PhotoSource &source,
                                                page, exif, dates, pairing_days)
                   : make_photo_search(count, source, this->search_api_, local_day, page, exif, dates, pairing_days);
   };
-  const auto request = make_request(with_exif);
+  auto request = make_request(with_exif);
   if (request.path.empty())
     return {};
-  if (!pairing && rejected_album_search_.delayed(request, esp_timer_get_time())) {
+  if (!pairing && rejected_album_searches_.delayed(request, esp_timer_get_time())) {
     source_status_ = PhotoSourceStatus::FiltersUnavailable;
     return {};
   }
@@ -244,8 +244,11 @@ std::vector<ImmichPhoto> ImmichSource::search_(const PhotoSource &source,
       *album_page = {1, count};
       page = 1;
     }
-    const auto smaller = make_request(with_exif);
+    auto smaller = make_request(with_exif);
     status = this->fetch_(smaller.path, smaller.body, search_capacity, length);
+    // Only paged searches keep the smaller size after a failed retry.
+    if (album_page)
+      request = std::move(smaller);
   }
   if (!pairing && with_exif && (status == 400 || status == 413)) {
     const auto without_exif = make_request(false);
@@ -255,7 +258,7 @@ std::vector<ImmichPhoto> ImmichSource::search_(const PhotoSource &source,
     if constexpr (SWIPE_TRIAL_IMMICH)
       record_live_trial_search(pairing, status, 0);
     if (!pairing) {
-      const bool rejected = !cancelled_ && rejected_album_search_.remember(request, status, esp_timer_get_time());
+      const bool rejected = !cancelled_ && rejected_album_searches_.remember(request, status, esp_timer_get_time());
       if (rejected)
         ESP_LOGW(tag, "Photo search failed (400). Check the selected albums and their access in Immich. Retrying in 30s");
       else
