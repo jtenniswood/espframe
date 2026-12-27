@@ -1399,6 +1399,14 @@
     );
     photoBody.appendChild(fDisplayMode);
 
+    nativeAdminOnly: if (nativeSettings.has("single_portrait_framing")) {
+      var fSinglePortrait = field("Single portrait framing");
+      fSinglePortrait.appendChild(singlePortraitFramingSelect(S.single_portrait_framing, function (v) {
+        saveSetting("single_portrait_framing", v);
+      }));
+      photoBody.appendChild(fSinglePortrait);
+    }
+
     var fTransition = field("Transition");
     fTransition.appendChild(
       selectFromOptions(productSettingOptions("transition"), S.transition, function (v) {

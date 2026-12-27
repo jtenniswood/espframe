@@ -125,8 +125,11 @@ void test_photo_cycle() {
   cycle.begin(1);
   cycle.accept(0, {portraits, 0, {}, true});
   const auto wrapped = cycle.take();
-  assert(wrapped.size() == 4 && wrapped[0].id == c.id && wrapped[1].id == a.id &&
-         wrapped[2].id == b.id && wrapped[3].id == c.id);
+  assert(wrapped.size() == 3 && wrapped[0].id == c.id && wrapped[1].id == a.id && wrapped[2].id == b.id);
+  assert(cycle.more() && !cycle.refill());
+  cycle.defer_portrait(wrapped.back());
+  const auto final_pair = cycle.take();
+  assert(final_pair.size() == 2 && final_pair[0].id == b.id && final_pair[1].id == c.id && !cycle.more());
 
   // Filtering out just the last page still leaves a portrait waiting,
   // whereas a completely empty pass clears it.
@@ -351,6 +354,12 @@ int main() {
            photo.may_match_orientation(PhotoOrientation::Portrait) && photo.may_match_orientation(PhotoOrientation::Landscape) &&
            !photo.can_stage_unpaired(PhotoOrientation::Any, false));
   assert(!only_pairs(uncertain));
+  const auto cropped = parse_photo_asset(R"({
+    "id":"ed492926-9046-408b-be47-a959620753bb","type":"IMAGE","localDateTime":"2024-03-01T19:00:00Z",
+    "isEdited":true,"width":600,"height":900,"exifInfo":{"exifImageWidth":1920,"exifImageHeight":1080}
+  })");
+  assert(cropped && !cropped->orientation_known && is_portrait_companion(primary, *cropped));
+  assert(!is_portrait_companion(primary, uncertain.back()));
   auto undated_preview = uncertain.front();
   undated_preview.metadata.capture_day.reset();
   assert(can_play_with_required_pairs(undated_preview, PhotoOrientation::Any));

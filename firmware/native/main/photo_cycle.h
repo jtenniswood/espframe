@@ -95,13 +95,14 @@ class PhotoCycle {
       }
       if (!next)
         break;
+      // Keep the next pass's copy of a waiting portrait out of this batch.
+      // Finishing a pair removes its companion from the queue by asset ID.
+      if (!batch.empty() && unpaired_ && unpaired_->id == next->id)
+        break;
       if (batch.empty()) {
         batch.reserve(photo_search_batch);
-        if (unpaired_) {
-          if (unpaired_->id != next->id)
-            batch.push_back(*unpaired_);
-          unpaired_.reset();
-        }
+        if (unpaired_ && unpaired_->id != next->id)
+          batch.push_back(*unpaired_);
       }
       batch.push_back(*next);
       for (auto &stream : streams_) {
@@ -110,7 +111,8 @@ class PhotoCycle {
       }
     }
     // A filtered-out final page doesn't mean the whole selection is empty.
-    if (unpaired_ && !more() && std::ranges::all_of(streams_, [](const Stream &s) { return !s.last[0]; }))
+    if (!batch.empty() ||
+        (unpaired_ && !more() && std::ranges::all_of(streams_, [](const Stream &s) { return !s.last[0]; })))
       unpaired_.reset();
     return batch;
   }

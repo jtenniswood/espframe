@@ -42,7 +42,7 @@ const percentageFields = ['brightness_day', 'brightness_night', 'base_tone', 'wa
 // changes or imports a setup preference.
 const setupPreferences = new Set([
   'portrait_pairing', 'portrait_pairs_only', 'portrait_pairing_range', 'portrait_pair_framing',
-  'portrait_pair_divider', 'photo_order', 'photo_orientation', 'display_mode', 'transition', 'transition_speed',
+  'portrait_pair_divider', 'photo_order', 'photo_orientation', 'display_mode', 'single_portrait_framing', 'transition', 'transition_speed',
   'photo_metadata_date_enabled', 'photo_metadata_location_enabled', 'show_clock', 'clock_format', 'timezone',
   'text_shadow_level',
   'brightness_day', 'brightness_night', 'brightness_morning_transition', 'brightness_evening_transition',
@@ -142,6 +142,7 @@ backup.addEventListener('change', async () => {
     form.elements.photo_orientation.value = 'Any'
     form.elements.photo_order.value = ''
     form.elements.display_mode.value = ''
+    form.elements.single_portrait_framing.value = ''
     form.elements.portrait_pair_framing.value = ''
     form.elements.portrait_pair_divider.value = ''
     form.elements.conn_timeout.value = ''
@@ -367,6 +368,7 @@ if ('serial' in navigator) {
     data.portrait_pairing_range = form.elements.portrait_pairing_range.value
     if (!data.display_mode) delete data.display_mode
     if (!data.photo_order) delete data.photo_order
+    if (!data.single_portrait_framing) delete data.single_portrait_framing
     const pairFraming = form.elements.portrait_pair_framing.value
     if (pairFraming) data.portrait_pair_framing = pairFraming
     else delete data.portrait_pair_framing

@@ -58,6 +58,7 @@ interface ProductSetting {
 
 interface RuntimeState {
   immich_filter_support?: "unknown" | "legacy" | "structured";
+  single_portrait_framing?: string;
   portrait_pair_framing?: string;
   photo_source_mode?: string;
   photo_order?: string;

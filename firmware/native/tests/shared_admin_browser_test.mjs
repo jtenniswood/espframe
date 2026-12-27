@@ -103,10 +103,11 @@ const snapshot = {
     portrait_pairing: true,
     portrait_pairs_only: false,
     portrait_pairing_range: 'Same Day',
+    single_portrait_framing: 'Follow photo framing',
     portrait_pair_framing: 'Follow photo framing',
     portrait_pair_divider: 'Black',
     interval: '15 seconds',
-    photo_orientation: 'Any', display_mode: 'Fit', transition: 'Cross Fade', transition_speed: 'Fast',
+    photo_orientation: 'Any', display_mode: 'Fill', transition: 'Cross Fade', transition_speed: 'Fast',
     screen_rotation: '0',
     developer_features_enabled: false,
     brightness_day: 90,
@@ -179,7 +180,7 @@ const browserTest = String.raw`
         transfer.items.add(new File([JSON.stringify({
           version: 3,
           connection: { immich_url: 'backup-photos.test', api_key: 'ignore-test-key' },
-          photos: { portrait_pair_framing: 'Fit', photo_order: 'Random' },
+          photos: { single_portrait_framing: 'Follow photo framing', portrait_pair_framing: 'Fit', photo_order: 'Random' },
           frequency: { interval: '47 seconds' },
           screen: { brightness_day: 77, schedule_wake_timeout: 83, text_shadow_strength: 50 },
           firmware_updates: { wifi_auto_update: true },
@@ -192,6 +193,7 @@ const browserTest = String.raw`
       await until(() => document.body.textContent.includes('Backup restored successfully'), 'the backup restore')
       if (!await savedValue('immich_url', 'https://backup-photos.test/api') ||
           !await savedValue('photo_order', 'Random') ||
+          !await savedValue('single_portrait_framing', 'Follow photo framing') ||
           !await savedValue('portrait_pair_framing', 'Fit') || !await savedValue('c6_auto_update', true) ||
           !await savedValue('interval', '47 seconds') || !await savedValue('brightness_day', 77) ||
           !await savedValue('schedule_wake_timeout', 83) || !await savedValue('text_shadow_level', 35)) {
@@ -347,6 +349,13 @@ const browserTest = String.raw`
     change(interval, '43')
     await until(() => savedValue('interval', '43 seconds'), 'the exact interval save')
     interval.blur()
+    const layout = openCard('Photo Display')
+    const single = field(layout, 'Single portrait framing')
+    if (single.value !== 'Follow photo framing' || single.options.length !== 2 ||
+        single.options[1].textContent !== 'Show full image') throw new Error('Incorrect single portrait framing options')
+    change(single, 'Fit')
+    await until(() => savedValue('single_portrait_framing', 'Fit'), 'single portrait framing save')
+    if (field(layout, 'Display Mode').value !== 'Fill') throw new Error('Single portrait framing changed Display Mode')
     const pairing = openCard('Portrait Pairing')
     const framing = [...pairing.querySelectorAll('select')].find(control =>
       [...control.options].some(option => option.textContent === 'Fill each half'))
@@ -539,7 +548,7 @@ const browserTest = String.raw`
     exportButton.click()
     await until(() => exported, 'the exported backup')
     const backup = await exported
-    if (backup.version !== 3 || backup.photos.portrait_pair_framing !== 'Fill' ||
+    if (backup.version !== 3 || backup.photos.single_portrait_framing !== 'Fit' || backup.photos.portrait_pair_framing !== 'Fill' ||
         backup.photos.photo_order !== 'Cycle through all photos' || backup.photos.album_order !== 'Album list order' ||
         backup.photos.portrait_pair_divider !== 'White' || backup.screen.text_shadow_level !== 0 ||
         backup.connection.api_key !== undefined || backup.wireguard !== undefined ||
@@ -873,6 +882,7 @@ try {
     { wireguard_private_key: 'A'.repeat(43) + '=' },
     { interval: '30 seconds' },
     { interval: '43 seconds' },
+    { single_portrait_framing: 'Fit' },
     { portrait_pair_framing: 'Fill' },
     { portrait_pair_divider: 'White' },
     { text_shadow_level: 0 },
@@ -905,8 +915,8 @@ try {
   assert.deepEqual(writes.slice(-2), [
     { api_version: 1, reset_epoch: 3, values: { immich_url: 'https://setup-photos.test/api', api_key: 'setup-key' } },
     { api_version: 1, reset_epoch: 3, values: { immich_url: 'https://backup-photos.test/api', brightness_day: 77,
-      interval: '47 seconds', schedule_wake_timeout: 83, portrait_pair_framing: 'Fit', photo_order: 'Random',
-      c6_auto_update: true, text_shadow_level: 35 } },
+      interval: '47 seconds', schedule_wake_timeout: 83, single_portrait_framing: 'Follow photo framing',
+      portrait_pair_framing: 'Fit', photo_order: 'Random', c6_auto_update: true, text_shadow_level: 35 } },
   ])
   assert.deepEqual(deviceActions, ['reboot', 'reboot', 'customization'])
   assert.deepEqual(logPositions, [0, 1, 1, 2, 3, 0])
