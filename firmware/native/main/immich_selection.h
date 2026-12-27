@@ -39,6 +39,30 @@ struct PhotoSearchRequest {
   std::string body;
   bool paged{};
   CaptureDateRange dates;
+  bool filters_albums{};
+};
+
+// A removed or inaccessible album can make the same search fail on every
+// refill. Delay only that request, never drop IDs or substitute the library.
+class RejectedAlbumSearch {
+ public:
+  bool delayed(const PhotoSearchRequest &request, int64_t now) const {
+    return now < retry_at_ && request.filters_albums && request.path == path_ && request.body == body_;
+  }
+
+  bool remember(const PhotoSearchRequest &request, int status, int64_t now) {
+    if (status != 400 || !request.filters_albums)
+      return false;
+    path_ = request.path;
+    body_ = request.body;
+    retry_at_ = now + 30'000'000;
+    return true;
+  }
+
+ private:
+  std::string path_;
+  std::string body_;
+  int64_t retry_at_{};
 };
 
 struct PhotoSearchResult {

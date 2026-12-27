@@ -92,6 +92,7 @@ void ImmichSource::apply_photo_settings(PhotoFeedSettings feed, std::optional<Sl
   this->pending_.clear();
   this->pending_is_paged_ = this->pending_has_next_page_ = false;
   this->album_pages_.clear();
+  this->rejected_album_search_ = {};
   this->filter_branch_ = {};
   this->next_filter_group_ = this->next_filter_album_ = 0;
   this->memory_day_.reset();
@@ -104,6 +105,7 @@ void ImmichSource::apply_photo_settings(PhotoFeedSettings feed, std::optional<Sl
 
 void ImmichSource::reset_transfers_() {
   http_.reset();
+  rejected_album_search_ = {};
   prepared_http_.reset();
   prefetch_.cancel();
   if (++prefetch_connection_ == 0)
@@ -225,9 +227,13 @@ std::vector<ImmichPhoto> ImmichSource::search_(const PhotoSource &source,
                                                page, exif, dates, pairing_days)
                   : make_photo_search(count, source, this->search_api_, local_day, page, exif, dates, pairing_days);
   };
-  auto request = make_request(with_exif);
+  const auto request = make_request(with_exif);
   if (request.path.empty())
     return {};
+  if (!pairing && rejected_album_search_.delayed(request, esp_timer_get_time())) {
+    source_status_ = PhotoSourceStatus::FiltersUnavailable;
+    return {};
+  }
   size_t length;
   int status = this->fetch_(request.path, request.body, search_capacity, length, pairing_deadline_us.value_or(0),
                             !pairing || this->feed_().requires_portrait_pair());
@@ -238,19 +244,23 @@ std::vector<ImmichPhoto> ImmichSource::search_(const PhotoSource &source,
       *album_page = {1, count};
       page = 1;
     }
-    request = make_request(with_exif);
-    status = this->fetch_(request.path, request.body, search_capacity, length);
+    const auto smaller = make_request(with_exif);
+    status = this->fetch_(smaller.path, smaller.body, search_capacity, length);
   }
   if (!pairing && with_exif && (status == 400 || status == 413)) {
-    request = make_request(false);
-    status = this->fetch_(request.path, request.body, search_capacity, length);
+    const auto without_exif = make_request(false);
+    status = this->fetch_(without_exif.path, without_exif.body, search_capacity, length);
   }
   if (status != 200) {
     if constexpr (SWIPE_TRIAL_IMMICH)
       record_live_trial_search(pairing, status, 0);
     if (!pairing) {
-      ESP_LOGW(tag, "Photo search failed (%d)", status);
-      if (custom)
+      const bool rejected = !cancelled_ && rejected_album_search_.remember(request, status, esp_timer_get_time());
+      if (rejected)
+        ESP_LOGW(tag, "Photo search failed (400). Check the selected albums and their access in Immich. Retrying in 30s");
+      else
+        ESP_LOGW(tag, "Photo search failed (%d)", status);
+      if (custom || rejected)
         this->source_status_ = PhotoSourceStatus::FiltersUnavailable;
     }
     return {};
