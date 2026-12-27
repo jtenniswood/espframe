@@ -21,7 +21,8 @@
 namespace espframe::native {
 namespace {
 
-constexpr char tag[] = "wireguard";
+// Keep application diagnostics separate from the library's private "wireguard" logs.
+constexpr char tag[] = "wireguard-route";
 constexpr int64_t diagnostics_interval = 30'000'000;
 EspframeWireguardConfig settings;
 std::string photo_host;

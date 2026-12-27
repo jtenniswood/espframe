@@ -56,7 +56,7 @@ bool espframe_update_wireguard_dns(const EspframeWireguardConfig &config, bool c
     }
   }
   if (missing_route && !warned)
-    ESP_LOGW("wireguard", "Skipping DNS server outside the tunnel. Check Allowed IPs and Wi-Fi subnet overlap");
+    ESP_LOGW("wireguard-route", "Skipping DNS server outside the tunnel. Check Allowed IPs and Wi-Fi subnet overlap");
   warned = missing_route;
   for (size_t i = 0; i < current.size(); ++i)
     current[i] = *dns_getserver(i);
@@ -66,7 +66,7 @@ bool espframe_update_wireguard_dns(const EspframeWireguardConfig &config, bool c
   for (size_t i = 0; i < current.size(); ++i)
     dns_setserver(i, &current[i]);
   dns_clear_cache();
-  ESP_LOGI("wireguard", "Using %s DNS", count ? "WireGuard" : "Wi-Fi");
+  ESP_LOGI("wireguard-route", "Using %s DNS", count ? "WireGuard" : "Wi-Fi");
   return true;
 }
 
