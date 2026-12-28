@@ -587,11 +587,14 @@ const browserTest = String.raw`
     const originalConfirm = window.confirm
     window.confirm = () => true
     for (const failure of ['offline', 'timeout', 'truncated', 'rejected']) {
-      const control = setting(openCard('Connection'), 'Connect through WireGuard')
-      await until(() => control.closest('.wireguard').querySelector('#wireguard-status').textContent.includes('Connected'),
-        'WireGuard status before ' + failure)
       let attempts = 0
+      let wireguardStatusRead = false
       window.fetch = async (path, options) => {
+        if (path === '/espframe/api/v1/wireguard') {
+          const response = await originalFetch(path, options)
+          wireguardStatusRead = response.ok && (await response.clone().json()).via_wireguard === true
+          return response
+        }
         if (path !== '/espframe/api/v1/configuration' || options?.method !== 'POST') return originalFetch(path, options)
         ++attempts
         if (failure === 'rejected') return new Response('{}', { status: 422 })
@@ -599,6 +602,10 @@ const browserTest = String.raw`
         if (failure === 'timeout') throw new DOMException('Timeout', 'AbortError')
         throw new TypeError('Network error')
       }
+      const control = setting(openCard('Connection'), 'Connect through WireGuard')
+      await until(() => wireguardStatusRead &&
+        control.closest('.wireguard').querySelector('#wireguard-status').textContent.includes('Connected'),
+        'WireGuard status before ' + failure)
       banner.textContent = ''
       control.click()
       const rejected = failure === 'rejected'
