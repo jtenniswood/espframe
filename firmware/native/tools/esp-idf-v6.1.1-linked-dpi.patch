@@ -48,7 +48,7 @@
 +    report->edge_max_bytes = __atomic_load_n(&trial_edge_max_bytes, __ATOMIC_RELAXED);
 +}
 +
-+static inline void dpi_linked_rearm_link(dw_gdma_link_list_handle_t link_list)
++static inline void IRAM_ATTR dpi_linked_rearm_link(dw_gdma_link_list_handle_t link_list)
 +{
 +    for (unsigned i = 0; i < ESPFRAME_DPI_SEGMENTS; ++i) {
 +        dw_gdma_block_markers_t markers = {

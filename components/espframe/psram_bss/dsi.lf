@@ -1,0 +1,7 @@
+# The DSI underrun ISR passes the driver's "lcd.dsi" tag to ROM printf.
+# Keep that string readable when the flash cache is disabled for OTA.
+[mapping:espframe_dsi_data]
+archive: libesp_lcd.a
+entries:
+    if LCD_DSI_ISR_CACHE_SAFE = y:
+        esp_lcd_panel_dpi (noflash_data)

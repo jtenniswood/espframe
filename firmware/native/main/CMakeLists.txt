@@ -52,6 +52,7 @@ idf_component_register(
                    "../installer/setup.css"
     EMBED_FILES "../assets/clock_glyphs.bin" "../assets/caption_glyphs.bin"
                 "../assets/date_glyphs.bin" "../assets/status_masks.bin"
+    LDFRAGMENTS "${repo_root}/components/espframe/psram_bss/dsi.lf"
 )
 
 target_link_options(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=ip4_route_src_hook")

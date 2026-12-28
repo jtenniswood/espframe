@@ -56,6 +56,7 @@ jobs:
                 if [[ "$mode" == tailscale ]]; then enabled=ON; fi
                 idf.py -C firmware/native -B "$build" -D "SWIPE_BOARD=$BOARD" \
                   -D NATIVE_MEMORY_TRACE=ON -D "NATIVE_TAILSCALE=$enabled" build merge-bin
+                python3 tests/display_iram_tests.py "$build/espframe_native_$BOARD.elf"
                 idf.py -C firmware/native -B "$build" size | tee "$build/size.txt"
                 output="/artifacts/$build"
                 mkdir -p "$output"
