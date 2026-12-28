@@ -126,7 +126,7 @@ class ImmichSource {
   bool load_thumbnail_(const AssetId &id, DecodedPreview &preview, PreviewTarget target, PhotoOrientation orientation,
                        bool use_prefetch = false);
   PreparedPreview render_prepared_(const PhotoSlide &frame, uint16_t *panel, PhotoOrientation orientation);
-  std::string prepared_url_(const PhotoSlide &frame, PhotoOrientation orientation, bool frame_fill, DisplayMode framing) const;
+  std::string prepared_url_(const RecentPreviews::PreparedKey &key) const;
   void warm_next_prepared_(const PhotoSlide &current);
 
   const std::atomic<bool> &cancelled_;

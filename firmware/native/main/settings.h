@@ -75,6 +75,7 @@ struct PhotoFeedSettings {
   bool portrait_pairs_only{};
   uint8_t portrait_pairing_range_index{};
   DisplayMode display_mode{DisplayMode::Fit};
+  SinglePortraitFraming single_portrait_framing{SinglePortraitFraming::FollowPhotos};
   PairFraming pair_framing{PairFraming::FollowPhotos};
   PairDivider pair_divider{PairDivider::Black};
   PhotoOrientation photo_orientation{PhotoOrientation::Any};
@@ -100,6 +101,16 @@ struct PhotoFeedSettings {
       case PairFraming::FollowPhotos: return display_mode;
     }
     return display_mode;
+  }
+  PreparedMode prepared_mode(bool paired, PhotoOrientation orientation) const {
+    if (paired)
+      return pair_display_mode() == DisplayMode::Fill ? PreparedMode::Fill : PreparedMode::Fit;
+    if (display_mode == DisplayMode::Fit)
+      return PreparedMode::Fit;
+    // The service's fill mode crops landscapes only. fill-frame also crops single portraits.
+    return orientation == PhotoOrientation::Landscape || single_portrait_framing == SinglePortraitFraming::Fit
+               ? PreparedMode::Fill
+               : PreparedMode::FillFrame;
   }
 };
 

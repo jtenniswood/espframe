@@ -9,13 +9,16 @@ using namespace std::chrono;
 void test_unavailable_previews(const AssetId &first, const AssetId &second) {
   UnavailablePreviews unavailable;
   assert(!unavailable.contains(first, 0));
-  for (const int status : {0, 400, 401, 403, 408, 429, 500, 503})
+  for (const int status : {0, 401, 403, 408, 429, 500, 503})
     assert(!unavailable.remember_failure(first, status, 1));
   assert(!unavailable.contains(first, 1));
-  assert(unavailable.remember_failure(first, 404, 1));
-  assert(unavailable.contains(first, 30'000'000));
-  assert(!unavailable.contains(first, 30'000'001));
-  assert(!unavailable.contains(second, 1));
+  for (const int status : {400, 404}) {
+    assert(unavailable.remember_failure(first, status, 1));
+    assert(unavailable.contains(first, 30'000'000));
+    assert(!unavailable.contains(second, 1));
+    assert(!unavailable.contains(first, 30'000'001));
+    unavailable.clear();
+  }
   assert(unavailable.remember_failure(first, 410, 2));
   assert(unavailable.remember_failure(second, 413, 3));
   for (char suffix : std::string_view{"0123456789abcdefghijklmnopqrst"}) {
@@ -132,6 +135,12 @@ int main() {
            photo.may_match_orientation(PhotoOrientation::Portrait) && photo.may_match_orientation(PhotoOrientation::Landscape) &&
            !photo.can_stage_unpaired(PhotoOrientation::Any, false));
   assert(!only_pairs(uncertain));
+  const auto cropped = parse_photo_asset(R"({
+    "id":"ed492926-9046-408b-be47-a959620753bb","type":"IMAGE","localDateTime":"2024-03-01T19:00:00Z",
+    "isEdited":true,"width":600,"height":900,"exifInfo":{"exifImageWidth":1920,"exifImageHeight":1080}
+  })");
+  assert(cropped && !cropped->orientation_known && is_portrait_companion(primary, *cropped));
+  assert(!is_portrait_companion(primary, uncertain.back()));
   auto undated_preview = uncertain.front();
   undated_preview.metadata.capture_day.reset();
   assert(can_play_with_required_pairs(undated_preview, PhotoOrientation::Any));
