@@ -74,6 +74,13 @@ std::optional<ImmichPhoto> read_asset(const cJSON *record) {
     return {};
   ImmichPhoto photo;
   std::memcpy(photo.id.data(), id, photo.id.size());
+  // Metadata searches sort by the UTC instant, which can fall on a
+  // different day from the local date used for captions and filtering.
+  if (const auto *created = get_text(record, "fileCreatedAt")) {
+    const auto length = strnlen(created, photo.file_created_at.size());
+    if (length < photo.file_created_at.size())
+      std::memcpy(photo.file_created_at.data(), created, length);
+  }
   const auto *exif = cJSON_GetObjectItemCaseSensitive(record, "exifInfo");
   photo.metadata.location_known = cJSON_IsObject(exif);
   photo.metadata.capture_day = read_day(get_text(record, "localDateTime"));
@@ -120,6 +127,39 @@ ImmichApiGeneration filter_generation(ImmichSearchApi api) {
   return api == ImmichSearchApi::Structured ? ImmichApiGeneration::V32_STRUCTURED : ImmichApiGeneration::V31_FLAT;
 }
 
+// Count the queries in a complete pass, materializing only the requested
+// branch. Structured queries accept whole any/all sets. Flat any-of lists
+// need a separate query per ID, in the order saved on the frame.
+size_t cycle_filter_branches(const PhotoFilters &filters, ImmichSearchApi api, size_t index,
+                             ImmichFilterBranch *selected) {
+  if (photo_filter_status(filters, api) != PhotoFilterStatus::Ready)
+    return 0;
+  const auto &criteria = filters.criteria;
+  const bool separate = criteria.inclusion_matching == "Match any enabled group";
+  size_t count = separate ? 0 : 1;
+  const auto add = [&](const char *name, bool enabled, const std::string &ids, const std::string &matching,
+                       std::string ImmichFilterBranch::*field) {
+    const bool split = api == ImmichSearchApi::Legacy && !immich_matching_is_all(matching);
+    const size_t choices = enabled ? count_valid_uuids_up_to(ids, split ? ids.size() : 1) : 0;
+    if (!choices)
+      return;
+    const size_t offset = count;
+    count = separate ? count + choices : count * choices;
+    if (!selected || (separate && (index < offset || index >= count)))
+      return;
+    const size_t choice = separate ? index - offset : index % choices;
+    selected->group = separate ? name : "All";
+    selected->*field = split ? split_valid_uuid_csv(ids)[choice] : valid_uuid_csv(ids);
+    if (!separate)
+      index /= choices;
+  };
+  add("Album", criteria.albums_enabled, criteria.album_ids, criteria.album_matching, &ImmichFilterBranch::album_ids);
+  add("Person", criteria.people_enabled, criteria.person_ids, criteria.person_matching, &ImmichFilterBranch::person_ids);
+  add("Tag", criteria.tags_enabled, criteria.tag_ids, criteria.tag_matching, &ImmichFilterBranch::tag_ids);
+  // Favorites, exclusions and other non-inclusion filters still need one query.
+  return std::max<size_t>(count, 1);
+}
+
 }  // namespace
 
 ImmichSearchApi parse_search_api(std::string_view json) {
@@ -133,12 +173,13 @@ ImmichSearchApi parse_search_api(std::string_view json) {
 
 PhotoSearchRequest make_photo_search(size_t count, const PhotoSource &source, ImmichSearchApi api,
                                      std::optional<std::chrono::sys_days> local_day, uint32_t page,
-                                     bool with_location, CaptureDateRange dates, int pairing_days) {
+                                     bool with_location, CaptureDateRange dates, int pairing_days,
+                                     bool cycle, std::string_view cursor) {
   if (source.mode == PhotoSourceMode::Memories || source.mode == PhotoSourceMode::Custom)
     return {};
   const bool album = source.mode == PhotoSourceMode::Album;
   const bool favorites = source.mode == PhotoSourceMode::Favorites;
-  if ((album || favorites) && api == ImmichSearchApi::Unknown)
+  if ((cycle || album || favorites) && api == ImmichSearchApi::Unknown)
     return {};
   if (album && !is_immich_id(source.album_id))
     return {};
@@ -146,13 +187,15 @@ PhotoSearchRequest make_photo_search(size_t count, const PhotoSource &source, Im
     return {};
 
   const bool structured = api == ImmichSearchApi::Structured;
-  const bool paged = album && !structured;
+  const bool paged = cycle || (album && !structured);
   PhotoSearchRequest request{paged ? "/search/metadata" : "/search/random", "{", paged, dates};
   if (!structured)
     request.body += "\"type\":\"IMAGE\",\"visibility\":\"timeline\",";
   request.body += "\"size\":" + std::to_string(count);
-  if (paged)
+  if (paged && !structured)
     request.body += ",\"page\":" + std::to_string(page);
+  if (paged && structured && !cursor.empty())
+    request.body += ",\"cursor\":\"" + immich_json_escape(std::string(cursor)) + "\"";
   if (local_day || with_location)
     request.body += ",\"withExif\":true";
   if (structured) {
@@ -204,6 +247,17 @@ ImmichFilterBranch next_photo_filter_branch(const PhotoFilters &filters, ImmichS
   return select_immich_filter_branch(filters.criteria, next_group, next_album, filters.album_order, filter_generation(api));
 }
 
+size_t cycle_photo_filter_count(const PhotoFilters &filters, ImmichSearchApi api) {
+  return cycle_filter_branches(filters, api, 0, nullptr);
+}
+
+ImmichFilterBranch cycle_photo_filter_branch(const PhotoFilters &filters, ImmichSearchApi api, size_t index) {
+  ImmichFilterBranch branch;
+  if (index >= cycle_filter_branches(filters, api, index, &branch))
+    return {};
+  return branch;
+}
+
 bool photo_filter_uses_metadata(const ImmichFilterBranch &branch, ImmichSearchApi api) {
   return immich_filter_branch_uses_metadata_search(branch, filter_generation(api));
 }
@@ -211,7 +265,7 @@ bool photo_filter_uses_metadata(const ImmichFilterBranch &branch, ImmichSearchAp
 PhotoSearchRequest make_filtered_photo_search(size_t count, const PhotoFilters &filters, const ImmichFilterBranch &branch,
                                               ImmichSearchApi api, std::optional<std::chrono::sys_days> local_day,
                                               uint32_t page, bool with_location, CaptureDateRange dates,
-                                              int pairing_days) {
+                                              int pairing_days, bool cycle, std::string_view cursor) {
   if (photo_filter_status(filters, api) != PhotoFilterStatus::Ready || !restrict_pairing_dates(dates, local_day, pairing_days))
     return {};
   auto criteria = filters.criteria;
@@ -220,10 +274,10 @@ PhotoSearchRequest make_filtered_photo_search(size_t count, const PhotoFilters &
     criteria.taken_after = iso_day(*dates.from - std::chrono::days(1)) + "T00:00:00.000Z";
   if (dates.through)
     criteria.taken_before = iso_day(*dates.through + std::chrono::days(1)) + "T23:59:59.999Z";
-  const bool paged = photo_filter_uses_metadata(branch, api);
+  const bool paged = cycle || photo_filter_uses_metadata(branch, api);
   return {paged ? "/search/metadata" : "/search/random",
-          build_immich_filter_search_body(criteria, branch, filter_generation(api), count, false, paged, page, {},
-                                          local_day.has_value() || with_location),
+          build_immich_filter_search_body(criteria, branch, filter_generation(api), count, false, paged, page,
+                                          std::string(cursor), local_day.has_value() || with_location),
           paged, dates};
 }
 
@@ -238,6 +292,8 @@ PhotoSearchResult parse_photo_search(std::string_view json, size_t limit, bool p
 
   result.valid = true;
   result.next_page = paged ? next_metadata_page(assets) : 0;
+  if (const auto *cursor = get_text(assets, "nextCursor"))
+    result.next_cursor = cursor;
   auto &photos = result.photos;
   photos.reserve(limit);
   const cJSON *record;
@@ -266,6 +322,29 @@ std::optional<ImmichPhoto> parse_photo_asset(std::string_view json) {
   return read_asset(record.get());
 }
 
+void order_random_photos(std::span<ImmichPhoto> photos, const PhotoHistory &history) {
+  // Immich already shuffles and the parser removes duplicates. The player
+  // takes from the back, so keep fresh results there in their random order.
+  auto next = std::stable_partition(photos.rbegin(), photos.rend(), [&](const ImmichPhoto &photo) {
+    return !history.recently_seen(photo.id, photo_search_batch);
+  });
+
+  // In a small album every ID can be recent. Space repeats across the
+  // boundary by half a batch, leaving room for a different order each round.
+  // A pair can use two IDs per slide, so shorten the gap if none qualify.
+  const SlideIndex spacing = std::min(photo_search_batch, photos.size() / 2);
+  const auto fresh = next - photos.rbegin();
+  for (auto gap = spacing - fresh; gap > 0; --gap) {
+    const auto available = std::find_if_not(next, photos.rend(), [&](const ImmichPhoto &photo) {
+      return history.recently_seen(photo.id, gap);
+    });
+    if (available != photos.rend()) {
+      std::iter_swap(next, available);
+      ++next;
+    }
+  }
+}
+
 std::string memory_request_path(std::chrono::sys_days date, unsigned index) {
   const int step = (index + 1) / 2;
   const auto offset = std::chrono::days(index % 2 ? -step : step);
@@ -277,6 +356,17 @@ bool is_portrait_companion(const ImmichPhoto &primary, const ImmichPhoto &candid
          (pairing_days == portrait_pairing_any_time ||
           (primary.metadata.capture_day && candidate.metadata.capture_day &&
            std::chrono::abs(*candidate.metadata.capture_day - *primary.metadata.capture_day) <= std::chrono::days{pairing_days}));
+}
+
+PortraitCompanionRank portrait_companion_rank(const ImmichPhoto &primary, const ImmichPhoto &candidate,
+                                             const PhotoHistory &history, bool paged) {
+  // A previously paired photo can repeat on either side of the next slide.
+  // Keep it eligible when it is the only match, especially in pairs-only mode.
+  return {!paged && history.recently_seen(candidate.id, 1),
+          history.recently_seen(candidate.id, photo_search_batch),
+          candidate.metadata.capture_day && primary.metadata.capture_day
+              ? std::chrono::abs(*candidate.metadata.capture_day - *primary.metadata.capture_day)
+              : std::chrono::days::max()};
 }
 
 bool can_start_portrait_pair(const ImmichPhoto &photo, int pairing_days) {

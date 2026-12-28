@@ -92,6 +92,7 @@ void ImmichSource::apply_photo_settings(PhotoFeedSettings feed, std::optional<Sl
   this->pending_.clear();
   this->pending_is_paged_ = this->pending_has_next_page_ = false;
   this->album_pages_.clear();
+  this->cycle_.reset();
   this->filter_branch_ = {};
   this->next_filter_group_ = this->next_filter_album_ = 0;
   this->memory_day_.reset();
@@ -167,7 +168,7 @@ void ImmichSource::probe_filter_support() {
 }
 
 bool ImmichSource::select_search_api_(PhotoSourceMode mode) {
-  const bool library = mode == PhotoSourceMode::Library;
+  const bool library = mode == PhotoSourceMode::Library && !cycling_();
   if ((library && !this->capture_date_range_.active()) || this->search_api_ != ImmichSearchApi::Unknown)
     return true;
   const int status = this->discover_search_api_(0, true);
@@ -203,27 +204,52 @@ std::vector<ImmichPhoto> ImmichSource::search_(const PhotoSource &source,
                                                                            : PhotoSourceStatus::UnsupportedFilters;
       return {};
     }
+  }
+
+  const bool cycle = cycling_();
+  size_t branch = 0;
+  PhotoCycle::Page *cycle_page = nullptr;
+  if (cycle) {
+    this->pending_is_paged_ = true;
+    this->cycle_.begin(custom ? cycle_photo_filter_count(filters, search_api_) : 1);
+    const auto refill = this->cycle_.refill();
+    if (!refill) {
+      auto batch = this->cycle_.take();
+      this->pending_has_next_page_ = this->cycle_.more();
+      return batch;
+    }
+    branch = *refill;
+    cycle_page = &this->cycle_.page(branch);
+    if (custom)
+      this->filter_branch_ = cycle_photo_filter_branch(filters, search_api_, branch);
+  } else if (custom && !pairing) {
     this->filter_branch_ = next_photo_filter_branch(filters, this->search_api_, next_filter_group_, next_filter_album_);
   }
 
-  const bool paged = custom ? photo_filter_uses_metadata(this->filter_branch_, this->search_api_)
-                            : source.mode == PhotoSourceMode::Album && this->search_api_ == ImmichSearchApi::Legacy;
-  auto *album_page = !pairing && paged ? &this->album_pages_[custom ? this->filter_branch_.album_ids : source.album_id]
-                                       : nullptr;
+  const bool paged = cycle || (custom ? photo_filter_uses_metadata(this->filter_branch_, this->search_api_)
+                                    : source.mode == PhotoSourceMode::Album && this->search_api_ == ImmichSearchApi::Legacy);
+  auto *album_page = !pairing && !cycle && paged
+                         ? &this->album_pages_[custom ? this->filter_branch_.album_ids : source.album_id] : nullptr;
   if (!pairing)
     this->pending_is_paged_ = paged;
   uint32_t page = album_page ? album_page->page : 1;
   size_t count = pairing ? photo_search_batch : this->random_search_count_;
   if (album_page)
     count = album_page->count;
+  if (cycle_page) {
+    page = cycle_page->number;
+    count = cycle_page->count;
+  }
   const bool with_exif = pairing || wants_search_exif(this->feed_());
   const auto dates = this->feed_().photo_source.mode == PhotoSourceMode::Memories
                          ? CaptureDateRange{} : this->capture_date_range_;
   const auto make_request = [&](bool exif) {
     const auto pairing_days = this->feed_().portrait_pairing_days();
+    const std::string_view cursor = cycle_page ? std::string_view(cycle_page->cursor) : std::string_view{};
     return custom ? make_filtered_photo_search(count, filters, this->filter_branch_, this->search_api_, local_day,
-                                               page, exif, dates, pairing_days)
-                  : make_photo_search(count, source, this->search_api_, local_day, page, exif, dates, pairing_days);
+                                               page, exif, dates, pairing_days, cycle, cursor)
+                  : make_photo_search(count, source, this->search_api_, local_day, page, exif, dates, pairing_days,
+                                      cycle, cursor);
   };
   auto request = make_request(with_exif);
   if (request.path.empty())
@@ -233,7 +259,10 @@ std::vector<ImmichPhoto> ImmichSource::search_(const PhotoSource &source,
                             !pairing || this->feed_().requires_portrait_pair());
   if (!pairing && status == 413 && count > 4) {
     count = 4;
-    if (album_page) {
+    if (cycle_page) {
+      cycle_page->shrink();
+      page = cycle_page->number;
+    } else if (album_page) {
       // A smaller page size changes the offsets. Restart the same album.
       *album_page = {1, count};
       page = 1;
@@ -262,7 +291,11 @@ std::vector<ImmichPhoto> ImmichSource::search_(const PhotoSource &source,
                                      request.dates, favorite_mode == "Exclude favorites", this->feed_().photo_orientation);
   if constexpr (SWIPE_TRIAL_IMMICH)
     record_live_trial_search(pairing, status, response.photos.size());
-  if (album_page && response.valid) {
+  if (cycle && response.valid) {
+    this->cycle_.accept(branch, std::move(response));
+    response.photos = this->cycle_.take();
+    this->pending_has_next_page_ = this->cycle_.more();
+  } else if (album_page && response.valid) {
     // A locally filtered page can be empty even when the album continues.
     this->pending_has_next_page_ = response.has_next_page(page);
     album_page->page = this->pending_has_next_page_ ? response.next_page : 1;
@@ -316,6 +349,7 @@ bool ImmichSource::update_capture_dates_() {
   if (this->capture_date_range_ != *range) {
     this->capture_date_range_ = *range;
     this->pending_.clear();
+    this->cycle_.reset();
     for (auto &[album, pagination] : this->album_pages_)
       pagination.page = 1;
   }
@@ -406,10 +440,7 @@ bool ImmichSource::next_asset_(ImmichPhoto &asset) {
       // Consume the paged album from newest to oldest across batches.
       std::reverse(this->pending_.begin(), this->pending_.end());
     } else {
-      // Prefer fresh results without stalling a library smaller than one batch.
-      std::stable_partition(this->pending_.begin(), this->pending_.end(), [&](const ImmichPhoto &photo) {
-        return this->history_.recently_seen(photo.id, photo_search_batch);
-      });
+      order_random_photos(this->pending_, this->history_);
     }
   }
   return this->take_pending_(asset);
@@ -460,6 +491,18 @@ bool ImmichSource::select_pair_or_landscape_(ImmichPhoto &seed, AssetId &compani
     }
     if (companion[0] != '\0')
       return true;
+    if (cycling_()) {
+      // Decode a possible partner with missing dimensions first. Keep the
+      // known portrait in the queue until we can confirm the pair.
+      const auto unknown = std::find_if(pending_.rbegin(), pending_.rend(), [&](const ImmichPhoto &candidate) {
+        return !candidate.orientation_known && is_portrait_companion(candidate, seed, feed_().portrait_pairing_days());
+      });
+      if (unknown != pending_.rend()) {
+        std::swap(seed, *unknown);
+        return true;
+      }
+      cycle_.defer_portrait(seed);
+    }
     if (search == pairing_searches_per_prepare || esp_timer_get_time() >= deadline || !this->take_pending_(seed))
       return false;
   }
@@ -472,30 +515,37 @@ AssetId ImmichSource::companion_for_(const ImmichPhoto &primary, std::optional<i
     return {};
   auto choose = [&](const std::vector<ImmichPhoto> &photos) {
     AssetId best{};
-    auto closest = std::chrono::days::max();
-    bool best_seen = true;
+    PortraitCompanionRank best_rank{};
     const auto now = esp_timer_get_time();
     for (const auto &candidate : photos) {
       if (exclude && (candidate.id == exclude->primary || candidate.id == exclude->companion))
+        continue;
+      // Edited previews can have the opposite orientation to the original.
+      // Verify them as a primary before committing to a required pair.
+      if (cycling_() && feed_().requires_portrait_pair() && !candidate.orientation_known)
         continue;
       if (!is_portrait_companion(primary, candidate, pairing_days))
         continue;
       if (!this->uses_prepared_slides_() && this->unavailable_.contains(candidate.id, now))
         continue;
-      const bool seen = this->history_.recently_seen(candidate.id, photo_search_batch);
-      const auto distance = candidate.metadata.capture_day && primary.metadata.capture_day
-                                ? std::chrono::abs(*candidate.metadata.capture_day - *primary.metadata.capture_day)
-                                : std::chrono::days::max();
-      if (best[0] == '\0' || (!seen && best_seen) || (seen == best_seen && distance < closest)) {
+      // The queue drains from the back. Take the next compatible portrait
+      // in cycle order, even when it appeared in the previous pass.
+      if (cycling_()) {
         best = candidate.id;
-        best_seen = seen;
-        closest = distance;
+        continue;
+      }
+      const auto rank = portrait_companion_rank(primary, candidate, this->history_, this->pending_is_paged_);
+      if (best[0] == '\0' || rank < best_rank) {
+        best = candidate.id;
+        best_rank = rank;
       }
     }
     return best;
   };
   const auto known = choose(this->pending_);
-  if (known[0] != '\0')
+  // A separate companion search could replay a portrait already consumed
+  // or return one that a later metadata page would display a second time.
+  if (known[0] != '\0' || cycling_())
     return known;
   const auto &source = this->feed_().photo_source;
   const bool memories = source.mode == PhotoSourceMode::Memories;
@@ -1048,6 +1098,13 @@ ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *pa
       if (this->cancelled_)
         return retry_frame();
       if (frame.companion[0] == '\0') {
+        if (cycling_() && !remembered) {
+          // The preview resolved missing dimensions. Retry selection with
+          // this photo available as a known portrait.
+          seed.orientation_known = seed.portrait = true;
+          pending_.push_back(seed);
+          return PrepareResult::NextCandidate;
+        }
         this->source_status_ = PhotoSourceStatus::WaitingForPair;
         return reject_candidate(frame.primary);
       }

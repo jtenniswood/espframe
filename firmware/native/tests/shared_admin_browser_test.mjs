@@ -79,7 +79,7 @@ let lastConfiguration
 let unchangedReads = 0
 let release = { current: 'v0.1.0-preview.9', versions: [], status: 'idle', available: true }
 let wifi = { current: '2.12.8', latest: '', status: 'idle' }
-let wireguard = { running: false, connected: false, restart_required: false }
+let wireguard = { running: false, connected: false, via_wireguard: false, restart_required: false }
 let immichStatus = 'responding'
 let tailscale = { state: 'off', enabled: false, immich: 'needs_url' }
 let failFirstTailscaleRead = true
@@ -101,6 +101,8 @@ const snapshot = {
     inclusion_matching: 'Match all enabled groups',
     album_id: '',
     photo_source_mode: 'custom',
+    photo_order: 'Random',
+    album_order: 'Album list order',
     album_labels: '["Summer"]',
     excluded_tag_labels: '',
     portrait_pairing: true,
@@ -186,7 +188,7 @@ const browserTest = String.raw`
         transfer.items.add(new File([JSON.stringify({
           version: 3,
           connection: { immich_url: 'backup-photos.test', api_key: 'ignore-test-key' },
-          photos: { single_portrait_framing: 'Follow photo framing', portrait_pair_framing: 'Fit' },
+          photos: { single_portrait_framing: 'Follow photo framing', portrait_pair_framing: 'Fit', photo_order: 'Random' },
           metadata,
           frequency: { interval: '47 seconds' },
           screen: { brightness_day: 77, schedule_wake_timeout: 83, text_shadow_strength: 50 },
@@ -199,6 +201,7 @@ const browserTest = String.raw`
       button(openCard('Backup'), 'Import').click()
       await until(() => document.body.textContent.includes('Backup restored successfully'), 'the backup restore')
       if (!await savedValue('immich_url', 'https://backup-photos.test/api') ||
+          !await savedValue('photo_order', 'Random') ||
           !await savedValue('photo_metadata_location_format', 'Country') ||
           !await savedValue('single_portrait_framing', 'Follow photo framing') ||
           !await savedValue('portrait_pair_framing', 'Fit') || !await savedValue('c6_auto_update', true) ||
@@ -402,15 +405,26 @@ const browserTest = String.raw`
     const filters = openCard('Filters')
     const memoryToggle = setting(memories, 'Show Memories Only')
     const ratingToggle = setting(filters, 'Filter by Rating')
+    const photoOrder = field(filters, 'Photo Order')
+    const albumOrder = field(filters, 'Album Order')
+    if (photoOrder.value !== 'Random' || !albumOrder.getClientRects().length)
+      throw new Error('Random photo order should keep album ordering available')
+    change(photoOrder, 'Cycle through all photos')
+    await until(() => savedValue('photo_order', 'Cycle through all photos'), 'photo order save')
+    if (albumOrder.getClientRects().length || albumOrder.value !== 'Album list order')
+      throw new Error('Cycling should hide and preserve the saved album order')
     if (ratingToggle.getAttribute('aria-disabled') === 'true') throw new Error('Structured filters were disabled')
     memoryToggle.click()
-    if (!filters.classList.contains('memory-filter-disabled') || ratingToggle.getAttribute('aria-disabled') !== 'true') {
+    if (!filters.classList.contains('memory-filter-disabled') || ratingToggle.getAttribute('aria-disabled') !== 'true' ||
+        photoOrder.getClientRects().length) {
       throw new Error('Memories did not lock photo filters')
     }
     await until(() => savedValue('photo_source', 'Memories'), 'Memories to save')
     memoryToggle.click()
     await until(() => savedValue('photo_source', 'Custom'), 'saved filters to resume')
     if (filters.classList.contains('memory-filter-disabled')) throw new Error('Filters stayed disabled after Memories')
+    if (!photoOrder.getClientRects().length || photoOrder.disabled || photoOrder.value !== 'Cycle through all photos')
+      throw new Error('Photo order did not resume after Memories')
     const album = [...filters.querySelectorAll('details')].find(panel => panel.querySelector('summary').textContent === 'Included Albums')
     album.open = true
     const id = album.querySelector('input[placeholder^="Paste album UUID"]')
@@ -598,6 +612,7 @@ const browserTest = String.raw`
     await until(() => exported, 'the exported backup')
     const backup = JSON.parse(await exported)
     if (backup.version !== 3 || backup.photos.single_portrait_framing !== 'Fit' || backup.photos.portrait_pair_framing !== 'Fill' ||
+        backup.photos.photo_order !== 'Cycle through all photos' || backup.photos.album_order !== 'Album list order' ||
         backup.photos.portrait_pair_divider !== 'White' || backup.screen.text_shadow_level !== 0 ||
         JSON.stringify(backup).includes('"diagnostics_enabled"') ||
         backup.metadata.show_location !== true || backup.metadata.location_format !== 'City' ||
@@ -631,15 +646,64 @@ const browserTest = String.raw`
       throw new Error('Live settings refresh closed an open panel')
     }
     await until(() => document.title.includes('Hallway'), 'the remote frame name after restart')
+    const banner = document.querySelector('.banner')
+    const originalFetch = window.fetch
+    const originalConfirm = window.confirm
+    window.confirm = () => true
+    for (const failure of ['offline', 'timeout', 'truncated', 'rejected']) {
+      let attempts = 0
+      let wireguardStatusRead = false
+      window.fetch = async (path, options) => {
+        if (path === '/espframe/api/v1/wireguard') {
+          const response = await originalFetch(path, options)
+          wireguardStatusRead = response.ok && (await response.clone().json()).via_wireguard === true
+          return response
+        }
+        if (path !== '/espframe/api/v1/configuration' || options?.method !== 'POST') return originalFetch(path, options)
+        ++attempts
+        if (failure === 'rejected') return new Response('{}', { status: 422 })
+        if (failure === 'truncated') return new Response('{"status":')
+        if (failure === 'timeout') throw new DOMException('Timeout', 'AbortError')
+        throw new TypeError('Network error')
+      }
+      const control = setting(openCard('Connection'), 'Connect through WireGuard')
+      await until(() => wireguardStatusRead &&
+        control.closest('.wireguard').querySelector('#wireguard-status').textContent.includes('Connected'),
+        'WireGuard status before ' + failure)
+      banner.textContent = ''
+      control.click()
+      const rejected = failure === 'rejected'
+      await until(() => banner.textContent.includes(rejected ? 'Failed to save setting' : 'Check WireGuard in Settings over Wi-Fi'),
+        'disconnect feedback for ' + failure)
+      if (setting(openCard('Connection'), 'Connect through WireGuard').getAttribute('aria-checked') !== 'true')
+        throw new Error('Unconfirmed disconnect did not restore the switch after ' + failure)
+      if (attempts !== 1 || banner.getAttribute('role') !== (rejected ? 'alert' : 'status'))
+        throw new Error('Incorrect disconnect handling for ' + failure)
+    }
+    window.fetch = originalFetch
+    window.confirm = originalConfirm
     const liveVpnSwitch = setting(openCard('Connection'), 'Connect through WireGuard')
     const liveVpn = liveVpnSwitch.closest('.wireguard')
     const liveBadge = liveVpn.querySelector('#wireguard-status')
     const liveNotice = liveVpn.querySelector('.reset-backup-notice')
     await until(() => liveBadge.textContent.includes('Connected'), 'the connected WireGuard badge')
+    let disconnectPrompts = 0
+    window.confirm = message => {
+      if (!message.includes('Turn off WireGuard?')) throw new Error('Unexpected disconnect prompt')
+      return ++disconnectPrompts === 2
+    }
+    liveVpnSwitch.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    if (disconnectPrompts !== 1 || liveVpnSwitch.getAttribute('aria-checked') !== 'true' ||
+        badgeHidden(liveBadge) || !await savedValue('wireguard_enabled', true))
+      throw new Error('Canceling a remote disconnect must leave WireGuard enabled')
     liveVpnSwitch.click()
+    if (disconnectPrompts !== 2) throw new Error('Remote disconnect skipped confirmation')
+    window.confirm = confirm
     await until(async () => await savedValue('wireguard_enabled', false) &&
       badgeHidden(liveBadge) && badgeHidden(wireguardHeaderBadge()) && getComputedStyle(liveNotice).display === 'none',
       'the tunnel to disconnect and the restart notice to clear')
+    await until(() => banner.textContent.includes('WireGuard is off') && banner.getAttribute('role') === 'status',
+      'Wi-Fi reconnection guidance after an acknowledged disconnect')
     const afterWireguard = setting(openCard('Connection'), 'Connect through Tailscale')
     await until(() => afterWireguard.getAttribute('aria-disabled') === 'false', 'live WireGuard disconnect to unlock Tailscale')
     afterWireguard.click()
@@ -761,7 +825,7 @@ const server = createServer(async (req, res) => {
         if (api_key) snapshot.api_key_configured = true
         if (wireguard_private_key !== undefined) snapshot.secrets_configured.wireguard_private_key = !!wireguard_private_key
         if (values.wireguard_enabled === false) {
-          wireguard = { running: false, connected: false, restart_required: false }
+          wireguard = { running: false, connected: false, via_wireguard: false, restart_required: false }
         } else if (Object.keys(update.values).some(key => key.startsWith('wireguard_'))) {
           wireguard.restart_required = true
         }
@@ -799,7 +863,7 @@ const server = createServer(async (req, res) => {
       assert.equal(req.headers.origin, 'http://' + req.headers.host)
       deviceActions.push('reboot')
       if (snapshot.values.wireguard_enabled && snapshot.secrets_configured.wireguard_private_key) {
-        wireguard = { running: true, connected: true, handshake_age: 5, restart_required: false }
+        wireguard = { running: true, connected: true, via_wireguard: true, handshake_age: 5, restart_required: false }
       }
       return json({ status: 'accepted', restart_required: true })
     case '/espframe/api/v1/status':
@@ -958,6 +1022,7 @@ try {
     { portrait_pair_divider: 'White' },
     { photo_metadata_location_format: 'City' },
     { text_shadow_level: 0 },
+    { photo_order: 'Cycle through all photos' },
     { photo_source: 'Memories' },
     { photo_source: 'Custom' },
     { album_ids: '22222222-2222-4222-8222-222222222222', album_labels: '["Family trip"]' },
@@ -987,7 +1052,7 @@ try {
   ].map(values => ({ api_version: 1, reset_epoch: 2, values })))
   const restored = { immich_url: 'https://backup-photos.test/api', brightness_day: 77,
     interval: '47 seconds', schedule_wake_timeout: 83, single_portrait_framing: 'Follow photo framing',
-    portrait_pair_framing: 'Fit', c6_auto_update: true, text_shadow_level: 35 }
+    portrait_pair_framing: 'Fit', photo_order: 'Random', c6_auto_update: true, text_shadow_level: 35 }
   assert.deepEqual(writes.slice(-3), [
     { api_version: 1, reset_epoch: 3, values: { immich_url: 'https://setup-photos.test/api', api_key: 'setup-key' } },
     { api_version: 1, reset_epoch: 3, values: { ...restored, photo_metadata_location_format: 'Country' } },

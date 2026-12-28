@@ -12,6 +12,7 @@
 #include "slideshow_interval.h"
 #include "stock_connection_preferences.h"
 #include "stock_settings.h"
+#include "web_log_json.h"
 
 #include <cassert>
 #include <cstdlib>
@@ -232,6 +233,7 @@ void assert_new_setup_preferences(const espframe::native::Settings &settings) {
   assert(settings.pair_framing == PairFraming::FollowPhotos && settings.pair_divider == PairDivider::Black);
   assert(settings.single_portrait_framing == SinglePortraitFraming::FollowPhotos);
   assert(settings.photo_orientation == PhotoOrientation::Any && settings.display_mode == DisplayMode::Fill);
+  assert(!settings.cycle_photos);
   assert(settings.transition == "Cross Fade" && settings.transition_speed == "Fast");
   assert(!settings.metadata.show_location && !settings.metadata.show_date && !settings.clock.show);
   assert(settings.clock.format == "24 Hour" && settings.clock.timezone == "Europe/London (GMT+0)");
@@ -249,15 +251,19 @@ void verify_setup_preferences() {
   stored_blobs.clear();
   Settings settings;
   assert(Settings::save(first_setup));
+  assert(!stored_blobs.contains("settings_v1") && stored.at("settings_v1").find("\"photo_order\"") == std::string::npos);
+  assert(stored.at("settings_v1").find("\"single_portrait_framing\"") == std::string::npos);
   assert(settings.read());
   assert_new_setup_preferences(settings);
 
   assert(Settings::save(R"({"immich_url":"http://photos.test","immich_key":"next-key","display_mode":"Fit",
+      "photo_order":"Cycle through all photos",
       "single_portrait_framing":"Fit",
       "portrait_pair_framing":"Fill","portrait_pairs_only":false,"portrait_pairing_range":"Same Day",
       "brightness_day":80,"show_clock":true,"photo_metadata_date_enabled":true,"warm_tone_override":false})"));
   assert(Settings::save(reuse_wifi));
   assert(settings.read() && settings.display_mode == DisplayMode::Fit && settings.pair_display_mode() == DisplayMode::Fill);
+  assert(settings.cycle_photos);
   assert(settings.single_portrait_framing == SinglePortraitFraming::Fit);
   assert(settings.prepared_mode(false, PhotoOrientation::Any) == PreparedMode::Fit);
   assert(settings.prepared_mode(true, PhotoOrientation::Portrait) == PreparedMode::Fill);
@@ -270,6 +276,7 @@ void verify_setup_preferences() {
                                 "immich_key":"legacy-key"})"}};
   assert(Settings::save(reuse_wifi));
   assert(settings.read() && settings.display_mode == DisplayMode::Fit);
+  assert(!settings.cycle_photos);
   assert(settings.single_portrait_framing == SinglePortraitFraming::FollowPhotos);
   assert(!settings.portrait_pairs_only && !settings.brightness_night && settings.brightness_day == 64);
   assert(settings.metadata.show_date && !settings.tone.night_enabled);
@@ -1061,6 +1068,8 @@ int main() {
   const std::unique_ptr<char, decltype(&cJSON_free)> serialized(cJSON_PrintUnformatted(large_update.get()), cJSON_free);
   assert(serialized && !update_configuration(serialized.get()).error);
   assert(stored_blobs.contains("settings_v1") && current.read() && current.photo_filters.criteria.excluded_tag_ids == ids);
+  assert(!current.cycle_photos && stored.at("settings_v1").find("\"photo_order\"") == std::string::npos);
+  assert(stored.at("settings_v1").find("\"single_portrait_framing\"") == std::string::npos);
   assert(current.photo_filters.criteria.city == std::string(96, '"'));
   assert(!reset_configuration(ResetMode::Customization).error);
   assert(!stored_blobs.contains("settings_v1") && current.read());
@@ -1605,12 +1614,31 @@ int main() {
   assert(composed_album.photo_filters.criteria.location_enabled && composed_album.photo_filters.criteria.city == "London");
 
   save_filter_frame("album");
+  const auto cycling = apply_shared_filters(R"({"values":{"photo_order":"Cycle through all photos"}})");
+  assert(cycling.cycle_photos && current.cycle_photos && cycling.photo_source.mode == PhotoSourceMode::Album);
+  assert(cycling.photo_filters.album_order == "Random albums");
+  const Json cycle_snapshot(configuration_snapshot(current), cJSON_Delete);
+  const auto *cycle_values = cJSON_GetObjectItemCaseSensitive(cycle_snapshot.get(), "values");
+  assert(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cycle_values, "photo_order")) ==
+         std::string_view("Cycle through all photos"));
+  const auto cycle_revision = photo_source_revision.load();
+  assert(update_configuration(R"({"values":{"photo_order":"Album list order"}})").error);
+  assert(update_configuration(R"({"values":{"photo_order":true}})").error);
+  assert(!update_configuration(R"({"values":{"photo_order":"Cycle through all photos"}})").error);
+  assert(current.read() && current.cycle_photos && photo_source_revision.load() == cycle_revision);
   const auto memories_with_album = apply_shared_filters(R"({"values":{"photo_source":"Memories"}})");
-  assert(memories_with_album.photo_source.mode == PhotoSourceMode::Memories);
+  assert(memories_with_album.photo_source.mode == PhotoSourceMode::Memories && memories_with_album.cycle_photos);
   assert(memories_with_album.photo_filters.criteria.albums_enabled &&
          memories_with_album.photo_filters.criteria.album_ids == "11111111-1111-4111-8111-111111111111");
   const auto resumed_filters = apply_shared_filters(R"({"values":{"photo_source":"Custom"}})");
   assert(resumed_filters.photo_source.mode == PhotoSourceMode::Custom && resumed_filters.photo_filters.criteria.albums_enabled);
+  assert(resumed_filters.cycle_photos);
+  const auto random_order = apply_shared_filters(R"({"values":{"photo_order":"Random"}})");
+  assert(!random_order.cycle_photos && !current.cycle_photos && random_order.photo_source.mode == PhotoSourceMode::Custom);
+  assert(stored.at("settings_v1").find("\"photo_order\"") == std::string::npos);
+  const Json random_snapshot(configuration_snapshot(current), cJSON_Delete);
+  const auto *random_values = cJSON_GetObjectItemCaseSensitive(random_snapshot.get(), "values");
+  assert(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(random_values, "photo_order")) == std::string_view("Random"));
   const auto person_preset = apply_shared_filters(R"({"values":{"photo_source":"Person",
       "person_ids":"22222222-2222-4222-8222-222222222222","person_labels":"Family"}})");
   assert(person_preset.photo_source.preset() == PhotoPreset::Person && person_preset.photo_filters.criteria.people_enabled);
@@ -1665,6 +1693,19 @@ int main() {
   using espframe::native::InitialPhotoTimeout;
   using espframe::native::immich_response;
   using espframe::native::PhotoSourceStatus;
+  {
+    const espframe::native::WebLogLine line{42, 3, {"a \"quoted\" message\n"}};
+    const Json page(cJSON_CreateObject(), cJSON_Delete);
+    auto *entries = espframe::native::start_web_log_page(page.get(), {UINT32_MAX, 1, true});
+    assert(entries && espframe::native::append_web_log_entry(entries, line));
+    for (const auto *field = page->child; field; field = field->next)
+      assert(field->type & cJSON_StringIsConst);
+    const auto *entry = cJSON_GetArrayItem(entries, 0);
+    assert(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "message")) == line.message.data());
+    const std::unique_ptr<char, decltype(&cJSON_free)> body(cJSON_PrintUnformatted(page.get()), cJSON_free);
+    assert(body && std::string_view(body.get()) ==
+                       R"({"boot":4294967295,"more":true,"lines":[{"id":42,"level":3,"message":"a \"quoted\" message\n"}]})");
+  }
   FrameStatusStore status;
   assert(std::string_view(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(capabilities.get(), "status_path"))) ==
          "/espframe/api/v1/status");
