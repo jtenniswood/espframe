@@ -15,6 +15,8 @@
 #include <string_view>
 #include <vector>
 
+namespace esphome::espframe { class ImmichAlbumCatalog; }
+
 namespace espframe::native {
 
 struct ImmichPhoto {
@@ -133,6 +135,7 @@ PhotoSearchResult parse_photo_search(std::string_view json, size_t limit, bool p
                                      PhotoOrientation orientation = PhotoOrientation::Any,
                                      ImmichSearchApi pagination_api = ImmichSearchApi::Unknown);
 std::optional<ImmichPhoto> parse_photo_asset(std::string_view json);
+bool read_album_catalog(std::string_view json, esphome::espframe::ImmichAlbumCatalog &catalog);
 std::optional<std::string> parse_photo_album_names(std::string_view json, const std::string &album_ids);
 void order_random_photos(std::span<ImmichPhoto> photos, const PhotoHistory &history);
 std::string memory_request_path(std::chrono::sys_days date, unsigned index);

@@ -1,5 +1,6 @@
 #include "immich_selection.h"
 #include "immich_helpers.h"
+#include "immich_album_catalog.h"
 
 #include "cJSON.h"
 
@@ -679,6 +680,13 @@ PhotoSearchResult parse_photo_search(std::string_view json, size_t limit, bool p
     return {};
   result.valid = true;
   return result;
+}
+
+bool read_album_catalog(std::string_view json, esphome::espframe::ImmichAlbumCatalog &catalog) {
+  if (json.starts_with(bom)) json.remove_prefix(bom.size());
+  return visit_items(json, [&](const cJSON *album) {
+    catalog.add(get_text(album, "id"), get_text(album, "albumName"));
+  }) && json.find_first_not_of(" \t\r\n") == json.npos;
 }
 
 std::optional<std::string> parse_photo_album_names(std::string_view json, const std::string &album_ids) {

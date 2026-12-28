@@ -44,6 +44,7 @@ esphome:
             } else if (!url.empty() && !is_valid_http_url(url)) {
               ESP_LOGW("immich", "Stored Immich URL is invalid; expected valid http(s)://host[:port]");
             }
+            id(espframe_core).set_immich_album_connection(id(immich_url).state, id(immich_api_key_value), ${immich_verify_ssl});
         # Some boots connect to WiFi before restored text settings are ready.
         # Re-check once the startup screen grace period has passed so a saved
         # Immich configuration always starts the first photo fetch.
@@ -60,6 +61,11 @@ text_sensor:
     id: immich_server_version
     internal: true
     update_interval: never
+    on_value:
+      then:
+        - lambda: |-
+            id(espframe_core).set_immich_filter_support(x != "Unknown",
+              id(immich_request_state).api_generation == ImmichApiGeneration::V32_STRUCTURED);
 
   - platform: template
     name: "Immich: Filter Capabilities"
@@ -98,6 +104,7 @@ text:
             id(immich_shared_albums_last_attempt).reset();
           }
           id(immich_url).publish_state(url);
+          id(espframe_core).set_immich_album_connection(id(immich_url).state, id(immich_api_key_value), ${immich_verify_ssl});
           global_preferences->sync();
           ESP_LOGI("immich", "Immich URL configured: %s", url.c_str());
       # Delay reconnect logic so settings are committed before any network crash path.
@@ -127,6 +134,7 @@ text:
           }
           id(immich_api_key_value) = x;
           id(immich_api_key_text).publish_state("********");
+          id(espframe_core).set_immich_album_connection(id(immich_url).state, id(immich_api_key_value), ${immich_verify_ssl});
           global_preferences->sync();
           ESP_LOGI("immich", "Immich API key configured (%d chars)", x.length());
       # Delay reconnect logic so settings are committed before any network crash path.
@@ -163,6 +171,7 @@ script:
       - lambda: |-
           id(immich_fetch_started) = false;
           id(immich_request_state).reset();
+          id(immich_server_version).publish_state("Unknown");
           id(immich_candidate_pool).clear();
           id(espframe_core).slideshow().reset_state();
           id(last_photo_displayed_ms) = 0;

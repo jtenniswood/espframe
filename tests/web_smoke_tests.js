@@ -230,6 +230,8 @@ const scenarios = [
     name: "filter-compatibility-" + version.toLowerCase().replace(/\./g, "-"),
     configured: true, width: 1280, height: 900, filterCompatibilityVersion: version
   })),
+  { name: "filter-compatibility-structured-snapshot", configured: true, width: 1280, height: 900,
+    filterCompatibilityVersion: "Unknown", structuredSnapshot: true },
   { name: "firmware-native-migration", configured: true, width: 1280, height: 900,
     installedFirmwareVersion: "v1.18.1", nativeMigrationTarget: "v2.0.0" },
   { name: "firmware-main-install", configured: true, width: 1280, height: 900 },
@@ -505,6 +507,7 @@ function browserScriptForScenario(scenario) {
         if (key === "api_key" || key === "wireguard_private_key") return;
         if (Object.prototype.hasOwnProperty.call(endpointValues, name)) values[key] = endpointValues[name];
       });
+      if (${JSON.stringify(!!scenario.structuredSnapshot)}) values.immich_filter_support = "structured";
       return values;
     }
 
@@ -576,6 +579,14 @@ function browserScriptForScenario(scenario) {
       const decoded = decodeURIComponent(String(url));
       window.__smoke.fetchedUrls.push(decoded);
       const body = options && options.body != null ? String(options.body) : "";
+      if (decoded === "/espframe/api/v1/immich/albums" && method === "POST") {
+        window.__smoke.albumRequests = (window.__smoke.albumRequests || 0) + 1;
+        if (window.__smoke.albumRequests === 1) return Promise.resolve({ ok: false, status: 403, json: async () => null });
+        return Promise.resolve({ ok: true, status: 200, json: async () => [
+          { id: "33333333-3333-4333-8333-333333333333", name: "Road Trip" },
+          { id: "55555555-5555-4555-8555-555555555555", name: "Day at Home" }
+        ] });
+      }
       if (decoded === "/espframe/api/v1/identity") {
         if (method === "GET" && ${JSON.stringify(!!scenario.delayedIdentity)}) {
           return new Promise((resolve, reject) => {
@@ -1150,6 +1161,40 @@ function smokeAssertionsForScenario(scenario) {
             return false;
           }
         }, 8000, "album reorder save");
+      }
+      async function requireAlbumPickerSave() {
+        const albumId = "33333333-3333-4333-8333-333333333333";
+        const panel = fieldByLabel("Selected Albums").closest("details");
+        panel.open = true;
+        const findButton = (name) => Array.from(panel.querySelectorAll("button")).find((button) => button.textContent === name);
+        const browse = findButton("Browse Immich albums");
+        if (window.__smoke.albumRequests) throw new Error("The album list loaded before browsing");
+        browse.click();
+        await waitFor(() => panel.textContent.includes("album.read"), 3000, "album permissions error");
+        if (!panel.querySelector('input[placeholder^="Paste album UUID"]')) throw new Error("Manual album entry disappeared");
+        browse.click();
+        const search = fieldByLabel("Search albums by name").querySelector("input");
+        const results = fieldByLabel("Matching albums").querySelector("select");
+        await waitFor(() => results.options.length === 2, 3000, "album list after retry");
+        search.value = "tRiP";
+        search.dispatchEvent(new Event("input", { bubbles: true }));
+        if (results.options.length !== 1 || results.value !== albumId || results.options[0].textContent !== "Road Trip") {
+          throw new Error("Album results did not filter by name");
+        }
+        findButton("Add selected album").click();
+        await waitFor(() => {
+          try {
+            requireLatestPostValue("Album IDs", "Photos: Album IDs", ${JSON.stringify(smokeAlbumIds)}.reverse().concat(albumId).join(","));
+            requireLatestPostValue("Album labels", "Photos: Album Labels", JSON.stringify(${JSON.stringify(smokeAlbumLabels)}.reverse().concat("Road Trip")));
+            return true;
+          } catch (_) {
+            return false;
+          }
+        }, 8000, "selected album UUID and label save");
+        findButton("Add selected album").click();
+        if (photoRows("Selected Albums").length !== 3 || !panel.textContent.includes("already selected")) {
+          throw new Error("The album picker accepted a duplicate");
+        }
       }
       function requireIncludedPanel(groupLabel, selectedLabel, expectHint) {
         const group = fieldByLabel(selectedLabel).closest(".filter-group-details");
@@ -1997,7 +2042,12 @@ function smokeAssertionsForScenario(scenario) {
           await waitFor(() => pageText().indexOf("Filters") !== -1, 8000, "photo filters");
           await new Promise((resolve) => setTimeout(resolve, 300));
           expandCard("Filters");
-          const structured = ${JSON.stringify(scenario.filterCompatibilityVersion === "3.2.0")};
+          const structured = ${JSON.stringify(scenario.filterCompatibilityVersion === "3.2.0" || !!scenario.structuredSnapshot)};
+          const albumGroup = fieldByLabel("Selected Albums").closest(".filter-group-details");
+          const albumExclusions = albumGroup.querySelector(".filter-exclusions");
+          const exclusionPicker = Array.from(albumExclusions.querySelectorAll("button"))
+            .some((button) => button.textContent === "Browse Immich albums");
+          if (exclusionPicker !== structured) throw new Error("The exclusion picker did not match the frame capability");
           for (const label of ["Albums", "Tags"]) {
             const toggle = toggleByText("Filter by " + label);
             if ((toggle.getAttribute("aria-disabled") === "true") !== !structured) {
@@ -2209,6 +2259,7 @@ function smokeAssertionsForScenario(scenario) {
             requireIncludedPanel("Tags", "Selected Tags", false);
             requireAlbumOrderAfterExclusions();
             requireNoAdvancedInclusionPanel();
+            await requireAlbumPickerSave();
           }
 
           if (${JSON.stringify(scenario.name)} === "screen-rotation-developer") {

@@ -8,6 +8,9 @@
 #include "firmware_update.h"
 #include "frame_identity.h"
 #include "frame_status.h"
+#include "immich_album_catalog.h"
+#include "immich_http.h"
+#include "immich_selection.h"
 #include "native_configuration.h"
 #include "native_network.h"
 #include "native_release_updates.h"
@@ -500,6 +503,39 @@ esp_err_t send_configuration(httpd_req_t *request, const cJSON *document, const 
   httpd_resp_set_status(request, status);
   httpd_resp_set_type(request, "application/json");
   return httpd_resp_sendstr(request, body.get());
+}
+
+esp_err_t immich_albums(httpd_req_t *request) {
+  using namespace esphome::espframe;
+  if (!authorize(request)) return ESP_OK;
+  if (!same_origin(request))
+    return httpd_resp_send_err(request, HTTPD_403_FORBIDDEN, "Open the frame settings directly to browse Immich albums.");
+
+  const auto send_error = [&](int status) {
+    httpd_resp_set_status(request, immich_album_error_status(status));
+    httpd_resp_set_type(request, "text/plain");
+    return httpd_resp_sendstr(request, immich_album_error(status));
+  };
+  Settings settings;
+  if (!settings.read() || !settings.has_immich()) return send_error(409);
+
+  using Buffer = std::unique_ptr<char, decltype(&heap_caps_free)>;
+  const Buffer input(static_cast<char *>(heap_caps_malloc(immich_album_input_capacity, MALLOC_CAP_SPIRAM)), heap_caps_free);
+  const Buffer output(static_cast<char *>(heap_caps_malloc(immich_album_output_capacity, MALLOC_CAP_SPIRAM)), heap_caps_free);
+  if (!input || !output) return send_error(503);
+  size_t size = 0;
+  const std::atomic<bool> cancelled{false};
+  {
+    ImmichHttp http(cancelled);
+    const int status = http.read(settings.immich_url + "/albums", settings.immich_key.c_str(), {},
+        {reinterpret_cast<uint8_t *>(input.get()), immich_album_input_capacity}, size, esp_timer_get_time() + 4'000'000);
+    if (status != 200) return send_error(status == 401 ? 403 : status);
+  }
+  ImmichAlbumCatalog catalog(output.get(), immich_album_output_capacity);
+  if (!read_album_catalog({input.get(), size}, catalog)) return send_error(502);
+  if (!catalog.finish()) return send_error(413);
+  httpd_resp_set_type(request, "application/json");
+  return httpd_resp_send(request, output.get(), catalog.size());
 }
 
 esp_err_t capabilities(httpd_req_t *request) {
@@ -1318,6 +1354,7 @@ bool start_web_settings(const Settings &settings, NativeNetwork &network) {
       {.uri = "/settings.css", .method = HTTP_GET, .handler = style, .user_ctx = &network},
       {.uri = "/api/playback", .method = HTTP_GET, .handler = current, .user_ctx = &network},
       {.uri = "/api/playback", .method = HTTP_POST, .handler = update, .user_ctx = &network},
+      {.uri = esphome::espframe::immich_albums_path, .method = HTTP_POST, .handler = immich_albums, .user_ctx = &network},
       {.uri = contract::CAPABILITIES_PATH, .method = HTTP_GET, .handler = capabilities, .user_ctx = &network},
       {.uri = frame_status_path, .method = HTTP_GET, .handler = status, .user_ctx = &network},
 #if NATIVE_OFFLINE_PHOTOS

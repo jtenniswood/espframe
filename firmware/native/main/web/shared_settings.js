@@ -215,6 +215,9 @@
         return this.legacyPost(e + r, i);
       });
     }
+    getImmichAlbums() {
+      return this.requestJson("/espframe/api/v1/immich/albums", { method: "POST", cache: "no-store" }, "immich_albums_failed");
+    }
     getJson(e) {
       return this.requestJson(e, { cache: "no-store" }, "legacy_read_failed");
     }
