@@ -2249,10 +2249,7 @@
             updateSharedAlbumsUi();
           }
         });
-        var sharedHintRow = el("div", "setting-hint");
-        sharedHintRow.textContent = "Uses shared albums from your Immich account and applies any album exclusions.";
         body.appendChild(sharedRow.field);
-        body.appendChild(sharedHintRow);
         sharedAlbumsHint = el("div", "setting-hint compatibility-disabled");
         sharedAlbumsHint.textContent = "Shared albums replace the manual list while this setting is on.";
         details.insertBefore(sharedAlbumsHint, details.firstChild);
