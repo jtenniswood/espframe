@@ -52,14 +52,15 @@ bool clear_region(uint16_t *panel, int left, int top, int width, int height,
 
 PhotoFraming framing(int width, int height, PreviewLayout layout) {
   const Viewport viewport{layout.rotation};
-  if (viewport.portrait)
-    return frame_photo(width, height, viewport.width, viewport.height, layout.photo);
   const bool portrait = height > width;
+  const auto single = layout.single_mode(portrait);
+  if (viewport.portrait)
+    return frame_photo(width, height, viewport.width, viewport.height, single);
   if (layout.target == PreviewTarget::PairPane || (layout.target == PreviewTarget::RequiredPair && portrait))
     return frame_photo(width, height, portrait_pair_width, slide_height, layout.pair);
   // Retain the portrait's full image until the companion is ready so
   // either layout can choose its own crop.
-  const auto effective = layout.target == PreviewTarget::OptionalPair && portrait ? DisplayMode::Fit : layout.photo;
+  const auto effective = layout.target == PreviewTarget::OptionalPair && portrait ? DisplayMode::Fit : single;
   return frame_photo(width, height, slide_width, slide_height, effective);
 }
 
@@ -512,7 +513,7 @@ DecodedPreview::Result DecodedPreview::decode(const uint8_t *encoded, size_t len
     this->width_ = size.width;
     this->height_ = size.height;
     this->portrait_ = size.portrait;
-    this->display_mode_ = layout.photo;
+    this->display_mode_ = layout.single_mode(size.portrait);
   } else {
     heap_caps_free(this->pixels_);
     this->pixels_ = nullptr;

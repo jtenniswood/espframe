@@ -87,7 +87,7 @@ refills and the bytes transferred for each encode.
 
 Use a private test network and a directory of previews you can use for
 testing. Save the response bytes from Immich's
-`GET /api/assets/<id>/thumbnail?size=preview` as `<id>.preview` for each
+`GET /api/assets/<id>/thumbnail?size=preview&edited=true` as `<id>.preview` for each
 photo. The replay accepts upright JPEG and WebP portraits of up to 2 MiB
 and 4 megapixels. It uses the exact preview bytes and fingerprints them
 together with the playback order and metadata.
@@ -118,7 +118,7 @@ captures used the same files in the same order.
 
 ### Measure thumbnail loading and the full-preview handoff
 
-Save Immich's `GET /api/assets/<id>/thumbnail?size=thumbnail` responses in
+Save Immich's `GET /api/assets/<id>/thumbnail?size=thumbnail&edited=true` responses in
 a second directory as `<id>.preview`. Copy the same `manifest.json` to
 both directories. The replay checks the order, asset IDs and dates, then
 serves the two image sizes independently. Use the same two directories

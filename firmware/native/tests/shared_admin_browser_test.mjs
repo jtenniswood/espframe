@@ -104,10 +104,11 @@ const snapshot = {
     portrait_pairing: true,
     portrait_pairs_only: false,
     portrait_pairing_range: 'Same Day',
+    single_portrait_framing: 'Follow photo framing',
     portrait_pair_framing: 'Follow photo framing',
     portrait_pair_divider: 'Black',
     interval: '15 seconds',
-    photo_orientation: 'Any', display_mode: 'Fit', transition: 'Cross Fade', transition_speed: 'Fast',
+    photo_orientation: 'Any', display_mode: 'Fill', transition: 'Cross Fade', transition_speed: 'Fast',
     screen_rotation: '0',
     developer_features_enabled: false,
     brightness_day: 90,
@@ -118,6 +119,7 @@ const snapshot = {
     text_shadow_level: 70,
     photo_metadata_date_enabled: true,
     photo_metadata_location_enabled: true,
+    photo_metadata_location_format: 'City, Country',
     photo_metadata_date_format: 'Date Taken',
     photo_metadata_date_taken_format: '1 January, 2026',
     show_clock: true,
@@ -174,13 +176,15 @@ const browserTest = String.raw`
       await until(() => card('Backup') && card('Connection'), 'the configured admin')
 
       const click = HTMLInputElement.prototype.click
+      let metadata = { location_format: 'Country' }
       HTMLInputElement.prototype.click = function () {
         if (this.type !== 'file') return click.call(this)
         const transfer = new DataTransfer()
         transfer.items.add(new File([JSON.stringify({
           version: 3,
           connection: { immich_url: 'backup-photos.test', api_key: 'ignore-test-key' },
-          photos: { portrait_pair_framing: 'Fit' },
+          photos: { single_portrait_framing: 'Follow photo framing', portrait_pair_framing: 'Fit' },
+          metadata,
           frequency: { interval: '47 seconds' },
           screen: { brightness_day: 77, schedule_wake_timeout: 83, text_shadow_strength: 50 },
           firmware_updates: { wifi_auto_update: true },
@@ -192,11 +196,19 @@ const browserTest = String.raw`
       button(openCard('Backup'), 'Import').click()
       await until(() => document.body.textContent.includes('Backup restored successfully'), 'the backup restore')
       if (!await savedValue('immich_url', 'https://backup-photos.test/api') ||
+          !await savedValue('photo_metadata_location_format', 'Country') ||
+          !await savedValue('single_portrait_framing', 'Follow photo framing') ||
           !await savedValue('portrait_pair_framing', 'Fit') || !await savedValue('c6_auto_update', true) ||
           !await savedValue('interval', '47 seconds') || !await savedValue('brightness_day', 77) ||
           !await savedValue('schedule_wake_timeout', 83) || !await savedValue('text_shadow_level', 35)) {
         throw new Error('Backup did not restore connection, playback, display and update preferences')
       }
+      metadata = { location_format: ['City'], show_location: false }
+      button(openCard('Backup'), 'Import').click()
+      await until(() => document.body.textContent.includes('1 skipped setting'), 'invalid format warning')
+      if (!await savedValue('photo_metadata_location_format', 'Country') ||
+          !await savedValue('photo_metadata_location_enabled', false))
+        throw new Error('A malformed format changed the saved format or blocked other caption settings')
       document.body.dataset.result = 'passed'
       return
     }
@@ -347,6 +359,13 @@ const browserTest = String.raw`
     change(interval, '43')
     await until(() => savedValue('interval', '43 seconds'), 'the exact interval save')
     interval.blur()
+    const layout = openCard('Photo Display')
+    const single = field(layout, 'Single portrait framing')
+    if (single.value !== 'Follow photo framing' || single.options.length !== 2 ||
+        single.options[1].textContent !== 'Show full image') throw new Error('Incorrect single portrait framing options')
+    change(single, 'Fit')
+    await until(() => savedValue('single_portrait_framing', 'Fit'), 'single portrait framing save')
+    if (field(layout, 'Display Mode').value !== 'Fill') throw new Error('Single portrait framing changed Display Mode')
     const pairing = openCard('Portrait Pairing')
     const framing = [...pairing.querySelectorAll('select')].find(control =>
       [...control.options].some(option => option.textContent === 'Fill each half'))
@@ -361,6 +380,11 @@ const browserTest = String.raw`
     await until(() => savedValue('portrait_pair_divider', 'White'), 'portrait divider save')
 
     const displayCard = openCard('Display')
+    const locationFormat = field(displayCard, 'Location Format')
+    if (locationFormat.value !== 'City, Country' || locationFormat.options.length !== 3)
+      throw new Error('Incorrect location format choices or default')
+    change(locationFormat, 'City')
+    await until(() => savedValue('photo_metadata_location_format', 'City'), 'location format save')
     const shadow = field(displayCard, 'Text Shadow')
     const dateFormat = field(displayCard, 'Date Taken Format')
     const shadowLabel = shadow.labels[0]
@@ -528,8 +552,9 @@ const browserTest = String.raw`
     exportButton.click()
     await until(() => exported, 'the exported backup')
     const backup = await exported
-    if (backup.version !== 3 || backup.photos.portrait_pair_framing !== 'Fill' ||
+    if (backup.version !== 3 || backup.photos.single_portrait_framing !== 'Fit' || backup.photos.portrait_pair_framing !== 'Fill' ||
         backup.photos.portrait_pair_divider !== 'White' || backup.screen.text_shadow_level !== 0 ||
+        backup.metadata.show_location !== true || backup.metadata.location_format !== 'City' ||
         backup.connection.api_key !== undefined || backup.wireguard !== undefined ||
         backup.firmware_updates.wifi_auto_update !== false || backup.frequency.interval !== '43 seconds' ||
         backup.screen.brightness_day !== 87 || backup.screen.schedule_wake_timeout !== 73) {
@@ -855,14 +880,16 @@ try {
     chrome.on('close', code => code === 0 ? resolve() : reject(new Error('Chrome exited with ' + code)))
   })
   assert.equal(page.match(/data-result="([^"]*)"/)?.[1], 'passed')
-  assert.deepEqual(writes.slice(0, -2), [
+  assert.deepEqual(writes.slice(0, -3), [
     { wireguard_enabled: true },
     { wireguard_endpoint: 'vpn.example.test' },
     { wireguard_private_key: 'A'.repeat(43) + '=' },
     { interval: '30 seconds' },
     { interval: '43 seconds' },
+    { single_portrait_framing: 'Fit' },
     { portrait_pair_framing: 'Fill' },
     { portrait_pair_divider: 'White' },
+    { photo_metadata_location_format: 'City' },
     { text_shadow_level: 0 },
     { photo_source: 'Memories' },
     { photo_source: 'Custom' },
@@ -889,10 +916,13 @@ try {
     { timezone: 'Asia/Tokyo (GMT+9)' },
     { ntp_server_2: 'time.example.test' },
   ].map(values => ({ api_version: 1, reset_epoch: 2, values })))
-  assert.deepEqual(writes.slice(-2), [
+  const restored = { immich_url: 'https://backup-photos.test/api', brightness_day: 77,
+    interval: '47 seconds', schedule_wake_timeout: 83, single_portrait_framing: 'Follow photo framing',
+    portrait_pair_framing: 'Fit', c6_auto_update: true, text_shadow_level: 35 }
+  assert.deepEqual(writes.slice(-3), [
     { api_version: 1, reset_epoch: 3, values: { immich_url: 'https://setup-photos.test/api', api_key: 'setup-key' } },
-    { api_version: 1, reset_epoch: 3, values: { immich_url: 'https://backup-photos.test/api', brightness_day: 77,
-      interval: '47 seconds', schedule_wake_timeout: 83, portrait_pair_framing: 'Fit', c6_auto_update: true, text_shadow_level: 35 } },
+    { api_version: 1, reset_epoch: 3, values: { ...restored, photo_metadata_location_format: 'Country' } },
+    { api_version: 1, reset_epoch: 3, values: { ...restored, photo_metadata_location_enabled: false } },
   ])
   assert.deepEqual(deviceActions, ['reboot', 'reboot', 'customization'])
   assert.deepEqual(logPositions, [0, 1, 1, 2, 3, 0])

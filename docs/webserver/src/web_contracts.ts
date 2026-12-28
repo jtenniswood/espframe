@@ -58,9 +58,11 @@ interface ProductSetting {
 
 interface RuntimeState {
   immich_filter_support?: "unknown" | "legacy" | "structured";
+  single_portrait_framing?: string;
   portrait_pair_framing?: string;
   photo_source_mode?: string;
   album_id?: string;
+  photo_metadata_location_format?: "City, Country" | "City" | "Country";
   tz_options: string[];
   tz_labels: Record<string, string>;
   brightness: number;
