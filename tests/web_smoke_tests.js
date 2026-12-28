@@ -247,6 +247,7 @@ const scenarios = [
   { name: "screen-tone-schedule", configured: true, width: 1280, height: 900 },
   { name: "daily-settings-controls", configured: true, width: 1280, height: 900 },
   { name: "wireguard-settings", configured: true, wireguardAvailable: true, width: 1280, height: 900 },
+  { name: "wireguard-settings-legacy", configured: true, wireguardAvailable: true, width: 1280, height: 900 },
   { name: "backup-import-success", configured: true, width: 1280, height: 900, importFixture: validBackupFixture },
   { name: "backup-import-key-guidance", configured: true, apiKeyConfigured: false, width: 1280, height: 900, importFixture: validBackupFixture },
   { name: "backup-import-read-failure", configured: true, width: 1280, height: 900, importFixture: validBackupFixture, fileReadFailure: true },
@@ -477,6 +478,7 @@ function browserScriptForScenario(scenario) {
         "WireGuard: Peer Public Key": "",
         "WireGuard: Private Key": ""
       });
+      if (${JSON.stringify(scenario.name)} === "wireguard-settings") endpointValues["WireGuard: DNS Servers"] = "";
     }
     if (${JSON.stringify(!!scenario.filterCompatibilityVersion)}) {
       Object.assign(endpointValues, {
@@ -1322,6 +1324,11 @@ function smokeAssertionsForScenario(scenario) {
         }
 
         cardButton("Wireguard Vpn Settings").click();
+        if (${JSON.stringify(scenario.name)} === "wireguard-settings-legacy") {
+          if (card.textContent.includes("DNS Servers")) throw new Error("DNS controls appeared on older WireGuard firmware");
+          return;
+        }
+        if (fieldByLabel("DNS Servers").querySelector("input").maxLength !== 64) throw new Error("Incorrect DNS input length");
         // Invalid values are explained and never sent to the device.
         const rejected = [
           ["Server Address", "https://vpn.example.com", "WireGuard: Endpoint"],
@@ -1329,6 +1336,7 @@ function smokeAssertionsForScenario(scenario) {
           ["Frame Address", "300.1.1.1", "WireGuard: Address"],
           ["Network Mask", "255.0.255.0", "WireGuard: Netmask"],
           ["Allowed IPs", "192.168.88.0/33", "WireGuard: Allowed IPs"],
+          ["DNS Servers", "192.168.88.2, 127.0.0.1", "WireGuard: DNS Servers"],
           ["Server Public Key", "short", "WireGuard: Peer Public Key"]
         ];
         for (const [label, value, entity] of rejected) {
@@ -1343,6 +1351,8 @@ function smokeAssertionsForScenario(scenario) {
           ["Frame Address", "192.168.88.200", "WireGuard: Address", "192.168.88.200"],
           ["Network Mask", "255.255.255.0", "WireGuard: Netmask", "255.255.255.0"],
           ["Allowed IPs", "192.168.88.77/24", "WireGuard: Allowed IPs", "192.168.88.0/24"],
+          ["DNS Servers", " 192.168.88.002,192.168.88.3 ", "WireGuard: DNS Servers", "192.168.88.2, 192.168.88.3"],
+          ["DNS Servers", "  ", "WireGuard: DNS Servers", ""],
           ["Server Public Key", peerKey, "WireGuard: Peer Public Key", peerKey]
         ];
         for (const [label, value, entity, expected] of accepted) {
@@ -2216,7 +2226,7 @@ function smokeAssertionsForScenario(scenario) {
             }
           }
 
-          if (${JSON.stringify(scenario.name)} === "wireguard-settings") {
+          if (${JSON.stringify(!!scenario.wireguardAvailable)}) {
             await requireWireguardCard();
           }
 

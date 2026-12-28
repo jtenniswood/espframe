@@ -126,6 +126,7 @@ struct WireguardSettings {
   std::string address;
   std::string netmask{"255.255.255.255"};
   std::string allowed_ips;
+  std::string dns_servers;
   std::string peer_public_key;
   std::string private_key;
   bool operator==(const WireguardSettings &) const = default;

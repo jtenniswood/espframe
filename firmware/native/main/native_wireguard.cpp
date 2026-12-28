@@ -23,7 +23,8 @@
 namespace espframe::native {
 namespace {
 
-constexpr char tag[] = "wireguard";
+// Keep application diagnostics separate from the library's private "wireguard" logs.
+constexpr char tag[] = "wireguard-route";
 constexpr int64_t diagnostics_interval = 30'000'000;
 EspframeWireguardConfig settings;
 std::string photo_host;
@@ -33,6 +34,7 @@ wireguard_ctx_t context = ESP_WIREGUARD_CONTEXT_DEFAULT();
 std::atomic<uint32_t> desired_lease{};
 std::atomic<bool> callback_pending{};
 std::atomic<bool> stopped_live{};
+std::atomic<uint32_t> dns_revision{};
 std::atomic<bool> reply_pending{};
 uint32_t active_lease{};
 bool connected_interface{};
@@ -46,7 +48,15 @@ void publish(WireguardStatus next) {
   status = next;
 }
 
+void update_dns(bool connected) {
+  if (espframe_update_wireguard_dns(settings, connected)) {
+    dns_revision.fetch_add(1, std::memory_order_release);
+    next_diagnostic = 0;
+  }
+}
+
 void reset_interface(bool running = true) {
+  update_dns(false);
   espframe_set_wireguard_routes(nullptr, nullptr);
   if (context.netif)
     esp_wireguard_disconnect(&context);
@@ -144,6 +154,7 @@ void poll_on_core(void *) {
   }
   if (connected_interface) {
     const bool connected = esp_wireguard_peer_is_up(&context) == ESP_OK;
+    update_dns(connected);
     WireguardStatus next{.running = true, .connected = connected, .handshake_age = {}};
     time_t handshake{};
     if (esp_wireguard_latest_handshake(&context, &handshake) == ESP_OK) {
@@ -163,7 +174,7 @@ bool configure_wireguard(const WireguardSettings &saved, const std::string &immi
     return false;
   std::string error;
   if (!espframe_build_wireguard_config(saved.endpoint, saved.port, saved.address, saved.netmask, saved.allowed_ips,
-                                       saved.peer_public_key, saved.private_key, settings, error)) {
+                                       saved.peer_public_key, saved.private_key, settings, error, saved.dns_servers)) {
     ESP_LOGW(tag, "Enabled, but %s is missing or invalid; tunnel stays off", error.c_str());
     return false;
   }
@@ -210,6 +221,10 @@ WireguardSettingsReply::~WireguardSettingsReply() {
 
 bool wireguard_stopped_live() {
   return stopped_live.load(std::memory_order_acquire);
+}
+
+uint32_t wireguard_dns_revision() {
+  return dns_revision.load(std::memory_order_acquire);
 }
 
 bool wireguard_allows_admin(uint32_t station_lease, uint32_t local, uint32_t peer, std::string_view host) {

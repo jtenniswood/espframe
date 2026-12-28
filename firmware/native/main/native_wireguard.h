@@ -30,6 +30,7 @@ class WireguardSettingsReply {
 };
 
 bool wireguard_stopped_live();
+uint32_t wireguard_dns_revision();
 bool wireguard_allows_admin(uint32_t station_lease, uint32_t local, uint32_t peer, std::string_view host);
 WireguardStatus wireguard_status();
 

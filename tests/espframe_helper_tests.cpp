@@ -83,7 +83,43 @@ static void test_date_and_url_helpers() {
   assert(shifted_day == 27);
 }
 
+static void test_wireguard_dns() {
+  assert(espframe_normalize_wireguard_dns_servers(" 10.0.0.53 ") == "10.0.0.53");
+  assert(espframe_normalize_wireguard_dns_servers("192.168.001.009 ,  10.0.0.2") == "192.168.1.9, 10.0.0.2");
+  EspframeWireguardDnsServers servers{};
+  assert(espframe_parse_wireguard_dns_servers("10.0.0.1", servers) && servers[0] == 0x0a000001 && !servers[1]);
+  assert(espframe_parse_wireguard_dns_servers("  ", servers) && !servers[0] && !servers[1]);
+  for (const char *invalid : {"dns.test", "::1", "10.0.0.1/32", "10.0.0.1:53", "10.0.0.256", "0.0.0.0",
+                              "0.1.2.3", "127.0.0.1", "169.254.1.1", "224.0.0.1", "255.255.255.255",
+                              "10.0.0.1,", ",10.0.0.1", "10.0.0.1 10.0.0.2", "10.0.0.1, 10.0.0.001",
+                              "10.0.0.1, 10.0.0.2, 10.0.0.3"})
+    assert(!espframe_parse_wireguard_dns_servers(invalid, servers));
+  assert(!espframe_parse_wireguard_dns_servers(std::string(60, ' ') + "10.0.0.1", servers));
+
+  using Override = EspframeWireguardDnsOverride<uint32_t, 3>;
+  Override dns;
+  const auto equal = [](auto a, auto b) { return a == b; };
+  const Override::Servers wifi{1, 2, 3}, primary{4, 0, 0}, both{4, 5, 0};
+  auto current = wifi;
+  // Keep the Wi-Fi resolver while waiting for time and resolving the VPN endpoint.
+  assert(!dns.update(current, nullptr, equal) && current == wifi);
+  assert(dns.update(current, &primary, equal) && current == primary);
+  assert(!dns.update(current, &primary, equal));  // Don't flush cached answers on every poll.
+  assert(dns.update(current, &both, equal) && current == both);
+  assert(dns.update(current, nullptr, equal) && current == wifi);
+  assert(!dns.update(current, nullptr, equal));
+
+  // A lease renewal may overwrite individual slots, even just before disconnect.
+  assert(dns.update(current, &both, equal));
+  current[0] = 6;
+  assert(dns.update(current, &both, equal) && current == both);
+  current[1] = 7;
+  assert(dns.update(current, nullptr, equal));
+  assert((current == Override::Servers{6, 7, 3}));
+}
+
 static void test_wireguard_helpers() {
+  test_wireguard_dns();
   const std::string key = "YBk6X3pP8KjUnS4VvXG0Zk1d3b0Qn0q9yYQe2jqk0Gs=";
   const std::string peer = "n6XQ3yS2m0b5y4Vf8qkq1Qn0q9yYQe2jqk0GsYBk6X0=";
   assert(espframe_is_valid_wireguard_key(key));
@@ -148,6 +184,13 @@ static void test_wireguard_helpers() {
                                          "192.168.88.0/24", peer, key, config, error));
   assert(config.endpoint == "vpn.example.com" && config.port == 51820 && config.address == "192.168.88.200");
   assert(config.allowed_ips.size() == 1 && config.private_key == key && config.peer_public_key == peer);
+  assert(!config.dns_servers[0]);
+  assert(espframe_build_wireguard_config("vpn.example.com", 51820, "192.168.88.200", "255.255.255.0",
+                                         "192.168.88.0/24", peer, key, config, error, "192.168.88.53, 192.168.88.54"));
+  assert(config.dns_servers[0] == 0xc0a85835 && config.dns_servers[1] == 0xc0a85836);
+  assert(!espframe_build_wireguard_config("vpn.example.com", 51820, "192.168.88.200", "255.255.255.0",
+                                          "192.168.88.0/24", peer, key, config, error, "invalid"));
+  assert(error == "dns_servers");
 
   struct Case {
     const char *endpoint;
@@ -1981,7 +2024,7 @@ static void test_configuration_contract_capabilities() {
   static_assert(CONTRACT_VERSION == 2);
   static_assert(API_VERSION == 1);
   static_assert(SETTING_COUNT == 59);
-  static_assert(CONFIGURATION_FIELD_COUNT == 88);
+  static_assert(CONFIGURATION_FIELD_COUNT == 89);
   bool has_language = false;
   bool has_progress_ring = false;
   int wireguard_fields = 0;
@@ -2004,7 +2047,7 @@ static void test_configuration_contract_capabilities() {
   }
   assert(has_language);
   assert(has_progress_ring);
-  assert(wireguard_fields == 8);
+  assert(wireguard_fields == 9);
   assert(private_key_is_secret);
   assert(std::string(CAPABILITIES_PATH) == "/espframe/api/v1/capabilities");
   assert(std::string(CONFIGURATION_PATH) == "/espframe/api/v1/configuration");
