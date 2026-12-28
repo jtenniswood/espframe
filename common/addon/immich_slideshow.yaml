@@ -1097,8 +1097,10 @@ script:
             if (id(photo_metadata_location_enabled).state && !display.location.empty()) {
               location_text = display.location;
             }
-            if (id(photo_metadata_album_enabled).state && id(immich_albums_enabled).state &&
-                display.filter_display_album_ids == id(immich_album_ids).state) {
+            const bool shared = id(immich_shared_albums_only).state;
+            const auto &active_albums = shared ? id(immich_shared_album_ids_csv) : id(immich_album_ids).state;
+            if (id(photo_metadata_album_enabled).state && (shared || id(immich_albums_enabled).state) &&
+                display.filter_display_album_ids == active_albums) {
               album_text = display.album;
             }
             if (id(photo_metadata_date_enabled).state) {

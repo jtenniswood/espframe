@@ -88,6 +88,8 @@ void ImmichSource::apply_photo_settings(PhotoFeedSettings feed, std::optional<Sl
   this->selection_ = std::move(feed);
   if (!first_slide)
     return;
+  this->resolved_shared_filters_.reset();
+  this->next_shared_albums_fetch_us_ = 0;
   this->history_.start_at(*first_slide);
   this->pending_.clear();
   this->pending_is_paged_ = this->pending_has_next_page_ = false;
@@ -181,12 +183,47 @@ bool ImmichSource::select_search_api_(PhotoSourceMode mode) {
   return true;
 }
 
+bool ImmichSource::resolve_shared_albums_(const PhotoFilters &filters) {
+  if (this->resolved_shared_filters_)
+    return true;
+  const auto now = esp_timer_get_time();
+  if (now < this->next_shared_albums_fetch_us_)
+    return false;
+
+  // Use the photo buffer, with room for album ownership and sharing metadata.
+  size_t length;
+  const int status = this->fetch_("/albums?isShared=true", {}, photo_capacity, length);
+  if (cancelled_)
+    return false;
+  this->next_shared_albums_fetch_us_ = now + 30'000'000;
+  auto ids = status == 200
+                 ? parse_shared_album_ids({reinterpret_cast<const char *>(this->encoded_), length})
+                 : std::nullopt;
+  if (!ids) {
+    ESP_LOGW(tag, "Shared album list unavailable (%d)", status);
+    this->source_status_ = PhotoSourceStatus::FiltersUnavailable;
+    return false;
+  }
+  if (ids->empty()) {
+    this->source_status_ = PhotoSourceStatus::NoPhotos;
+    return false;
+  }
+
+  this->resolved_shared_filters_ = filters;
+  auto &criteria = this->resolved_shared_filters_->criteria;
+  criteria.albums_enabled = true;
+  criteria.album_ids = std::move(*ids);
+  criteria.album_matching = "Any selected album";
+  ESP_LOGI(tag, "Shared albums refreshed (%zu IDs)", (criteria.album_ids.size() + 1) / 37);
+  return true;
+}
+
 std::vector<ImmichPhoto> ImmichSource::search_(const PhotoSource &source,
                                               std::optional<std::chrono::sys_days> local_day,
                                               std::optional<int64_t> pairing_deadline_us) {
   const bool pairing = pairing_deadline_us.has_value();
   const bool custom = source.mode == PhotoSourceMode::Custom;
-  const auto &filters = this->feed_().photo_filters;
+  const auto &saved_filters = this->feed_().photo_filters;
   if (!pairing)
     this->pending_has_next_page_ = false;
   if (!online_())
@@ -198,6 +235,11 @@ std::vector<ImmichPhoto> ImmichSource::search_(const PhotoSource &source,
       this->source_status_ = PhotoSourceStatus::FiltersUnavailable;
     return {};
   }
+
+  const bool shared = custom && saved_filters.criteria.shared_albums_only;
+  if (shared && (pairing ? !this->resolved_shared_filters_ : !this->resolve_shared_albums_(saved_filters)))
+    return {};
+  const auto &filters = shared ? *this->resolved_shared_filters_ : saved_filters;
 
   if (custom && !pairing) {
     const auto availability = photo_filter_status(filters, this->search_api_);
@@ -588,8 +630,13 @@ const std::string &ImmichSource::caption_album_ids_() const {
     return empty;
   if (feed.photo_source.mode == PhotoSourceMode::Album)
     return feed.photo_source.album_id;
-  if (feed.photo_source.mode == PhotoSourceMode::Custom && feed.photo_filters.criteria.albums_enabled)
-    return feed.photo_filters.criteria.album_ids;
+  if (feed.photo_source.mode == PhotoSourceMode::Custom) {
+    const auto &criteria = feed.photo_filters.criteria;
+    if (criteria.shared_albums_only)
+      return this->resolved_shared_filters_ ? this->resolved_shared_filters_->criteria.album_ids : empty;
+    if (criteria.albums_enabled)
+      return criteria.album_ids;
+  }
   return empty;
 }
 

@@ -95,7 +95,7 @@ void jpeg_progress(j_common_ptr info) {
 
 Decode read_jpeg(jpeg_decompress_struct &decoder, JpegCallbacks &callbacks, const uint8_t *encoded,
                  size_t length, uint16_t *&pixels, PhotoFraming &size, PreviewLayout layout,
-                 P4JpegDecoder *hardware, bool &accelerated, PreparationCheckpoint checkpoint,
+                 P4JpegDecoder *hardware, bool &accelerated,
                  PhotoOrientation orientation, PreviewInfo &info) {
   if (const int status = setjmp(callbacks.escape); status != 0) {
     if (status == jpeg_cancelled)
@@ -104,6 +104,7 @@ Decode read_jpeg(jpeg_decompress_struct &decoder, JpegCallbacks &callbacks, cons
     return callbacks.manager.msg_code == JERR_OUT_OF_MEMORY ? Decode::NoMemory : Decode::Invalid;
   }
 
+  const auto &checkpoint = callbacks.checkpoint;
   jpeg_create_decompress(&decoder);
   jpeg_mem_src(&decoder, encoded, length);
   if (jpeg_read_header(&decoder, TRUE) != JPEG_HEADER_OK)
@@ -150,7 +151,6 @@ Decode read_jpeg(jpeg_decompress_struct &decoder, JpegCallbacks &callbacks, cons
   // progress hook lets a swipe pause or cancel between MCU rows.
   const bool multiple_scans = jpeg_has_multiple_scans(&decoder);
   if (checkpoint.proceed && multiple_scans) {
-    callbacks.checkpoint = checkpoint;
     callbacks.progress.progress_monitor = jpeg_progress;
     decoder.progress = &callbacks.progress;
   }
@@ -282,8 +282,9 @@ Decode decode_jpeg(const uint8_t *encoded, size_t length, uint16_t *&pixels, Pho
   decoder.err = jpeg_std_error(&callbacks.manager);
   callbacks.manager.error_exit = jpeg_failure;
   callbacks.manager.emit_message = jpeg_message;
+  callbacks.checkpoint = checkpoint;
   const auto result = read_jpeg(decoder, callbacks, encoded, length, pixels, size, layout, hardware, accelerated,
-                                checkpoint, orientation, info);
+                                orientation, info);
   jpeg_destroy_decompress(&decoder);
   return result;
 }
