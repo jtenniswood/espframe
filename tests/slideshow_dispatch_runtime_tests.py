@@ -51,6 +51,12 @@ def main():
       dispatch_require(!dispatch_response_active, "asset request unwound the search response");
       id(tag_request_count)++;
     '''})
+    # Run the production debounce and eligibility checks without contacting Immich.
+    album = next(script for script in api['script'] if script['id'] == 'immich_fetch_display_album')
+    lookup = album['then'][-1]['if']
+    lookup['condition']['lambda'] = lookup['condition']['lambda'].replace(
+        'wifi::global_wifi_component->is_connected()', 'id(test_wifi_connected)')
+    lookup['then'] = [{'lambda': 'id(album_request_count)++;'}]
     actions = [
         {'delay': '100ms'},
         {'lambda': '''
@@ -163,6 +169,56 @@ def main():
         {'lambda': '''
           dispatch_require(id(immich_display_current).calls == 1, "single decode presents its slot");
           dispatch_require(id(immich_display_portrait_pair).calls == 1, "companion decode presents the pair");
+          auto &state = id(espframe_core).slideshow().state();
+          state.active_slot_displayed = true;
+          state.current_display.asset_id = "photo";
+          state.current_display.filter_display_album_ids = "album";
+          id(immich_album_ids).state = "album";
+          id(immich_url).state = "https://example.test";
+          id(immich_api_key_value) = "test";
+          id(test_wifi_connected) = true;
+          id(immich_albums_enabled).state = true;
+          id(immich_fetch_display_album).execute("photo", "album", 0);
+        '''},
+        {'delay': '450ms'},
+        {'lambda': '''
+          dispatch_require(id(album_request_count) == 0, "disabled captions do not fetch albums");
+          id(photo_metadata_album_enabled).state = true;
+          id(immich_fetch_display_album).execute("photo", "album", 0);
+          id(immich_request_state).photo_source_generation++;
+        '''},
+        {'delay': '450ms'},
+        {'lambda': '''
+          dispatch_require(id(album_request_count) == 0, "filter changes cancel a pending album lookup");
+          id(immich_fetch_display_album).execute("old", "album", 1);
+          id(immich_fetch_display_album).execute("photo", "album", 1);
+          dispatch_require(id(album_request_count) == 0, "album lookup is deferred until after display");
+        '''},
+        {'delay': '450ms'},
+        {'lambda': '''
+          dispatch_require(id(album_request_count) == 1, "only the visible photo needs an album lookup");
+          id(espframe_core).slideshow().state().current_display.album_lookup_complete = true;
+          id(immich_fetch_display_album).execute("photo", "album", 1);
+        '''},
+        {'delay': '450ms'},
+        {'lambda': '''
+          dispatch_require(id(album_request_count) == 1, "cached captions do not fetch albums");
+          auto &display = id(espframe_core).slideshow().state().current_display;
+          display.album_lookup_complete = false;
+          id(immich_shared_albums_only).state = true;
+          id(immich_shared_album_ids_csv) = "shared";
+          id(immich_fetch_display_album).execute("photo", "album", 1);
+        '''},
+        {'delay': '450ms'},
+        {'lambda': '''
+          dispatch_require(id(album_request_count) == 1, "shared mode ignores an old manual album selection");
+          id(immich_albums_enabled).state = false;
+          id(espframe_core).slideshow().state().current_display.filter_display_album_ids = "shared";
+          id(immich_fetch_display_album).execute("photo", "shared", 1);
+        '''},
+        {'delay': '450ms'},
+        {'lambda': '''
+          dispatch_require(id(album_request_count) == 2, "shared mode fetches captions with the manual filter off");
           std::puts("Slideshow dispatch runtime tests passed");
           std::exit(0);
         '''},
@@ -177,12 +233,20 @@ def main():
         'host': {}, 'logger': {'level': 'INFO'}, 'json': {},
         'globals': [{'id': 'espframe_core', 'type': 'DispatchTestCore'},
                     {'id': 'immich_request_state', 'type': 'DispatchTestRequestState'},
+                    {'id': 'album_request_count', 'type': 'int', 'initial_value': '0'},
+                    {'id': 'immich_album_ids', 'type': 'DispatchTestText'},
+                    {'id': 'immich_url', 'type': 'DispatchTestText'},
+                    {'id': 'immich_api_key_value', 'type': 'std::string'},
+                    {'id': 'photo_metadata_album_enabled', 'type': 'DispatchTestEndpoint'},
+                    {'id': 'immich_albums_enabled', 'type': 'DispatchTestEndpoint'},
+                    {'id': 'immich_shared_albums_only', 'type': 'DispatchTestEndpoint'},
+                    {'id': 'immich_shared_album_ids_csv', 'type': 'std::string'},
                     {'id': 'tag_request_count', 'type': 'int', 'initial_value': '0'},
                     {'id': 'photo_fetch_count', 'type': 'int', 'initial_value': '0'},
                     {'id': 'test_wifi_connected', 'type': 'bool', 'initial_value': 'true'},
                     {'id': 'photo_source_menu_open', 'type': 'bool', 'initial_value': 'false'}] +
                    [{'id': name, 'type': 'DispatchTestEndpoint'} for name in endpoints],
-        'script': [dispatch, tag_scope, fetch, *deferred, *callbacks],
+        'script': [dispatch, tag_scope, album, fetch, *deferred, *callbacks],
     }
     CACHE.mkdir(parents=True, exist_ok=True)
     config_path = CACHE / 'runtime.yaml'

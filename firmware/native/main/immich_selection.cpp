@@ -241,7 +241,7 @@ PhotoSearchRequest make_photo_search(size_t count, const PhotoSource &source, Im
 
   const bool structured = api == ImmichSearchApi::Structured;
   const bool paged = cycle || (album && !structured);
-  PhotoSearchRequest request{paged ? "/search/metadata" : "/search/random", "{", paged, dates};
+  PhotoSearchRequest request{paged ? "/search/metadata" : "/search/random", "{", paged, dates, album};
   if (!structured)
     request.body += "\"type\":\"IMAGE\",\"visibility\":\"timeline\",";
   request.body += "\"size\":" + std::to_string(count);
@@ -343,10 +343,11 @@ PhotoSearchRequest make_filtered_photo_search(size_t count, const PhotoFilters &
   if (dates.through)
     criteria.taken_before = iso_day(*dates.through + std::chrono::days(1)) + "T23:59:59.999Z";
   const bool paged = cycle || photo_filter_uses_metadata(branch, api);
+  const bool albums = !branch.album_ids.empty() || (criteria.albums_enabled && !criteria.excluded_album_ids.empty());
   return {paged ? "/search/metadata" : "/search/random",
           build_immich_filter_search_body(criteria, branch, filter_generation(api), count, false, paged, page,
                                           std::string(cursor), local_day.has_value() || with_location),
-          paged, dates};
+          paged, dates, albums};
 }
 
 PhotoSearchResult parse_photo_search(std::string_view json, size_t limit, bool paged, bool favorites_only,
@@ -411,6 +412,19 @@ PhotoSearchResult parse_photo_search(std::string_view json, size_t limit, bool p
     return {};
   result.valid = true;
   return result;
+}
+
+std::optional<std::string> parse_photo_album_names(std::string_view json, const std::string &album_ids) {
+  const auto albums = parse_json(json);
+  if (!cJSON_IsArray(albums.get()))
+    return std::nullopt;
+  std::string names;
+  const cJSON *album;
+  cJSON_ArrayForEach(album, albums.get()) {
+    if (!append_immich_album_name(names, album_ids, get_text(album, "id"), get_text(album, "albumName")))
+      break;
+  }
+  return names;
 }
 
 std::optional<ImmichPhoto> parse_photo_asset(std::string_view json) {

@@ -94,6 +94,7 @@ void ImmichSource::apply_photo_settings(PhotoFeedSettings feed, std::optional<Sl
   this->pending_.clear();
   this->pending_is_paged_ = this->pending_has_next_page_ = false;
   this->album_pages_.clear();
+  this->rejected_album_searches_ = {};
   this->cycle_.reset();
   this->filter_branch_ = {};
   this->next_filter_group_ = this->next_filter_album_ = 0;
@@ -107,6 +108,7 @@ void ImmichSource::apply_photo_settings(PhotoFeedSettings feed, std::optional<Sl
 
 void ImmichSource::reset_transfers_() {
   http_.reset();
+  rejected_album_searches_ = {};
   prepared_http_.reset();
   prefetch_.cancel();
   if (++prefetch_connection_ == 0)
@@ -296,6 +298,10 @@ std::vector<ImmichPhoto> ImmichSource::search_(const PhotoSource &source,
   auto request = make_request(with_exif);
   if (request.path.empty())
     return {};
+  if (!pairing && rejected_album_searches_.delayed(request, esp_timer_get_time())) {
+    source_status_ = PhotoSourceStatus::FiltersUnavailable;
+    return {};
+  }
   size_t length;
   int status = this->fetch_(request.path, request.body, search_capacity, length, pairing_deadline_us.value_or(0),
                             !pairing || this->feed_().requires_portrait_pair());
@@ -309,19 +315,26 @@ std::vector<ImmichPhoto> ImmichSource::search_(const PhotoSource &source,
       *album_page = {1, count};
       page = 1;
     }
-    request = make_request(with_exif);
-    status = this->fetch_(request.path, request.body, search_capacity, length);
+    auto smaller = make_request(with_exif);
+    status = this->fetch_(smaller.path, smaller.body, search_capacity, length);
+    // Only paged searches keep the smaller size after a failed retry.
+    if (album_page)
+      request = std::move(smaller);
   }
   if (!pairing && with_exif && (status == 400 || status == 413)) {
-    request = make_request(false);
-    status = this->fetch_(request.path, request.body, search_capacity, length);
+    const auto without_exif = make_request(false);
+    status = this->fetch_(without_exif.path, without_exif.body, search_capacity, length);
   }
   if (status != 200) {
     if constexpr (SWIPE_TRIAL_IMMICH)
       record_live_trial_search(pairing, status, 0);
     if (!pairing) {
-      ESP_LOGW(tag, "Photo search failed (%d)", status);
-      if (custom)
+      const bool rejected = !cancelled_ && rejected_album_searches_.remember(request, status, esp_timer_get_time());
+      if (rejected)
+        ESP_LOGW(tag, "Photo search failed (400). Check the selected albums and their access in Immich. Retrying in 30s");
+      else
+        ESP_LOGW(tag, "Photo search failed (%d)", status);
+      if (custom || rejected)
         this->source_status_ = PhotoSourceStatus::FiltersUnavailable;
     }
     return {};
@@ -605,9 +618,41 @@ void ImmichSource::discard_candidate_(const AssetId &id) {
   std::erase_if(this->memory_pool_, matches);
 }
 
-bool ImmichSource::needs_caption_details_(const PhotoMetadata &metadata) const {
+bool ImmichSource::needs_caption_exif_(const PhotoMetadata &metadata) const {
   const auto &captions = this->feed_().metadata;
   return !metadata.location_known && (captions.show_location || (captions.show_date && !metadata.capture_day));
+}
+
+const std::string &ImmichSource::caption_album_ids_() const {
+  static const std::string empty;
+  const auto &feed = this->feed_();
+  if (!feed.metadata.show_album)
+    return empty;
+  if (feed.photo_source.mode == PhotoSourceMode::Album)
+    return feed.photo_source.album_id;
+  if (feed.photo_source.mode == PhotoSourceMode::Custom) {
+    const auto &criteria = feed.photo_filters.criteria;
+    if (criteria.shared_albums_only)
+      return this->resolved_shared_filters_ ? this->resolved_shared_filters_->criteria.album_ids : empty;
+    if (criteria.albums_enabled)
+      return criteria.album_ids;
+  }
+  return empty;
+}
+
+bool ImmichSource::complete_caption_album_(PhotoSlide &frame) {
+  const auto &album_ids = this->caption_album_ids_();
+  if (frame.metadata.album_names || album_ids.empty() || cancelled_ || !allocate_download_())
+    return false;
+  size_t length = 0;
+  const auto path = std::string("/albums?assetId=") + frame.primary.data();
+  if (this->fetch_(path, {}, 32 * 1024, length, esp_timer_get_time() + 900'000, false) != 200 || cancelled_)
+    return false;
+  auto names = parse_photo_album_names({reinterpret_cast<const char *>(this->encoded_), length}, album_ids);
+  if (!names || cancelled_)
+    return false;
+  frame.metadata.album_names = std::move(names);
+  return true;
 }
 
 bool ImmichSource::complete_caption_details_(PhotoSlide &frame) {
@@ -934,7 +979,8 @@ void ImmichSource::describe_slide_(PendingPresentation &presentation, const Phot
                                                {date_atlas, static_cast<size_t>(date_atlas_end - date_atlas)},
                                                metadata, captions, show_clock, local, rotation);
   presentation.caption_time = captions.needs_time() && !local && metadata.capture_day.has_value();
-  presentation.caption_details = needs_caption_details_(metadata);
+  presentation.caption_details = needs_caption_exif_(metadata) ||
+                                 (!metadata.album_names && !caption_album_ids_().empty());
 }
 
 void ImmichSource::describe_cached_caption_(PendingPresentation &presentation, const PhotoMetadata &metadata,
@@ -969,19 +1015,19 @@ ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *pa
   auto *existing = this->history_.find(slide);
   const bool remembered = existing != nullptr && existing->primary[0] != '\0';
   if (preparation == Preparation::CaptionOnly) {
-    // The display already owns the photo. A caption request has no destination
-    // pixels, even when an interrupted request already populated the history.
+    // Enrich the history entry while the displayed slide keeps its pixel buffer.
     if (!remembered)
       return PrepareResult::NextCandidate;
-    if (this->needs_caption_details_(existing->metadata)) {
-      const bool changed = this->complete_caption_details_(*existing);
-      if (this->cancelled_)
-        return PrepareResult::Retry;
-      if (!changed)
-        return PrepareResult::NextCandidate;
-    }
+    const bool needs_exif = needs_caption_exif_(existing->metadata);
+    const bool needs_album = !existing->metadata.album_names && !caption_album_ids_().empty();
+    const bool updated_exif = needs_exif && complete_caption_details_(*existing);
+    const bool updated_album = needs_album && complete_caption_album_(*existing);
+    if (cancelled_)
+      return PrepareResult::Retry;
+    if ((needs_exif || needs_album) && !updated_exif && !updated_album)
+      return PrepareResult::NextCandidate;
     describe_cached_caption_(presentation, existing->metadata, rotation);
-    return this->cancelled_ ? PrepareResult::Retry : PrepareResult::Ready;
+    return PrepareResult::Ready;
   }
   if (replacement && !remembered)
     return PrepareResult::NextCandidate;
@@ -1213,7 +1259,7 @@ ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *pa
   const bool paired = frame.companion[0] != '\0';
   const bool fill_edges_match = !trial_replay_pair_fill || !new_position || !paired ||
                                 replay_pair_fills_panes(panel, this->rotation_);
-  if (replacement && !refining && !rotating && needs_caption_details_(frame.metadata))
+  if (replacement && !refining && !rotating && needs_caption_exif_(frame.metadata))
     this->complete_caption_details_(frame);
   const auto &captions = this->feed_().metadata;
   const auto &tone = this->feed_().tone;

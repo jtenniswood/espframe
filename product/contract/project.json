@@ -206,6 +206,7 @@
       "portrait_pairing_range",
       "portrait_pairs_only",
       "display_mode",
+      "show_album",
       "transition",
       "transition_speed"
     ],
@@ -291,6 +292,7 @@
       "portrait_pairing_range": "portrait_pairing_range",
       "portrait_pairs_only": "portrait_pairs_only",
       "display_mode": "display_mode",
+      "show_album": "photo_metadata_album_enabled",
       "transition": "transition",
       "transition_speed": "transition_speed"
     },
@@ -357,6 +359,7 @@
       "tests/fixtures/compat/espframe-config-v3-device-language.json",
       "tests/fixtures/compat/espframe-config-v3-brightness-transitions.json",
       "tests/fixtures/compat/espframe-config-v3-slideshow-progress-ring.json",
+      "tests/fixtures/compat/espframe-config-v3-album-caption.json",
       "tests/fixtures/compat/espframe-config-v1-malformed-noncritical-values.json"
     ],
     "rejected_fields": [
@@ -757,6 +760,7 @@
       "settings": [
         "photo_metadata_date_enabled",
         "photo_metadata_location_enabled",
+        "photo_metadata_album_enabled",
         "photo_metadata_date_format",
         "photo_metadata_date_taken_format"
       ],
@@ -1384,6 +1388,7 @@
         "settings": [
           "photo_metadata_location_enabled",
           "photo_metadata_date_enabled",
+          "photo_metadata_album_enabled",
           "photo_metadata_date_format",
           "photo_metadata_date_taken_format"
         ]
@@ -1453,7 +1458,8 @@
   "portrait_pairing_rotation_behavior": "disabled while the screen is in portrait rotation",
   "metadata_overlay_fields": [
     "Date",
-    "Location"
+    "Location",
+    "Album"
   ],
   "favicon": "favicon.svg",
   "npm_package_name": "immich-frame",
@@ -1861,6 +1867,7 @@
     "portrait_pairs_only": {},
     "photo_metadata_date_enabled": {},
     "photo_metadata_location_enabled": {},
+    "photo_metadata_album_enabled": {},
     "device_language": {}
   },
   "generated_firmware_deferred_setting_fields": [],

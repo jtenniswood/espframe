@@ -52,7 +52,12 @@ struct PortraitBufferBindings {
 inline bool dispatch_response_active = false;
 inline std::vector<int> dispatch_order;
 
+struct DispatchTestText {
+  std::string state;
+};
+
 struct DispatchTestRequestState {
+  uint32_t photo_source_generation = 0;
   bool current = true;
   bool pending = true;
   int filter_scope_slot = 0;
