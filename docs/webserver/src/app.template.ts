@@ -227,6 +227,7 @@ import { diagnosticTools } from "./native_diagnostics";
     "photo_source",
     "album_order",
     "albums_enabled",
+    "shared_albums_only",
     "people_enabled",
     "tags_enabled",
     "favorites_enabled",

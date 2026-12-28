@@ -203,6 +203,22 @@ def main():
         {'delay': '450ms'},
         {'lambda': '''
           dispatch_require(id(album_request_count) == 1, "cached captions do not fetch albums");
+          auto &display = id(espframe_core).slideshow().state().current_display;
+          display.album_lookup_complete = false;
+          id(immich_shared_albums_only).state = true;
+          id(immich_shared_album_ids_csv) = "shared";
+          id(immich_fetch_display_album).execute("photo", "album", 1);
+        '''},
+        {'delay': '450ms'},
+        {'lambda': '''
+          dispatch_require(id(album_request_count) == 1, "shared mode ignores an old manual album selection");
+          id(immich_albums_enabled).state = false;
+          id(espframe_core).slideshow().state().current_display.filter_display_album_ids = "shared";
+          id(immich_fetch_display_album).execute("photo", "shared", 1);
+        '''},
+        {'delay': '450ms'},
+        {'lambda': '''
+          dispatch_require(id(album_request_count) == 2, "shared mode fetches captions with the manual filter off");
           std::puts("Slideshow dispatch runtime tests passed");
           std::exit(0);
         '''},
@@ -223,6 +239,8 @@ def main():
                     {'id': 'immich_api_key_value', 'type': 'std::string'},
                     {'id': 'photo_metadata_album_enabled', 'type': 'DispatchTestEndpoint'},
                     {'id': 'immich_albums_enabled', 'type': 'DispatchTestEndpoint'},
+                    {'id': 'immich_shared_albums_only', 'type': 'DispatchTestEndpoint'},
+                    {'id': 'immich_shared_album_ids_csv', 'type': 'std::string'},
                     {'id': 'tag_request_count', 'type': 'int', 'initial_value': '0'},
                     {'id': 'photo_fetch_count', 'type': 'int', 'initial_value': '0'},
                     {'id': 'test_wifi_connected', 'type': 'bool', 'initial_value': 'true'},

@@ -2771,17 +2771,50 @@ def test_firmware_workflows_copy_sources_into_isolated_docker() -> None:
         assert '-v "${PWD}:${ESPHOME_CONFIG_MOUNT}"' not in workflow_text
 
 
-def test_release_full_checkouts_restore_files_omitted_by_sparse_jobs() -> None:
-    workflow_name = "release.yml"
+def test_native_ci_transfers_sources_without_runner_bind_mounts() -> None:
+    workflow = (ROOT / ".github" / "workflows" / "native-swipe.yml").read_text()
+    script = (ROOT / "scripts" / "native_ci_docker.sh").read_text()
+    assert "docker run" not in workflow
+    assert workflow.count("bash scripts/native_ci_docker.sh") == 8
+    assert "'scripts/native_ci_docker.sh'" in workflow
+    assert 'docker create --volume /workspace --workdir /workspace' in script
+    assert 'git archive HEAD | docker cp - "$container:/workspace"' in script
+    assert 'docker cp "$container:/workspace/$output" "$output_dir/"' in script
+    assert 'docker rm -fv "$container"' in script
+
+
+def test_native_browser_installer_uses_the_hosted_chrome_runner() -> None:
+    workflow_name = "native-swipe.yml"
     workflow = (ROOT / ".github" / "workflows" / workflow_name).read_text()
     errors: list[str] = []
-    for job in ("release-notes", "build-firmware", "assemble-candidate"):
-        block = workflow_job_block(workflow, job, workflow_name, errors)
-        checkout, restore, *_ = workflow_job_step_blocks(block)
-        assert workflow_step_uses(checkout) == "actions/checkout@v7"
-        assert workflow_step_run(restore) == (
-            "git restore --source=HEAD --worktree --ignore-skip-worktree-bits -- ."
-        )
+    job = workflow_job_block(workflow, "browser-installer", workflow_name, errors)
+    assert workflow_job_runs_on(job) == "ubuntu-latest"
+    assert errors == []
+
+
+def test_full_self_hosted_checkouts_restore_files_omitted_by_sparse_jobs() -> None:
+    full_checkout_jobs = {
+        "release.yml": ("release-notes", "build-firmware", "assemble-candidate"),
+        "native-swipe.yml": (
+            "home-assistant",
+            "prepared-slides",
+            "linked-scanout",
+            "build",
+            "native-ota-test",
+            "esphome-v1-trial",
+            "esphome-v1-live-trial",
+        ),
+    }
+    errors: list[str] = []
+    for workflow_name, jobs in full_checkout_jobs.items():
+        workflow = (ROOT / ".github" / "workflows" / workflow_name).read_text()
+        for job in jobs:
+            block = workflow_job_block(workflow, job, workflow_name, errors)
+            checkout, restore, *_ = workflow_job_step_blocks(block)
+            assert workflow_step_uses(checkout) == "actions/checkout@v7", (workflow_name, job)
+            assert workflow_step_run(restore) == (
+                "git restore --source=HEAD --worktree --ignore-skip-worktree-bits -- ."
+            ), (workflow_name, job)
     assert errors == []
 
 

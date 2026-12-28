@@ -1176,12 +1176,14 @@ script:
           condition:
             lambda: |-
               const auto &state = id(espframe_core).slideshow().state();
-              return id(photo_metadata_album_enabled).state && id(immich_albums_enabled).state &&
+              const bool shared = id(immich_shared_albums_only).state;
+              const auto &active_albums = shared ? id(immich_shared_album_ids_csv) : id(immich_album_ids).state;
+              return id(photo_metadata_album_enabled).state && (shared || id(immich_albums_enabled).state) &&
                 state.active_slot_displayed && !state.current_display.album_lookup_complete &&
                 state.current_display.asset_id == asset_id &&
                 state.current_display.filter_display_album_ids == album_ids &&
                 source_generation == id(immich_request_state).photo_source_generation &&
-                !album_ids.empty() && album_ids == id(immich_album_ids).state &&
+                !album_ids.empty() && album_ids == active_albums &&
                 !asset_id.empty() && !id(immich_api_key_value).empty() &&
                 !id(immich_url).state.empty() && wifi::global_wifi_component->is_connected();
           then:
@@ -1199,8 +1201,10 @@ script:
                     - lambda: |-
                         auto &state = id(espframe_core).slideshow().state();
                         auto &display = state.current_display;
-                        if (!id(photo_metadata_album_enabled).state || !id(immich_albums_enabled).state ||
-                            album_ids != id(immich_album_ids).state ||
+                        const bool shared = id(immich_shared_albums_only).state;
+                        const auto &active_albums = shared ? id(immich_shared_album_ids_csv) : id(immich_album_ids).state;
+                        if (!id(photo_metadata_album_enabled).state || (!shared && !id(immich_albums_enabled).state) ||
+                            album_ids != active_albums ||
                             !state.active_slot_displayed || display.asset_id != asset_id ||
                             display.filter_display_album_ids != album_ids ||
                             source_generation != id(immich_request_state).photo_source_generation) {
