@@ -292,6 +292,55 @@ void verify_setup_preferences() {
   assert(settings.read() && settings.display_mode == DisplayMode::Fit);
 }
 
+void verify_diagnostics() {
+  using namespace espframe::native;
+  using Json = std::unique_ptr<cJSON, decltype(&cJSON_Delete)>;
+  stored_blobs.clear();
+  stored = {{"settings_v1", R"({"ssid":"Photo Lab","password":"","immich_url":"","immich_key":""})"}};
+  Settings settings;
+  const auto check = [&](bool enabled) {
+    assert(settings.read() && settings.diagnostics_enabled == enabled);
+    const Json snapshot(configuration_snapshot(settings), cJSON_Delete);
+    const auto *values = cJSON_GetObjectItemCaseSensitive(snapshot.get(), "values");
+    const auto *flag = cJSON_GetObjectItemCaseSensitive(values, "diagnostics_enabled");
+    assert(cJSON_IsBool(flag) && cJSON_IsTrue(flag) == enabled);
+  };
+  check(false);
+  constexpr char enable[] = R"({"values":{"diagnostics_enabled":true}})";
+  assert(update_configuration(R"({"values":{"diagnostics_enabled":"true"}})").error);
+  assert(update_configuration(R"({"values":{"diagnostics_enabled":true,"diagnostics_enabled":false}})").error);
+  assert(update_configuration(R"({"values":{"diagnostics_enabled":true,"brightness_day":1}})").error);
+  assert(!Settings::save_playback(R"({"immich_url":"","diagnostics_enabled":true})"));
+  assert(!Settings::save(R"({"immich_url":"http://photos.test","immich_key":"key","diagnostics_enabled":true})"));
+  fail_commit = true;
+  const auto failed = update_configuration(enable);
+  assert(failed.error && !failed.diagnostics_enabled);
+  fail_commit = false;
+  check(false);
+
+  const auto enabled = update_configuration(enable);
+  assert(!enabled.error && enabled.updated == 1 && !enabled.restart_required && enabled.diagnostics_enabled == true);
+  const auto revision = Settings::storage_revision();
+  assert(update_configuration(enable).diagnostics_enabled == true && Settings::storage_revision() == revision);
+  check(true);
+  assert(Settings::save(R"({"immich_url":"http://photos.test","immich_key":"key"})"));
+  const auto brightness = update_configuration(R"({"values":{"brightness_day":75}})");
+  assert(!brightness.error && !brightness.diagnostics_enabled);
+  check(true);
+  const Json playback(cJSON_CreateObject(), cJSON_Delete);
+  assert(settings.add_playback_fields(playback.get()) && !cJSON_HasObjectItem(playback.get(), "diagnostics_enabled"));
+  const auto disabled = update_configuration(R"({"values":{"diagnostics_enabled":false}})");
+  assert(!disabled.error && !disabled.restart_required && disabled.diagnostics_enabled == false);
+  check(false);
+  assert(settings.brightness_day == 75 && settings.immich_key == "key");
+  for (const auto mode : {ResetMode::Customization, ResetMode::Factory}) {
+    assert(!update_configuration(enable).error);
+    check(true);
+    assert(Settings::reset(mode));
+    check(false);
+  }
+}
+
 void verify_stock_pairing_migration() {
   using namespace espframe::native;
   using Result = Settings::UsbSaveResult;
@@ -1808,6 +1857,7 @@ int main() {
 
   verify_stock_pairing_migration();
   verify_stock_connection_migration();
+  verify_diagnostics();
   verify_setup_preferences();
 
   assert(Settings::save(R"({"immich_url":"http://photos.test","immich_key":"wifi-key","web_password":"wifi-settings",

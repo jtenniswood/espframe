@@ -11,6 +11,7 @@ class FrameSlots {
   explicit FrameSlots(unsigned count = 2) : count_(count) {}
   bool can_pin() const { return count_ == 3; }
   bool queued() const { return pending_ != none; }
+  unsigned presented() const { return queued() ? none : front_; }
 
   // A partial redraw is safe only on a buffer previously submitted for
   // the current scene. A zoom worker can overwrite a slot without a submit.

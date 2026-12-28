@@ -470,6 +470,88 @@
     });
   }
 
+  // docs/webserver/src/native_diagnostics.ts
+  async function E2(t, i) {
+    var s4;
+    const o2 = await fetch("/espframe/api/v1/diagnostics/" + t, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(2e4)
+    }), n = (s4 = o2.headers.get("Content-Type")) == null ? void 0 : s4.split(";")[0];
+    if (!o2.ok || n !== i) {
+      const c3 = !o2.ok && n === "text/plain" ? await o2.text() : "";
+      throw new Error(c3 || "Diagnostics are unavailable. Check the frame and try again.");
+    }
+    return o2;
+  }
+  async function D2() {
+    const t = await E2("frame", "application/octet-stream"), i = t.headers.get("X-Frame-Geometry"), o2 = "The frame returned an incomplete or invalid image. Try capturing again.";
+    if (i !== "1280,800" && i !== "800,1280") throw new Error(o2);
+    const [n, s4] = i.split(",").map(Number), c3 = new DataView(await t.arrayBuffer());
+    if (c3.byteLength !== n * s4 * 2) throw new Error(o2);
+    const r = document.createElement("canvas");
+    r.width = n, r.height = s4;
+    const l3 = r.getContext("2d");
+    if (!l3) throw new Error("This browser could not display the screenshot.");
+    const a = l3.createImageData(n, s4);
+    for (let g2 = 0, e = 0; g2 < c3.byteLength; g2 += 2) {
+      const d2 = c3.getUint16(g2, true);
+      a.data[e++] = (d2 >> 11) * 255 / 31, a.data[e++] = (d2 >> 5 & 63) * 255 / 63, a.data[e++] = (d2 & 31) * 255 / 31, a.data[e++] = 255;
+    }
+    return l3.putImageData(a, 0, 0), { png: r.toDataURL("image/png"), width: n, height: s4 };
+  }
+  function diagnosticTools(t, i, o2) {
+    const n = t("div"), s4 = t("p", "field-hint");
+    s4.textContent = "Allow anyone with access to frame settings to capture the screen and export logs. This stays on after a restart.";
+    const c3 = t("div"), r = t("div", "mt-12");
+    r.style.display = "grid", r.style.gridTemplateColumns = "repeat(auto-fit, minmax(155px, 1fr))", r.style.gap = "8px";
+    const l3 = i("Capture current frame", "btn btn-primary btn-sm"), a = i("Export device logs", "btn btn-secondary btn-sm");
+    r.append(l3, i("View live logs", "btn btn-secondary btn-sm", o2), a);
+    const g2 = t("p", "field-hint");
+    g2.textContent = "Export includes up to 64 messages since you enabled Diagnostics or last restarted the frame.";
+    const e = t("p", "field-hint");
+    e.setAttribute("role", "status");
+    const d2 = t("figure", "mt-12"), p3 = t("img");
+    p3.alt = "Captured EspFrame screen", p3.style.display = "block", p3.style.width = "100%", p3.style.maxHeight = "60vh", p3.style.objectFit = "contain";
+    const b2 = t("figcaption", "frame-name-row mt-12");
+    b2.style.justifyContent = "center";
+    const w2 = t("span", "field-hint"), h2 = t("a", "btn btn-secondary btn-sm");
+    h2.download = "espframe-screen.png", h2.textContent = "Download capture", h2.style.textDecoration = "none", b2.append(w2, h2), d2.append(p3, b2), c3.append(r, g2, e, d2), n.append(s4, c3);
+    function v2() {
+      d2.hidden = true, p3.removeAttribute("src"), h2.removeAttribute("href"), w2.textContent = "";
+    }
+    let y2 = 0;
+    function T2(m2) {
+      ++y2, c3.hidden = !m2, l3.disabled = a.disabled = false, e.textContent = "", v2();
+    }
+    async function C(m2, x2) {
+      const f3 = y2;
+      l3.disabled = a.disabled = true, e.className = "field-hint", e.textContent = m2;
+      try {
+        const u = await x2();
+        if (f3 !== y2 || !n.isConnected) return;
+        u(), e.textContent = "";
+      } catch (u) {
+        if (f3 !== y2) return;
+        e.className = "field-error", e.textContent = u instanceof Error && !(u instanceof DOMException || u instanceof TypeError) ? u.message : "Could not reach the frame. Try again.";
+      } finally {
+        f3 === y2 && (l3.disabled = a.disabled = false);
+      }
+    }
+    return l3.onclick = () => C("Capturing the screen\u2026", async () => {
+      v2();
+      const m2 = await D2();
+      return () => {
+        p3.src = h2.href = m2.png, w2.textContent = m2.width + " \xD7 " + m2.height + " pixels", d2.hidden = false;
+      };
+    }), a.onclick = () => C("Exporting recent logs\u2026", async () => {
+      const x2 = await (await E2("logs", "text/plain")).blob();
+      return () => {
+        const f3 = t("a");
+        f3.download = "espframe-device-logs.txt", f3.href = URL.createObjectURL(x2), f3.click(), setTimeout(() => URL.revokeObjectURL(f3.href), 1e3);
+      };
+    }), { element: n, setEnabled: T2 };
+  }
+
   // docs/webserver/src/app.ts
   var EspframeAppElement = class extends HTMLElement {
   };
@@ -3990,6 +4072,46 @@
       sections[sectionName].appendChild(entry.element);
     });
   }
+  function makeDiagnosticsCard() {
+    const body = el("div", "fw-body");
+    const badge = makeBadge(S2.diagnostics_enabled);
+    const tools = diagnosticTools(el, button, () => {
+      switchTab("logs");
+      els.logOutput.tabIndex = -1;
+      els.logOutput.focus();
+      window.scrollTo(0, 0);
+    });
+    const options = {
+      label: "Enable Diagnostics",
+      value: S2.diagnostics_enabled,
+      disabled: false,
+      badge,
+      async onChange(enabled) {
+        options.disabled = true;
+        toggle.setAttribute("aria-disabled", "true");
+        tools.setEnabled(false);
+        try {
+          await saveSettingValues({ diagnostics_enabled: enabled });
+          tools.setEnabled(enabled);
+        } catch (_2) {
+          options.value = !enabled;
+          toggle.classList.toggle("on", !enabled);
+          toggle.setAttribute("aria-checked", String(!enabled));
+          setBadgeActive(badge, !enabled);
+          tools.setEnabled(!enabled);
+          showBanner("Could not save Diagnostics. Try again.", "error");
+        } finally {
+          options.disabled = false;
+          toggle.removeAttribute("aria-disabled");
+        }
+      }
+    };
+    const { field: field2, toggle } = toggleSettingRow(options);
+    field2.style.marginBottom = "0";
+    tools.setEnabled(options.value);
+    body.append(field2, tools.element);
+    return makeCollapsibleCard("Diagnostics", body, true, badge);
+  }
   function renderSettings() {
     wizardActive = false;
     app.replaceChildren();
@@ -4024,6 +4146,10 @@
       { section: "System", element: makeResetCard() },
       { section: "System", element: makeDeveloperCard() }
     ];
+    nativeAdminOnly: if (nativeAdmin && nativeSettings.has("diagnostics_enabled")) {
+      const system = settingsCardEntries.findIndex((entry) => entry.section === "System");
+      settingsCardEntries.splice(system, 0, { section: "System", element: makeDiagnosticsCard() });
+    }
     appendSettingsSections(wrap, settingsCardEntries);
     app.appendChild(wrap);
     connectFieldLabels(app);
