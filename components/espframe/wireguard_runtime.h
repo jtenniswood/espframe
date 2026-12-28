@@ -106,6 +106,14 @@ inline void on_found(const char *, const ip_addr_t *found, void *) {
 }
 }  // namespace espframe_wireguard_dns
 
+inline void espframe_sync_wireguard_dns(bool connected) {
+  const auto &config = espframe_wireguard_active_config();
+  if (!espframe_wireguard_active() || !config.dns_servers[0]) return;
+  esphome::LwIPLock lock;
+  if (espframe_update_wireguard_dns(config, connected))
+    espframe_wireguard_dns::resolved = false;
+}
+
 struct EspframeImmichRoute {
   bool literal{false};
   bool resolved{false};

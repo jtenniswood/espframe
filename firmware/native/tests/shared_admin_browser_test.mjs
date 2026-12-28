@@ -79,7 +79,7 @@ let lastConfiguration
 let unchangedReads = 0
 let release = { current: 'v0.1.0-preview.9', versions: [], status: 'idle', available: true }
 let wifi = { current: '2.12.8', latest: '', status: 'idle' }
-let wireguard = { running: false, connected: false, restart_required: false }
+let wireguard = { running: false, connected: false, via_wireguard: false, restart_required: false }
 let immichStatus = 'responding'
 let tailscale = { state: 'off', enabled: false, immich: 'needs_url' }
 let failFirstTailscaleRead = true
@@ -140,6 +140,7 @@ const snapshot = {
     wireguard_enabled: false,
     wireguard_endpoint: '',
     wireguard_port: 51820,
+    wireguard_dns_servers: '10.0.0.1',
   },
   unavailable: ['warm_tone_override'],
 }
@@ -336,6 +337,9 @@ const browserTest = String.raw`
     change(port, '51820')
     const serverAddress = [...vpn.querySelectorAll('label')].find(label => label.textContent === 'Server Address').control
     change(serverAddress, 'vpn.example.test')
+    const dns = field(vpn, 'DNS Servers')
+    if (dns.value !== '10.0.0.1') throw new Error('The saved WireGuard DNS server is missing')
+    change(dns, '10.0.0.1,10.0.0.2')
     const privateKey = 'A'.repeat(43) + '='
     vpn.querySelector('input[type="password"]').value = privateKey
     button(vpn, 'Save').click()
@@ -617,6 +621,7 @@ const browserTest = String.raw`
         JSON.stringify(backup).includes('"diagnostics_enabled"') ||
         backup.metadata.show_location !== true || backup.metadata.location_format !== 'City' ||
         backup.connection.api_key !== undefined || backup.wireguard !== undefined ||
+        JSON.stringify(backup).includes('10.0.0.1') ||
         backup.firmware_updates.wifi_auto_update !== false || backup.frequency.interval !== '43 seconds' ||
         backup.screen.brightness_day !== 87 || backup.screen.schedule_wake_timeout !== 73) {
       throw new Error('Backup included a secret or lost a native setting')
@@ -646,15 +651,64 @@ const browserTest = String.raw`
       throw new Error('Live settings refresh closed an open panel')
     }
     await until(() => document.title.includes('Hallway'), 'the remote frame name after restart')
+    const banner = document.querySelector('.banner')
+    const originalFetch = window.fetch
+    const originalConfirm = window.confirm
+    window.confirm = () => true
+    for (const failure of ['offline', 'timeout', 'truncated', 'rejected']) {
+      let attempts = 0
+      let wireguardStatusRead = false
+      window.fetch = async (path, options) => {
+        if (path === '/espframe/api/v1/wireguard') {
+          const response = await originalFetch(path, options)
+          wireguardStatusRead = response.ok && (await response.clone().json()).via_wireguard === true
+          return response
+        }
+        if (path !== '/espframe/api/v1/configuration' || options?.method !== 'POST') return originalFetch(path, options)
+        ++attempts
+        if (failure === 'rejected') return new Response('{}', { status: 422 })
+        if (failure === 'truncated') return new Response('{"status":')
+        if (failure === 'timeout') throw new DOMException('Timeout', 'AbortError')
+        throw new TypeError('Network error')
+      }
+      const control = setting(openCard('Connection'), 'Connect through WireGuard')
+      await until(() => wireguardStatusRead &&
+        control.closest('.wireguard').querySelector('#wireguard-status').textContent.includes('Connected'),
+        'WireGuard status before ' + failure)
+      banner.textContent = ''
+      control.click()
+      const rejected = failure === 'rejected'
+      await until(() => banner.textContent.includes(rejected ? 'Failed to save setting' : 'Check WireGuard in Settings over Wi-Fi'),
+        'disconnect feedback for ' + failure)
+      if (setting(openCard('Connection'), 'Connect through WireGuard').getAttribute('aria-checked') !== 'true')
+        throw new Error('Unconfirmed disconnect did not restore the switch after ' + failure)
+      if (attempts !== 1 || banner.getAttribute('role') !== (rejected ? 'alert' : 'status'))
+        throw new Error('Incorrect disconnect handling for ' + failure)
+    }
+    window.fetch = originalFetch
+    window.confirm = originalConfirm
     const liveVpnSwitch = setting(openCard('Connection'), 'Connect through WireGuard')
     const liveVpn = liveVpnSwitch.closest('.wireguard')
     const liveBadge = liveVpn.querySelector('#wireguard-status')
     const liveNotice = liveVpn.querySelector('.reset-backup-notice')
     await until(() => liveBadge.textContent.includes('Connected'), 'the connected WireGuard badge')
+    let disconnectPrompts = 0
+    window.confirm = message => {
+      if (!message.includes('Turn off WireGuard?')) throw new Error('Unexpected disconnect prompt')
+      return ++disconnectPrompts === 2
+    }
+    liveVpnSwitch.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    if (disconnectPrompts !== 1 || liveVpnSwitch.getAttribute('aria-checked') !== 'true' ||
+        badgeHidden(liveBadge) || !await savedValue('wireguard_enabled', true))
+      throw new Error('Canceling a remote disconnect must leave WireGuard enabled')
     liveVpnSwitch.click()
+    if (disconnectPrompts !== 2) throw new Error('Remote disconnect skipped confirmation')
+    window.confirm = confirm
     await until(async () => await savedValue('wireguard_enabled', false) &&
       badgeHidden(liveBadge) && badgeHidden(wireguardHeaderBadge()) && getComputedStyle(liveNotice).display === 'none',
       'the tunnel to disconnect and the restart notice to clear')
+    await until(() => banner.textContent.includes('WireGuard is off') && banner.getAttribute('role') === 'status',
+      'Wi-Fi reconnection guidance after an acknowledged disconnect')
     const afterWireguard = setting(openCard('Connection'), 'Connect through Tailscale')
     await until(() => afterWireguard.getAttribute('aria-disabled') === 'false', 'live WireGuard disconnect to unlock Tailscale')
     afterWireguard.click()
@@ -776,7 +830,7 @@ const server = createServer(async (req, res) => {
         if (api_key) snapshot.api_key_configured = true
         if (wireguard_private_key !== undefined) snapshot.secrets_configured.wireguard_private_key = !!wireguard_private_key
         if (values.wireguard_enabled === false) {
-          wireguard = { running: false, connected: false, restart_required: false }
+          wireguard = { running: false, connected: false, via_wireguard: false, restart_required: false }
         } else if (Object.keys(update.values).some(key => key.startsWith('wireguard_'))) {
           wireguard.restart_required = true
         }
@@ -814,7 +868,7 @@ const server = createServer(async (req, res) => {
       assert.equal(req.headers.origin, 'http://' + req.headers.host)
       deviceActions.push('reboot')
       if (snapshot.values.wireguard_enabled && snapshot.secrets_configured.wireguard_private_key) {
-        wireguard = { running: true, connected: true, handshake_age: 5, restart_required: false }
+        wireguard = { running: true, connected: true, via_wireguard: true, handshake_age: 5, restart_required: false }
       }
       return json({ status: 'accepted', restart_required: true })
     case '/espframe/api/v1/status':
@@ -965,6 +1019,7 @@ try {
   assert.deepEqual(writes.slice(0, -3), [
     { wireguard_enabled: true },
     { wireguard_endpoint: 'vpn.example.test' },
+    { wireguard_dns_servers: '10.0.0.1, 10.0.0.2' },
     { wireguard_private_key: 'A'.repeat(43) + '=' },
     { interval: '30 seconds' },
     { interval: '43 seconds' },

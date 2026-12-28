@@ -44,6 +44,16 @@ int main() {
   assert(!restarted.count && !restarted.more);
   assert(std::string_view(empty_web_log_response(restarted.boot).data()) ==
          R"({"boot":4294967295,"more":false,"lines":[]})");
+  {
+    WebLogBuffer routes;
+    routes.append("I (1) wireguard: Private library details");
+    routes.append("I (2) esp_wireguard: Private peer details");
+    routes.append("I (3) wireguard-route: Using WireGuard DNS");
+    routes.append("I (4) wireguard-route: Tunnel up; Immich host photos.test -> 10.0.0.2 via wg");
+    assert(routes.read(17, 0, lines).count == 2);
+    assert(std::string_view(lines[0].message.data()).ends_with("Using WireGuard DNS"));
+    assert(std::string_view(lines[1].message.data()).ends_with("via wg"));
+  }
   buffer.append("W (1) http_transport: SDK diagnostics");
   buffer.append("I (broken tag prefix");
   buffer.append("E (12) immich: Preview failed\n");

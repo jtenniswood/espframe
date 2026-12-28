@@ -12,8 +12,49 @@
 using namespace espframe::native;
 using namespace std::chrono;
 
+void verify_packed_masks() {
+  // One 3x2 glyph. Set every unused low nibble to 15 so painting padding
+  // would visibly overwrite the adjacent column.
+  constexpr uint8_t glyphs[]{
+      1, 0, 'A', 0, 0, 0, 0, 0,
+      3, 0, 0, 3, 2, 8, 8, 3, 2,
+      0xf0, 0x8f, 0x07, 0x0f,  // Face
+      0x0f, 0x0f, 0x20, 0x1f,  // Shadow
+  };
+  PhotoCaption caption;
+  caption.location.text[0] = 'A';
+  caption.location.length = 1;
+  caption.location.width = 3;
+  constexpr uint16_t background = 0x39e7;
+  constexpr uint16_t expected[2][3]{{0xffff, 0x0000, 0xa534}, {0x31a6, 0x94b2, 0x39c7}};
+  for (const auto rotation : {ScreenRotation::Normal, ScreenRotation::UpsideDown,
+                              ScreenRotation::Clockwise, ScreenRotation::Counterclockwise}) {
+    const Viewport viewport{rotation};
+    std::vector<uint16_t> frame(pixel_count, background);
+    paint_photo_caption(frame.data(), glyphs, {}, caption, rotation, PhotoCaptionFade::opaque);
+    const int left = viewport.width - 45 - caption.location.width;
+    const int top = viewport.height - 50 - 38;
+    for (int y = 0; y < 2; ++y) {
+      for (int x = 0; x < 3; ++x)
+        assert(frame[viewport.offset(left + x, top + y)] == expected[y][x]);
+    }
+    assert(std::count(frame.begin(), frame.end(), background) == pixel_count - 6);
+
+    // At the first fade step, a strength of 34 rounds even the darkest
+    // shadow to zero. At 35 only the fully covered shadow pixel appears.
+    std::fill(frame.begin(), frame.end(), background);
+    paint_photo_caption(frame.data(), glyphs, {}, caption, rotation, 1, 34);
+    assert(frame[viewport.offset(left + 1, top)] == background);
+    assert(frame[viewport.offset(left, top)] != background);
+    std::fill(frame.begin(), frame.end(), background);
+    paint_photo_caption(frame.data(), glyphs, {}, caption, rotation, 1, 35);
+    assert(frame[viewport.offset(left + 1, top)] < background);
+  }
+}
+
 int main(int argc, char **argv) {
   assert(argc == 3);
+  verify_packed_masks();
   std::ifstream glyphs(argv[1], std::ios::binary);
   const std::vector<uint8_t> atlas{std::istreambuf_iterator<char>{glyphs}, {}};
   std::ifstream date_glyphs(argv[2], std::ios::binary);
@@ -23,7 +64,7 @@ int main(int argc, char **argv) {
 
   const auto paint = [&](uint16_t *frame, const PhotoMetadata &metadata, const PhotoMetadataSettings &style,
                          ScreenRotation rotation, bool clock, const std::optional<std::tm> &time = {}) {
-    const auto caption = prepare_photo_caption(atlas, dates, metadata, style, clock, time);
+    const auto caption = prepare_photo_caption(atlas, dates, metadata, style, clock, time, rotation);
     paint_photo_caption(frame, atlas, dates, caption, rotation, PhotoCaptionFade::opaque);
   };
 
@@ -33,6 +74,39 @@ int main(int argc, char **argv) {
   std::strcpy(photo.country.data(), "Brazil");
   using TakenFormat = PhotoMetadataSettings::TakenFormat;
   PhotoMetadataSettings settings;
+  const auto location = [&](const PhotoMetadata &metadata) {
+    return prepare_photo_caption(atlas, dates, metadata, settings, false).location;
+  };
+  const auto combined = location(photo);
+  assert(std::string_view(combined.text.data(), combined.length) == "São Paulo, Brazil");
+  auto pair = photo;
+  pair.country = pair.city;
+  const auto once = location(pair);
+  assert(std::string_view(once.text.data(), once.length) == "São Paulo");
+  std::fill_n(pair.city.begin(), pair.city.size() - 1, 'A');
+  std::fill_n(pair.country.begin(), pair.country.size() - 1, 'B');
+  const auto longest = location(pair);
+  assert(longest.ellipsis && longest.length > 0 && longest.length < longest.text.size());
+  // Two full fields of narrow characters fit without a trailing NUL.
+  std::fill_n(pair.city.begin(), pair.city.size() - 1, 'i');
+  std::fill_n(pair.country.begin(), pair.country.size() - 1, 'l');
+  const auto full = location(pair);
+  assert(!full.ellipsis && full.length == full.text.size());
+  assert(std::string_view(full.text.data(), full.length) == std::string(64, 'i') + ", " + std::string(64, 'l'));
+  // A narrower layout must stop at a complete UTF-8 character.
+  const std::string city_name = "São Paulo";
+  std::strcpy(pair.city.data(), city_name.c_str());
+  std::string country_name;
+  for (int i = 0; i < 32; ++i)
+    country_name += "é";
+  std::strcpy(pair.country.data(), country_name.c_str());
+  const auto portrait = prepare_photo_caption(atlas, dates, pair, settings, true, {}, ScreenRotation::Clockwise);
+  const auto &shortened = portrait.location;
+  assert(portrait.fits_beside_clock(ScreenRotation::Clockwise));
+  const auto prefix = city_name + ", ";
+  assert(shortened.ellipsis && shortened.length > prefix.size() && (shortened.length - prefix.size()) % 2 == 0);
+  assert(std::string_view(shortened.text.data(), shortened.length) == (prefix + country_name).substr(0, shortened.length));
+
   assert(photo_caption_date(photo, settings, {}) == "29 February, 2024");
   settings.taken_style = TakenFormat::MonthFirst;
   assert(photo_caption_date(photo, settings, {}) == "February 29, 2024");

@@ -11,7 +11,34 @@ AssetId photo(SlideIndex slide) {
   return id;
 }
 
+void test_caption_details() {
+  using namespace std::chrono;
+  PhotoSlide pair{photo(1), photo(2)};
+  pair.metadata.capture_day = sys_days{year{2024}/2/29};
+  PhotoMetadata details;
+  details.capture_day = sys_days{year{2024}/3/1};
+  PhotoMetadataSettings captions;
+  assert(!pair.apply_caption_details(details, captions));
+  assert(pair.metadata.location_known && pair.metadata.capture_day == sys_days{year{2024}/2/29});
+  details.country[0] = 'A';
+  assert(pair.apply_caption_details(details, captions));
+  assert(!pair.apply_caption_details(details, captions));
+  assert(pair.primary == photo(1) && pair.companion == photo(2));
+
+  PhotoSlide single{photo(3)};
+  captions.show_location = false;
+  assert(single.apply_caption_details(details, captions));
+  assert(single.metadata.capture_day == details.capture_day && single.metadata.country == details.country);
+  details.city[0] = 'B';
+  assert(!single.apply_caption_details(details, captions));
+  assert(single.metadata.city == details.city);
+
+  PhotoSlide empty{photo(4)};
+  assert(!empty.apply_caption_details({}, captions) && empty.metadata.location_known);
+}
+
 int main() {
+  test_caption_details();
   PhotoHistory history;
   assert(history.first() == 1 && history.next() == 1);
   assert(history.find(0) == nullptr && history.find(1) == nullptr);

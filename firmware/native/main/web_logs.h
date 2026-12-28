@@ -114,7 +114,7 @@ class WebLogBuffer {
   static constexpr std::string_view levels = "EWIDV";
   static constexpr auto public_tags = std::to_array<std::string_view>({
       "swipe-probe", "network", "immich", "photo-display", "frame-blitter",
-      "web-settings", "firmware-update", "usb-setup", "native-release",
+      "web-settings", "firmware-update", "usb-setup", "native-release", "wireguard-route",
 #if NATIVE_MEMORY_TRACE
       "native-memory",
 #endif

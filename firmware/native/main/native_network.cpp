@@ -96,8 +96,10 @@ uint32_t NativeNetwork::photo_connection() const {
   if (photo_uses_tailscale())
     return tailscale_generation();
 #endif
-  // Give Immich transfers a new connection ID after the tunnel route is removed.
-  return wireguard_stopped_live() ? lease ^ (uint32_t{1} << 31) : lease;
+  // Drop keep-alive connections on split DNS changes as well as live disable.
+  // A usable lease is odd, so adding even increments never yields zero.
+  const auto connection = lease + 2 * wireguard_dns_revision();
+  return wireguard_stopped_live() ? connection ^ (uint32_t{1} << 31) : connection;
 }
 
 #if NATIVE_TAILSCALE

@@ -645,6 +645,7 @@
           "wireguard_address",
           "wireguard_netmask",
           "wireguard_allowed_ips",
+          "wireguard_dns_servers",
           "wireguard_peer_public_key",
           "wireguard_connected",
           "wireguard_tunnel_enabled",
@@ -1043,6 +1044,11 @@
         "entity": "text/WireGuard: Allowed IPs",
         "firmware_file": "common/addon/wireguard.yaml",
         "default": "",
+        "fetch": true
+      },
+      "wireguard_dns_servers": {
+        "entity": "text/WireGuard: DNS Servers",
+        "firmware_file": "common/addon/wireguard.yaml",
         "fetch": true
       },
       "wireguard_peer_public_key": {

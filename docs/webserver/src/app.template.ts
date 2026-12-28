@@ -9,7 +9,8 @@ import {
   normalizeImmichAlbumId, nativeIntervalSeconds, nativeIntervalLabel, isValidNativeCaptureDate,
   parsePhotoLabelList, photoIdFieldTooLong, photoLabelFieldTooLong,
   splitPhotoIdList, isValidUuidList, formatWireguardHandshakeAge, isValidWireguardKey, isValidWireguardAddress,
-  isValidIpv4Netmask, isValidWireguardPort, isValidWireguardEndpoint, normalizeWireguardAllowedIps
+  isValidIpv4Netmask, isValidWireguardPort, isValidWireguardEndpoint, normalizeWireguardAllowedIps,
+  normalizeWireguardDnsServers
 } from "./compat";
 import { diagnosticTools } from "./native_diagnostics";
 
