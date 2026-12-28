@@ -35,9 +35,25 @@ int main() {
   test_release_warnings();
   using espframe::native::WebLogBuffer;
   using espframe::native::WebLogLine;
+  using espframe::native::empty_web_log_response;
   WebLogBuffer buffer;
   std::array<WebLogLine, 3> lines{};
   assert(buffer.read(17, 0, lines).count == 0);
+  assert(std::string_view(empty_web_log_response(0).data()) == R"({"boot":0,"more":false,"lines":[]})");
+  const auto restarted = buffer.read(UINT32_MAX, 99, lines);
+  assert(!restarted.count && !restarted.more);
+  assert(std::string_view(empty_web_log_response(restarted.boot).data()) ==
+         R"({"boot":4294967295,"more":false,"lines":[]})");
+  {
+    WebLogBuffer routes;
+    routes.append("I (1) wireguard: Private library details");
+    routes.append("I (2) esp_wireguard: Private peer details");
+    routes.append("I (3) wireguard-route: Using WireGuard DNS");
+    routes.append("I (4) wireguard-route: Tunnel up; Immich host photos.test -> 10.0.0.2 via wg");
+    assert(routes.read(17, 0, lines).count == 2);
+    assert(std::string_view(lines[0].message.data()).ends_with("Using WireGuard DNS"));
+    assert(std::string_view(lines[1].message.data()).ends_with("via wg"));
+  }
   buffer.append("W (1) http_transport: SDK diagnostics");
   buffer.append("I (broken tag prefix");
   buffer.append("E (12) immich: Preview failed\n");

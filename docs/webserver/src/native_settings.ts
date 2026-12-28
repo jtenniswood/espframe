@@ -141,6 +141,7 @@ const nativeSettingGroups: [string, [string, string][]][] = [
   ["Photo preparation service", [["prepared_slide_url", "Service URL"], ["prepared_slide_token", "Service access token"]]],
   ["Playback", [
     ["interval", "Time per photo"], ["slideshow_progress_ring_enabled", "Slideshow Progress Ring"],
+    ["photo_order", "Photo order"],
     ["photo_orientation", "Display photos"], ["display_mode", "Photo framing"],
     ["single_portrait_framing", "Single portrait framing"],
     ["transition", "Slideshow transition"], ["transition_speed", "Transition speed"],
@@ -182,7 +183,8 @@ function nativeSecret(key: string): boolean {
 function nativeSettingControl(key: string, value: ConfigurationValue, developer: boolean): HTMLInputElement | HTMLSelectElement {
   if (key === "single_portrait_framing") return singlePortraitFramingSelect(value, function () {});
   const spec = PRODUCT_SETTINGS[key];
-  const options = key === "timezone" ? TIMEZONES.slice() : key === "portrait_pair_framing"
+  const options = key === "timezone" ? TIMEZONES.slice() : key === "photo_order"
+    ? ["Random", "Cycle through all photos"] : key === "portrait_pair_framing"
     ? ["Follow photo framing", "Fill", "Fit"] : key === "portrait_pair_divider"
       ? ["Black", "White"] : key === "photo_metadata_location_format"
       ? ["City, Country", "City", "Country"] : key === "screen_rotation" && !developer
@@ -247,6 +249,7 @@ function nativeSettingsForm(snapshot: ConfigurationSnapshot, savedNotice = ""): 
   for (const [title, definitions] of nativeSettingGroups) {
     const body = el("div");
     for (const [key, label] of definitions) {
+      if (key === "photo_order" && snapshot.values.photo_source_mode === "memories") continue;
       const snapshotKey = key === "prepared_slide_token" ? "prepared_slide_url" : key;
       if (snapshotKey === "prepared_slide_url" && !snapshot.values.prepared_slide_url) continue;
       if (unavailable.has(key) || (key !== "api_key" && !Object.prototype.hasOwnProperty.call(snapshot.values, snapshotKey))) continue;

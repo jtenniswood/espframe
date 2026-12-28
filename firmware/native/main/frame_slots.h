@@ -13,18 +13,26 @@ class FrameSlots {
   bool queued() const { return pending_ != none; }
   unsigned presented() const { return queued() ? none : front_; }
 
-  unsigned preparation_slot() const {
-    for (unsigned index = 0; index < count_; ++index)
-      if (index != front_ && index != pinned_ && index != pending_ && index != reserved_)
-        return index;
-    return none;
+  // A partial redraw is safe only on a buffer previously submitted for
+  // the current scene. A zoom worker can overwrite a slot without a submit.
+  void invalidate_scene() { scene_slots_ = 0; }
+  bool writable_has_scene() const { return (scene_slots_ & (1u << writable())) != 0; }
+  void remember_submitted_scene() {
+    if (queued())
+      scene_slots_ |= 1u << pending_;
+  }
+
+  unsigned preparation_slot() {
+    const auto index = free_slot_();
+    scene_slots_ &= ~(1u << index);
+    return index;
   }
 
   bool can_submit(unsigned index) const {
     return !queued() && index < count_ && index != front_ && index != pinned_ && index != reserved_;
   }
 
-  unsigned writable() const { return queued() ? none : preparation_slot(); }
+  unsigned writable() const { return queued() ? none : free_slot_(); }
 
   // Idle zoom preparation borrows only an extra framebuffer. The usual
   // double buffering remains available for a swipe while work cancels.
@@ -42,7 +50,10 @@ class FrameSlots {
     return true;
   }
 
-  void submit(unsigned index) { pending_ = index; }
+  void submit(unsigned index) {
+    scene_slots_ &= ~(1u << index);
+    pending_ = index;
+  }
 
   void latch() {
     front_ = pending_;
@@ -59,6 +70,14 @@ class FrameSlots {
   void unpin() { pinned_ = none; }
 
  private:
+  unsigned free_slot_() const {
+    for (unsigned index = 0; index < count_; ++index)
+      if (index != front_ && index != pinned_ && index != pending_ && index != reserved_)
+        return index;
+    return none;
+  }
+
+  unsigned scene_slots_{};
   unsigned count_;
   unsigned front_{};
   unsigned pending_{none};

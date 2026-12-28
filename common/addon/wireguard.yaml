@@ -69,7 +69,8 @@ esphome:
                 !espframe_build_wireguard_config(
                     id(wireguard_endpoint).state, (long) port, id(wireguard_address).state,
                     id(wireguard_netmask).state, id(wireguard_allowed_ips).state,
-                    id(wireguard_peer_public_key).state, id(wireguard_private_key_value), config, error)) {
+                    id(wireguard_peer_public_key).state, id(wireguard_private_key_value), config, error,
+                    id(wireguard_dns_servers).state)) {
               ESP_LOGW("wireguard", "Enabled, but %s is missing or invalid; tunnel stays off",
                        error.empty() ? "port" : error.c_str());
               wg->disable();
@@ -121,8 +122,10 @@ interval:
     then:
       - lambda: |-
           auto *wg = id(wireguard_tunnel);
-          if (!wg->is_enabled()) return;
-          const bool reordered = espframe_wireguard_prefer_other_netifs();
+          const bool enabled = wg->is_enabled();
+          const bool reordered = enabled && espframe_wireguard_prefer_other_netifs();
+          espframe_sync_wireguard_dns(enabled && wg->is_peer_up());
+          if (!enabled) return;
           static uint8_t ticks = 0;
           if (reordered) {
             ESP_LOGI("wireguard", "Moved the tunnel interface behind Wi-Fi so same-network traffic stays local");
@@ -308,6 +311,29 @@ text:
             return;
           }
           id(wireguard_allowed_ips).publish_state(allowed);
+
+  - platform: template
+    name: "WireGuard: DNS Servers"
+    id: wireguard_dns_servers
+    internal: true
+    entity_category: config
+    optimistic: false
+    restore_value: true
+    initial_value: ""
+    min_length: 0
+    max_length: 64
+    mode: text
+    icon: "mdi:dns"
+    web_server:
+      sorting_group_id: sg_connection
+    set_action:
+      - lambda: |-
+          const auto servers = espframe_normalize_wireguard_dns_servers(x);
+          if (servers.empty() && !espframe_wireguard_trim(x).empty()) {
+            ESP_LOGW("wireguard", "Invalid WireGuard DNS servers");
+            return;
+          }
+          id(wireguard_dns_servers).publish_state(servers);
 
   - platform: template
     name: "WireGuard: Peer Public Key"
