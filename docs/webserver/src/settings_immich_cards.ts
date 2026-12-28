@@ -652,6 +652,7 @@
         }
       });
       if (filtersInfoBanner) filtersInfoBanner.style.display = memoriesActive ? "" : "none";
+      nativeAdminOnly: if (photoOrder) photoOrder.hidden = memoriesActive;
       if (filterCard) filterCard.classList.toggle("memory-filter-disabled", memoriesActive);
       updateFilterBadge();
     }
@@ -659,6 +660,19 @@
     var filtersInfoBanner = makeSettingInfoBanner("Using Memories disables any configured filters");
     filtersInfoBanner.style.display = memoriesActive ? "" : "none";
     body.appendChild(filtersInfoBanner);
+    nativeAdminOnly: if (nativeSettings.has("photo_order")) {
+      var photoOrder = field("Photo Order");
+      var photoOrderKey = "photo_order";
+      var photoOrderSelect = selectFromOptions(["Random", "Cycle through all photos"], S[photoOrderKey], function (value) {
+        saveSetting(photoOrderKey, value);
+        updateCompatibility();
+      });
+      photoOrder.appendChild(photoOrderSelect);
+      var photoOrderHint = el("div", "setting-hint");
+      photoOrderHint.textContent = "Photos play from newest to oldest. Restarting the frame or changing the source or filters starts a new cycle.";
+      photoOrder.appendChild(photoOrderHint);
+      body.appendChild(photoOrder);
+    }
     appendDateFilterControls(body, updateFilterBadge);
     function addSelect(label, key, disabled, reason, recoveryValue?) {
       var f = field(label);
@@ -788,6 +802,14 @@
       addExclusions(details, "Excluded " + label, options.excludedIdKey, options.excludedLabelKey, noun);
       if (options && options.order) {
         var order = productSelectSettingField("Album Order", "album_order");
+        nativeAdminOnly: if (photoOrder) {
+          var syncPhotoOrder = function () {
+            order.hidden = photoOrderSelect.value !== "Random";
+            photoOrderHint.hidden = !order.hidden;
+          };
+          compatibilityUpdates.push(syncPhotoOrder);
+          syncPhotoOrder();
+        }
         order.classList.add("filter-panel");
         details.appendChild(order);
       }
