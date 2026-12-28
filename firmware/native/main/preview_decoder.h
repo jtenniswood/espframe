@@ -18,6 +18,11 @@ struct PreviewLayout {
   DisplayMode photo{DisplayMode::Fit};
   DisplayMode pair{DisplayMode::Fit};
   ScreenRotation rotation{ScreenRotation::Normal};
+  SinglePortraitFraming single_portrait{SinglePortraitFraming::FollowPhotos};
+
+  DisplayMode single_mode(bool portrait) const {
+    return portrait && single_portrait == SinglePortraitFraming::Fit ? DisplayMode::Fit : photo;
+  }
 };
 inline bool is_jpeg_preview(const uint8_t *encoded, size_t length) {
   return length >= 2 && encoded[0] == 0xff && encoded[1] == 0xd8;

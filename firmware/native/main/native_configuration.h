@@ -23,8 +23,10 @@ struct ConfigurationUpdate {
   size_t updated{};
   std::optional<std::string> frame_name{};
   bool restart_required{};
+  std::optional<bool> diagnostics_enabled{};
 };
 
+bool add_clock_timezones(cJSON *document);
 cJSON *configuration_capabilities();
 cJSON *configuration_snapshot(const Settings &settings, std::optional<SolarTimes> solar_times = {});
 cJSON *frame_status_snapshot(const FrameStatus &status, bool network_ready, bool restarting, bool screen_pending);
