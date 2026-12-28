@@ -16,6 +16,11 @@ export function selectFromOptions(options, current, onChange, optionDisplayFn?) 
   return sel;
 }
 
+export function singlePortraitFramingSelect(current, onChange) {
+  return selectFromOptions(["Follow photo framing", "Fit"], current, onChange,
+    value => value === "Fit" ? "Show full image" : value);
+}
+
 // Shared controls: ELEMENT
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string): HTMLElementTagNameMap[K] {
   var e = document.createElement(tag);

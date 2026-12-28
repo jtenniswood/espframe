@@ -219,8 +219,14 @@ PhotoCaption prepare_photo_caption(std::span<const uint8_t> locations, std::span
   PhotoCaption caption;
   layout_line(caption.date, dates, line_width, {photo_caption_date(metadata, settings, local)});
   if (settings.show_location) {
-    const auto city = supported(locations, metadata.city.data());
-    const auto country = supported(locations, metadata.country.data());
+    using LocationFormat = PhotoMetadataSettings::LocationFormat;
+    auto city = supported(locations, metadata.city.data());
+    auto country = supported(locations, metadata.country.data());
+    // A missing place name falls back to the other one, as before.
+    if (settings.location_style == LocationFormat::City && !city.empty())
+      country = {};
+    else if (settings.location_style == LocationFormat::Country && !country.empty())
+      city = {};
     if (!city.empty() && !country.empty() && city != country)
       layout_line(caption.location, locations, line_width, {city, ", ", country});
     else
