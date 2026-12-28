@@ -774,7 +774,7 @@ const browserTest = String.raw`
       'formatting to be available for an unmounted card with caching off')
     button(management, 'Tester la carte SD').click()
     await until(() => management.textContent.includes('321 KiB/s') && !format.disabled, 'verified test speeds')
-    const originalConfirm = window.confirm
+    const confirmBeforeFormat = window.confirm
     let confirmed = false
     let prompt = ''
     window.confirm = (message) => { prompt = message; return confirmed }
@@ -799,7 +799,7 @@ const browserTest = String.raw`
       await until(() => format.disabled && offlinePanel.querySelector('[role=status]').textContent.includes('Impossible de formater'),
         'SD format failure')
     } finally {
-      window.confirm = originalConfirm
+      window.confirm = confirmBeforeFormat
     }
     await fetch('/test/offline-language', { method: 'POST' })
     await until(() => document.querySelector('[lang="he"][dir="rtl"] h4')?.textContent === 'תמונות במצב לא מקוון',
@@ -1122,8 +1122,9 @@ const server = createServer(async (req, res) => {
 
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
 try {
+  // Card management polls, then the reset reloads the page within the same budget.
   const chrome = spawn(process.env.CHROME_BIN || 'google-chrome', [
-    '--headless', '--no-sandbox', '--disable-background-networking', '--dump-dom', '--virtual-time-budget=60000',
+    '--headless', '--no-sandbox', '--disable-background-networking', '--dump-dom', '--virtual-time-budget=120000',
     'http://127.0.0.1:' + server.address().port + '/?developer=experimental',
   ], { signal: AbortSignal.timeout(18000) })
   let page = ''
