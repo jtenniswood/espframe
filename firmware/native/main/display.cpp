@@ -1,10 +1,12 @@
 #include "display.h"
+#include "screen_capture.h"
 #if SWIPE_LINKED_SCANOUT
 #include "linked_dpi.h"
 #endif
 
 #include "driver/gpio.h"
 #include "driver/ledc.h"
+#include "esp_heap_caps.h"
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
 #include "esp_ldo_regulator.h"
@@ -19,6 +21,8 @@
 
 namespace espframe::native {
 namespace {
+
+CaptureRequest capture_request;
 
 constexpr gpio_num_t panel_reset = GPIO_NUM_27;
 constexpr int backlight_pin = 23;
@@ -191,6 +195,30 @@ void Display::wait_for_frame_or_tick() const {
   // The DMA handoff can free a buffer before the next scheduler tick. Keep
   // the tick timeout so touch and preparation still progress without a swap.
   ulTaskNotifyTake(pdTRUE, 1);
+}
+
+CaptureResult capture_screen(ScreenCapture &capture) {
+  if (!capture_request.submit())
+    return CaptureResult::Busy;
+  const auto deadline = esp_timer_get_time() + 500'000;
+  while (!capture_request.ready() && esp_timer_get_time() < deadline)
+    vTaskDelay(1);
+  return capture_request.finish(capture);
+}
+
+void Display::service_capture(ScreenRotation rotation, bool awake) const {
+  // Wait for a confirmed handoff. During linked scanout the frame slot
+  // contains only overlays and the rest still comes from borrowed slides.
+  const auto index = slots_.presented();
+  if (awake && (index == FrameSlots::none || borrowing()))
+    return;
+  capture_request.service(awake, awake ? buffers_[index] : nullptr, rotation, [](size_t bytes) -> void * {
+    constexpr auto caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+    // Leave space for another photo and any tunnel activity during transfer.
+    if (heap_caps_get_free_size(caps) < 2 * bytes + tunnel_reserve_bytes)
+      return nullptr;
+    return heap_caps_malloc(bytes, caps);
+  });
 }
 
 uint16_t *Display::writable_buffer() {

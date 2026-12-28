@@ -77,6 +77,16 @@ def main():
             assert action['if']['then'] == [{'update.check': 'firmware_update'}]
             action['if']['then'] = [{'lambda': 'id(checks)++;'}]
     scripts.append(check)
+    # Keep the production state callback and install conditions. The host
+    # fixture publishes only AVAILABLE and counts installs instead of flashing.
+    globals_.append({'id': 'firmware_update', 'type': 'AutomationTestUpdate'})
+    boot_actions.append(firmware['esphome']['on_boot'][0])
+    install = next(s for s in firmware['script'] if s['id'] == 'firmware_auto_install_available_update')
+    decision = install['then'][0]['if']
+    decision['condition']['and'].remove({'update.is_available': 'firmware_update'})
+    assert decision['then'][-1] == {'update.perform': 'firmware_update'}
+    decision['then'] = [{'lambda': 'id(firmware_update).installs++;'}]
+    scripts.append(install)
     tick = firmware['interval'][0]['then']
     actions = [{'delay': '300ms'}, {'lambda': '''
       automation_require(!id(portrait_pairing_enabled).state, "boot preserves pairing OFF");
@@ -122,6 +132,16 @@ def main():
       id(auto_update_switch).turn_on();
     '''}, {'delay': '150ms'}, {'lambda': '''
       automation_require(id(checks) == 1, "manual check remains check-only");
+      auto &update = id(firmware_update);
+      update.publish_available(false);
+      automation_require(update.installs == 0, "manual check does not install");
+      id(manual_check_only) = false;
+      update.publish_available(false);
+      automation_require(update.installs == 1, "new release starts one automatic install");
+      update.publish_available(true);
+      automation_require(update.installs == 1, "OTA error does not immediately retry");
+      update.publish_available(false);
+      automation_require(update.installs == 2, "fresh check can retry the same release");
     '''}]
     start = '\n'.join(f'id({worker}).execute();' for worker in workers)
     stopped = ' && '.join(f'!id({worker}).is_running()' for worker in workers)

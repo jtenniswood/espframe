@@ -1,5 +1,6 @@
 #include "native_configuration.h"
 
+#include "clock_settings.h"
 #include "configuration_contract_generated.h"
 #include "frame_identity_model.h"
 #include "wifi_network_policy.h"
@@ -105,6 +106,25 @@ const char *photo_notice_name(PhotoSourceStatus notice) {
 
 }  // namespace
 
+bool add_clock_timezones(cJSON *document) {
+  Json zones(cJSON_CreateObject(), cJSON_Delete);
+  if (!zones)
+    return false;
+  // The generated catalogue lives in flash for the life of the firmware.
+  // Borrow both strings rather than allocating two copies for each zone.
+  for (const auto &zone : clock_zones()) {
+    Json label(cJSON_CreateStringReference(zone.label), cJSON_Delete);
+    if (!label || !cJSON_AddItemToObjectCS(zones.get(), zone.option, label.get()))
+      return false;
+    label.release();
+  }
+  // Only publish a complete catalogue. On failure the local tree owns all labels.
+  if (!cJSON_AddItemToObjectCS(document, "clock_timezones", zones.get()))
+    return false;
+  zones.release();
+  return true;
+}
+
 cJSON *configuration_capabilities() {
   Json body(cJSON_CreateObject(), cJSON_Delete);
   if (!body ||
@@ -168,6 +188,7 @@ cJSON *configuration_snapshot(const Settings &settings, std::optional<SolarTimes
   if (!values || !unavailable ||
       !cJSON_AddStringToObject(values, "interval", interval_label(settings.slide_seconds).c_str()) ||
       !cJSON_AddStringToObject(values, "frame_name", settings.frame_name.c_str()) ||
+      !cJSON_AddBoolToObject(values, "diagnostics_enabled", settings.diagnostics_enabled) ||
       !cJSON_AddStringToObject(values, "immich_filter_support", search_api == ImmichSearchApi::Structured ? "structured" :
                                                              search_api == ImmichSearchApi::Legacy ? "legacy" : "unknown") ||
       !cJSON_AddStringToObject(values, "single_portrait_framing", single_portrait_framing_name(settings.single_portrait_framing)) ||
@@ -311,7 +332,7 @@ ConfigurationUpdate update_configuration(const char *json) {
       ++count;
       continue;
     }
-    if (requested_key == "c6_auto_update") {
+    if (requested_key == "c6_auto_update" || requested_key == "diagnostics_enabled") {
       if (!cJSON_IsBool(value) || cJSON_HasObjectItem(update.get(), value->string))
         return {"422 Unprocessable Entity", "invalid_value", value->string};
       if (!add_copy(update.get(), value->string, value))
@@ -419,7 +440,9 @@ ConfigurationUpdate update_configuration(const char *json) {
     return {"409 Conflict", "reset_epoch_mismatch", {}};
   if (result == Settings::UpdateResult::Failed)
     return {"500 Internal Server Error", "settings_unavailable", {}};
-  return {"200 OK", nullptr, {}, count, std::move(frame_name), result == Settings::UpdateResult::Saved};
+  const auto *diagnostics = cJSON_GetObjectItemCaseSensitive(update.get(), "diagnostics_enabled");
+  return {"200 OK", nullptr, {}, count, std::move(frame_name), result == Settings::UpdateResult::Saved,
+          diagnostics ? std::optional<bool>{cJSON_IsTrue(diagnostics)} : std::nullopt};
 }
 
 std::optional<ResetMode> decode_reset_form(std::string_view form) {
