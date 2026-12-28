@@ -59,6 +59,21 @@ target_link_options(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=ip4_route_src_hook")
 idf_component_get_property(wireguard_lib esphome__wireguard COMPONENT_LIB)
 # Four configured networks and the library's entry for the frame address.
 target_compile_definitions(${wireguard_lib} PRIVATE CONFIG_WIREGUARD_MAX_SRC_IPS=5)
+
+# Precompress once so remote browsers can load Settings directly from flash.
+idf_build_get_property(python PYTHON)
+function(embed_admin_script output)
+    set(packer "${CMAKE_CURRENT_LIST_DIR}/../tools/pack_admin_script.py")
+    set(asset "${CMAKE_CURRENT_BINARY_DIR}/${output}")
+    add_custom_command(OUTPUT "${asset}"
+        COMMAND "${python}" "${packer}" "${asset}" ${ARGN}
+        WORKING_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}"
+        DEPENDS "${packer}" ${ARGN} VERBATIM)
+    target_add_binary_data(${COMPONENT_LIB} "${asset}" BINARY)
+endfunction()
+embed_admin_script(admin_cards.js.gz ${admin_cards})
+embed_admin_script(admin_app.js.gz web/admin/app.js)
+
 if(NATIVE_TAILSCALE)
     include(../tools/namespace_wireguard.cmake)
 endif()
