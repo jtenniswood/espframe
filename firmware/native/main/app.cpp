@@ -739,6 +739,7 @@ void run(void *) {
   bool clock_dirty = false;
   bool local_time_ready = false;
   std::optional<uint8_t> setup_language;
+  std::optional<ScreenRotation> capture_rotation;
   uint32_t setup_ipv4{};
   auto setup_rotation = rotation;
   int64_t setup_dim_at{};
@@ -799,6 +800,8 @@ void run(void *) {
                                 const uint16_t *prepared = nullptr) {
     if (!display.submit(position, frame, sources, prepared))
       return false;
+    if constexpr (!esphome_trial)
+      capture_rotation = rotation;
     if constexpr (trial_detail_metrics) {
       if (detail_to_submit && position == detail_to_submit->slide * viewport.width)
         detail_submitted = detail_to_submit;
@@ -1027,6 +1030,8 @@ void run(void *) {
               draw_wifi_setup(output, text, network.recovery_network(), rotation);
             }
             if (submit_frame(swipe.settled() * viewport.width, false)) {
+              // Keep setup instructions private until a regular frame replaces them.
+              capture_rotation.reset();
               if (!setup_language || setup_ipv4 != address) {
                 if (page == SetupPage::Wifi)
                   ESP_LOGI(tag, "Wi-Fi setup instructions displayed");
@@ -1336,6 +1341,10 @@ void run(void *) {
 
     now = esp_timer_get_time();
     update_backlight(now, input.engaged() || !swipe.idle(), preparing_with_setup && now >= setup_dim_at);
+    if constexpr (!esphome_trial) {
+      if (capture_rotation)
+        display.service_capture(*capture_rotation, applied_brightness != 0);
+    }
     if ((controls.target_open() || last_control_progress != 0) &&
         (!input.awake() || network.recovery_status() != NativeNetwork::RecoveryStatus::Off))
       controls.reset();
