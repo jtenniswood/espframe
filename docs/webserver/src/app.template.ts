@@ -11,6 +11,7 @@ import {
   splitPhotoIdList, isValidUuidList, formatWireguardHandshakeAge, isValidWireguardKey, isValidWireguardAddress,
   isValidIpv4Netmask, isValidWireguardPort, isValidWireguardEndpoint, normalizeWireguardAllowedIps
 } from "./compat";
+import { diagnosticTools } from "./native_diagnostics";
 
   __ESPFRAME_WEB_CONTRACTS__
 

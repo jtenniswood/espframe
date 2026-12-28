@@ -82,6 +82,9 @@ script:
               - switch.is_on: auto_update_switch
               - lambda: 'return !id(manual_check_only);'
               - update.is_available: firmware_update
+              # ESPHome also publishes AVAILABLE on an OTA failure. Wait for a
+              # successful manifest check to clear the error before retrying.
+              - lambda: 'return !id(firmware_update).status_has_error();'
               - lambda: |-
                   const auto &info = id(firmware_update).update_info;
                   return esphome::espframe::firmware_version_is_newer(info.latest_version, info.current_version);
