@@ -1,11 +1,67 @@
 #include "improv_wire.h"
+#include "usb_setup.h"
 
 #include <cassert>
+#include <string>
 
 using namespace espframe::native;
 using namespace espframe::native::improv;
 
+void test_setup_reads() {
+  UsbSetupChunk chunk;
+  std::string_view available;
+  uint32_t waited{};
+  const auto read = [&](char *buffer, size_t length, uint32_t ticks) {
+    if (ticks) {
+      assert(length == 1);
+      waited = ticks;
+    }
+    const auto count = std::min(length, available.size());
+    available.copy(buffer, count);
+    available.remove_prefix(count);
+    return static_cast<int>(count);
+  };
+
+  // An Improv request may need a network poll even without new serial data.
+  assert(read_usb_setup_chunk(chunk, 100, read) == 0 && waited == 100);
+  constexpr std::string_view hello = "\nESPFRAME_SETUP 1 HELLO ace6c621-8c99-4d4a-b151-7cec3ffee421\n";
+  available = hello;
+  assert(read_usb_setup_chunk(chunk, UINT32_MAX, read) == static_cast<int>(hello.size()));
+  assert(waited == UINT32_MAX && available.empty() && std::string_view(chunk.data(), hello.size()) == hello);
+
+  const std::string payload(chunk.size() + 1, 'a');
+  available = payload;
+  assert(read_usb_setup_chunk(chunk, UINT32_MAX, read) == static_cast<int>(chunk.size()));
+  assert(available.size() == 1 && std::string_view(chunk.data(), chunk.size()) == payload.substr(0, chunk.size()));
+  assert(read_usb_setup_chunk(chunk, UINT32_MAX, read) == 1 && chunk.front() == 'a' && available.empty());
+
+  // A failed nonblocking drain must not discard a byte already received.
+  assert(read_usb_setup_chunk(chunk, 100, [](char *buffer, size_t, uint32_t ticks) {
+    if (!ticks)
+      return -1;
+    *buffer = 'I';
+    return 1;
+  }) == 1 && chunk.front() == 'I');
+}
+
+void test_setup_replies() {
+  UsbSetupChunk output;
+  constexpr std::string_view challenge = "ace6c621-8c99-4d4a-b151-7cec3ffee421";
+  const auto reply = [&](std::string_view status, std::string_view detail = {}) {
+    const auto size = format_usb_setup_reply(output, status, challenge, detail);
+    return std::string_view(output.data(), size);
+  };
+  assert(reply("READY") == "\r\nESPFRAME_SETUP 1 READY ace6c621-8c99-4d4a-b151-7cec3ffee421\r\n");
+  assert(reply("CONNECTED", "255.255.255.255 2") ==
+         "\r\nESPFRAME_SETUP 1 CONNECTED ace6c621-8c99-4d4a-b151-7cec3ffee421 255.255.255.255 2\r\n");
+  assert(reply("PAIRING_UNAVAILABLE") ==
+         "\r\nESPFRAME_SETUP 1 PAIRING_UNAVAILABLE ace6c621-8c99-4d4a-b151-7cec3ffee421\r\n");
+  assert(reply("CONNECTED", std::string(output.size(), 'X')).empty());
+}
+
 int main() {
+  test_setup_reads();
+  test_setup_replies();
   const std::array<uint8_t, 13> state_command{'I', 'M', 'P', 'R', 'O', 'V', 1, 3, 2, 2, 0, 0xe5, '\n'};
   const std::array<uint8_t, 2> state_payload{2, 0};
   const auto outgoing = encode(Type::Command, state_payload);

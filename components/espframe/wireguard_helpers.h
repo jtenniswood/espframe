@@ -163,12 +163,72 @@ inline std::string espframe_normalize_wireguard_allowed_ips(const std::string &v
   return result;
 }
 
+// A blank list keeps the Wi-Fi resolver. Zero fills unused slots and is
+// never a valid DNS server. Store IPv4 addresses in host byte order.
+using EspframeWireguardDnsServers = std::array<uint32_t, 2>;
+
+inline bool espframe_parse_wireguard_dns_servers(const std::string &value, EspframeWireguardDnsServers &out) {
+  out = {};
+  if (value.size() > 64) return false;
+  if (espframe_wireguard_trim(value).empty()) return true;
+  size_t start = 0;
+  for (auto &server : out) {
+    const auto end = value.find(',', start);
+    uint32_t ip = 0;
+    if (!espframe_parse_ipv4(espframe_wireguard_trim(value.substr(start, end - start)), ip) ||
+        (ip >> 24) == 0 || (ip >> 24) == 127 || (ip >> 24) >= 224 || (ip >> 16) == 0xA9FE || ip == out[0])
+      return false;
+    server = ip;
+    if (end == std::string::npos) return true;
+    start = end + 1;
+  }
+  return false;
+}
+
+inline std::string espframe_normalize_wireguard_dns_servers(const std::string &value) {
+  EspframeWireguardDnsServers servers;
+  if (!espframe_parse_wireguard_dns_servers(value, servers) || !servers[0]) return "";
+  auto result = espframe_format_ipv4(servers[0]);
+  if (servers[1]) result += ", " + espframe_format_ipv4(servers[1]);
+  return result;
+}
+
+// lwIP shares resolver slots across interfaces. DHCP can replace individual
+// slots during a lease renewal, even while the VPN is up. Only restore slots
+// that still contain our override. Keep the whole address (including IPv6).
+template<typename Address, size_t Count> class EspframeWireguardDnsOverride {
+ public:
+  using Servers = std::array<Address, Count>;
+
+  template<typename Equal> bool update(Servers &current, const Servers *requested, Equal equal) {
+    bool changed = active_ != (requested != nullptr);
+    for (size_t i = 0; i < Count; ++i) {
+      if (!active_ || !equal(current[i], applied_[i]))
+        saved_[i] = current[i];
+      const auto &next = requested ? (*requested)[i] : saved_[i];
+      if (!equal(current[i], next)) {
+        current[i] = next;
+        changed = true;
+      }
+    }
+    active_ = requested != nullptr;
+    if (active_) applied_ = current;
+    return changed;
+  }
+
+ private:
+  bool active_{};
+  Servers saved_{};
+  Servers applied_{};
+};
+
 struct EspframeWireguardConfig {
   std::string endpoint;
   uint16_t port{51820};
   std::string address;
   std::string netmask;
   std::vector<EspframeWireguardAllowedIp> allowed_ips;
+  EspframeWireguardDnsServers dns_servers{};
   // Preparsed for lwIP's per-packet route lookup (host byte order).
   std::array<std::pair<uint32_t, uint32_t>, ESPFRAME_WIREGUARD_MAX_ALLOWED_IPS> routes{};
   bool allows(uint32_t destination) const {
@@ -188,7 +248,8 @@ struct EspframeWireguardConfig {
 inline bool espframe_build_wireguard_config(const std::string &endpoint, long port, const std::string &address,
                                             const std::string &netmask, const std::string &allowed_ips,
                                             const std::string &peer_public_key, const std::string &private_key,
-                                            EspframeWireguardConfig &out, std::string &error) {
+                                            EspframeWireguardConfig &out, std::string &error,
+                                            const std::string &dns_servers = {}) {
   const std::string trimmed_endpoint = espframe_wireguard_trim(endpoint);
   if (!espframe_is_valid_wireguard_endpoint(trimmed_endpoint)) {
     error = "endpoint";
@@ -211,6 +272,10 @@ inline bool espframe_build_wireguard_config(const std::string &endpoint, long po
   std::vector<EspframeWireguardAllowedIp> parsed_allowed_ips;
   if (!espframe_parse_wireguard_allowed_ips(allowed_ips, parsed_allowed_ips)) {
     error = "allowed_ips";
+    return false;
+  }
+  if (!espframe_parse_wireguard_dns_servers(dns_servers, out.dns_servers)) {
+    error = "dns_servers";
     return false;
   }
   const std::string trimmed_peer_key = espframe_wireguard_trim(peer_public_key);
@@ -258,6 +323,8 @@ inline bool &espframe_wireguard_active() {
 
 struct netif;
 void espframe_set_wireguard_routes(const EspframeWireguardConfig *config, netif *interface);
+// Called with the lwIP core locked. Returns true when DNS answers need refreshing.
+bool espframe_update_wireguard_dns(const EspframeWireguardConfig &config, bool connected);
 
 inline std::string espframe_wireguard_coverage(const EspframeWireguardConfig &config, uint32_t ip) {
   const bool in_netmask = espframe_ipv4_in_network(ip, config.address, config.netmask);

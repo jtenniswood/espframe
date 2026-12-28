@@ -75,6 +75,7 @@ class MemoryCodegenTests(unittest.TestCase):
                         name="espframe_psram_bss", path=str(dest)
                     )
                     self.assertTrue((dest / "linker.lf").is_file())
+                    self.assertTrue((dest / "dsi.lf").is_file())
                 else:
                     esp32.add_idf_component.assert_not_called()
 

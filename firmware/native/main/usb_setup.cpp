@@ -22,7 +22,6 @@ namespace espframe::native {
 namespace {
 
 constexpr auto uart = UART_NUM_0;
-constexpr std::string_view prefix = "ESPFRAME_SETUP 1 ";
 constexpr size_t challenge_size = 36;
 
 bool uuid(std::string_view id) {
@@ -40,13 +39,9 @@ bool uuid(std::string_view id) {
 }
 
 void reply(std::string_view status, std::string_view challenge, std::string_view detail = {}) {
-  std::string line = "\r\n" + std::string(prefix) + std::string(status) + " " + std::string(challenge);
-  if (!detail.empty()) {
-    line += ' ';
-    line += detail;
-  }
-  line += "\r\n";
-  uart_write_bytes(uart, line.data(), line.size());
+  UsbSetupChunk line;
+  if (const auto size = format_usb_setup_reply(line, status, challenge, detail))
+    uart_write_bytes(uart, line.data(), size);
 }
 
 void report_address(const NativeNetwork &network, std::string_view challenge) {
@@ -70,13 +65,19 @@ void listen(void *context) {
   }();
   ImprovSerial improv(network);
   static std::array<char, Settings::max_json_size + 96> line{};
-  std::array<char, 128> chunk;
-  std::string challenge;
+  UsbSetupChunk chunk;
+  std::array<char, challenge_size> challenge_bytes;
+  std::string_view challenge;
   int64_t expires_us = 0;
   size_t length = 0;
   bool overflow = false;
   while (true) {
-    const int read = uart_read_bytes(uart, chunk.data(), chunk.size(), pdMS_TO_TICKS(100));
+    // Only a pending Improv scan or connection can produce a reply without
+    // more serial input. poll() also expires stale packets before parsing.
+    const auto wait = improv.busy() ? pdMS_TO_TICKS(100) : portMAX_DELAY;
+    const int read = read_usb_setup_chunk(chunk, wait, [](char *data, size_t size, uint32_t ticks) {
+      return uart_read_bytes(uart, data, size, ticks);
+    });
     const auto now = esp_timer_get_time();
     improv.poll(now);
     for (int index = 0; index < read; ++index) {
@@ -97,15 +98,17 @@ void listen(void *context) {
       std::string_view command(line.data(), overflow ? 0 : length);
       overflow = false;
       length = 0;
-      if (!command.starts_with(prefix) || command.find('\0') != std::string_view::npos)
+      if (!command.starts_with(usb_setup_prefix) || command.find('\0') != std::string_view::npos)
         continue;
-      command.remove_prefix(prefix.size());
+      command.remove_prefix(usb_setup_prefix.size());
       if (command.starts_with("STATUS ") && uuid(command.substr(7))) {
         report_address(network, command.substr(7));
         continue;
       }
       if (command.starts_with("HELLO ") && uuid(command.substr(6))) {
-        challenge = command.substr(6);
+        // The next command reuses line. Retain the validated UUID separately.
+        command.copy(challenge_bytes.data(), challenge_size, 6);
+        challenge = {challenge_bytes.data(), challenge_bytes.size()};
         expires_us = esp_timer_get_time() + 15'000'000;
         reply("READY", challenge);
         continue;
@@ -124,7 +127,7 @@ void listen(void *context) {
         // One digit encodes Wi-Fi (1), Immich (2) and Home Assistant (4).
         if (command.size() < 3 || command[0] < '1' || command[0] > '7' || command[1] != ' ') {
           reply("REJECTED", challenge);
-          challenge.clear();
+          challenge = {};
           continue;
         }
         const auto flags = command[0] - '0';
@@ -142,7 +145,7 @@ void listen(void *context) {
           case Result::PairingUnavailable: reply("PAIRING_UNAVAILABLE", challenge); break;
           default: reply("REJECTED", challenge); break;
         }
-        challenge.clear();
+        challenge = {};
         continue;
       }
       reply("SAVED", challenge);

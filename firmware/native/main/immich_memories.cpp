@@ -18,31 +18,31 @@ bool take(std::string_view &input, char token) {
   return true;
 }
 
+// The outer memory object already occupies one of the 32 nesting levels.
 std::string_view value(std::string_view &input) {
   skip_space(input);
-  std::array<char, 32> closures{};
+  std::array<char, 31> closures{};
   size_t depth = 0;
-  bool in_string = false;
   size_t end = 0;
   for (; end < input.size(); ++end) {
     const char c = input[end];
-    if (in_string) {
-      if (c == '\\') {
-        if (++end == input.size())
-          return {};
-      } else if (c == '"') {
-        in_string = false;
-        if (!depth) {
-          ++end;
-          break;
-        }
-      } else if (static_cast<unsigned char>(c) < 0x20) {
-        return {};
-      }
-    } else if (c == '"') {
+    if (c == '"') {
       if (end && !depth)
         return {};
-      in_string = true;
+      // Long descriptions need only an escape and control-byte check until
+      // the closing quote. Brackets inside the string do not affect depth.
+      while (++end < input.size() && input[end] != '"') {
+        if (input[end] == '\\' && ++end == input.size())
+          return {};
+        if (static_cast<unsigned char>(input[end]) < 0x20)
+          return {};
+      }
+      if (end == input.size())
+        return {};
+      if (!depth) {
+        ++end;
+        break;
+      }
     } else if (c == '[' || c == '{') {
       if ((!depth && end) || depth == closures.size())
         return {};
@@ -60,21 +60,20 @@ std::string_view value(std::string_view &input) {
       break;
     }
   }
-  if (depth || in_string)
+  if (depth)
     return {};
   const auto result = input.substr(0, end);
   input.remove_prefix(end);
   return result;
 }
 
-template <typename Visit>
-bool visit_array(std::string_view input, Visit visit) {
+template <typename Consume>
+bool visit_array(std::string_view input, Consume consume) {
   if (!take(input, '['))
     return false;
   if (!take(input, ']')) {
     do {
-      const auto entry = value(input);
-      if (entry.empty() || !visit(entry))
+      if (!consume(input))
         return false;
     } while (take(input, ','));
     if (!take(input, ']'))
@@ -84,7 +83,9 @@ bool visit_array(std::string_view input, Visit visit) {
   return input.empty();
 }
 
-bool visit_memory(std::string_view group, std::vector<ImmichPhoto> &photos, size_t limit, PhotoOrientation orientation) {
+// Consume the object in place instead of scanning it once to find its end
+// and then scanning the same fields again. The assets may precede the type.
+bool visit_memory(std::string_view &group, std::vector<ImmichPhoto> &photos, size_t limit, PhotoOrientation orientation) {
   if (!take(group, '{'))
     return false;
   std::string_view assets;
@@ -105,17 +106,22 @@ bool visit_memory(std::string_view group, std::vector<ImmichPhoto> &photos, size
     if (!take(group, '}'))
       return false;
   }
-  if (!group.empty())
-    return false;
   if (!on_this_day)
     return true;
-  return visit_array(assets, [&](std::string_view asset) {
+  return visit_array(assets, [&](std::string_view &remaining) {
+    const auto asset = value(remaining);
+    if (asset.empty())
+      return false;
     constexpr size_t max_asset_bytes = 16 * 1024;
     if (photos.size() < limit && asset.size() <= max_asset_bytes) {
       const auto photo = parse_photo_asset(asset);
       if (photo && photo->may_match_orientation(orientation) &&
-          std::none_of(photos.begin(), photos.end(), [&](const ImmichPhoto &other) { return other.id == photo->id; }))
+          std::none_of(photos.begin(), photos.end(), [&](const ImmichPhoto &other) { return other.id == photo->id; })) {
+        // A date with no matching photos needs no result storage.
+        if (photos.empty())
+          photos.reserve(std::min(limit, photo_search_batch));
         photos.push_back(*photo);
+      }
     }
     return true;
   });
@@ -125,8 +131,7 @@ bool visit_memory(std::string_view group, std::vector<ImmichPhoto> &photos, size
 
 std::optional<std::vector<ImmichPhoto>> parse_memories(std::string_view json, size_t limit, PhotoOrientation orientation) {
   std::vector<ImmichPhoto> photos;
-  photos.reserve(limit);
-  if (!visit_array(json, [&](std::string_view group) { return visit_memory(group, photos, limit, orientation); }))
+  if (!visit_array(json, [&](std::string_view &group) { return visit_memory(group, photos, limit, orientation); }))
     return {};
   return photos;
 }

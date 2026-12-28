@@ -115,6 +115,7 @@ export function normalizeAlbum(value) {
 
 export function bindPhotoSource(form) {
   const source = form.elements.photo_source
+  const order = form.elements.photo_order
   const album = form.elements.album_id
   const albumChoice = form.querySelector('#album-choice')
   const memoriesChoice = form.querySelector('#memories-choice')
@@ -136,12 +137,15 @@ export function bindPhotoSource(form) {
     albumChoice.hidden = !selected
     memoriesChoice.hidden = source.value !== 'memories'
     customChoice.hidden = source.value !== 'custom'
+    order.closest('label').style.display = source.value === 'memories' ? 'none' : ''
+    form.elements.album_order.closest('label').style.display = order.value === 'Cycle through all photos' ? 'none' : ''
     album.disabled = !selected
     album.required = selected
     album.setCustomValidity('')
     refreshDates()
   }
   source.addEventListener('change', refresh)
+  order.addEventListener('change', refresh)
   dateMode.addEventListener('change', refreshDates)
   dateChoices.addEventListener('invalid', () => { dateChoices.open = true }, true)
   album.addEventListener('input', () => album.setCustomValidity(''))
