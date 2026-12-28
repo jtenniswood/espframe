@@ -6,6 +6,7 @@
 
 #include <array>
 #include <ctime>
+#include <optional>
 
 namespace espframe::native {
 
@@ -49,8 +50,7 @@ class ClockOverlay {
 
  private:
   struct Underlays {
-    std::array<uint16_t, rows * columns> latest;
-    std::array<uint16_t, rows * columns> pinned;
+    std::array<uint16_t, rows * columns> slots[2];
   };
 
   const uint8_t *atlas_{};
@@ -64,8 +64,8 @@ class ClockOverlay {
   uint8_t shadow_strength_{default_text_shadow_level};
   bool twelve_hour_{};
   bool shown_{};
-  bool latest_painted_{};
-  bool pinned_painted_{};
+  std::optional<uint8_t> latest_slot_;
+  std::optional<uint8_t> pinned_slot_;
 };
 
 }  // namespace espframe::native

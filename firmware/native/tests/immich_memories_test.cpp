@@ -1,6 +1,7 @@
 #include "immich_memories.h"
 
 #include <cassert>
+#include <limits>
 
 using namespace espframe::native;
 using namespace std::chrono;
@@ -44,10 +45,34 @@ int main() {
   const auto only_landscape = parse_memories(mixed, 3, PhotoOrientation::Landscape);
   assert(only_landscape && only_landscape->size() == 2 && !only_landscape->front().portrait);
   assert(!only_landscape->back().orientation_known);
-  assert(parse_memories("[]", 16)->empty());
+  const auto empty = parse_memories("[]", 16);
+  assert(empty && empty->empty() && empty->capacity() == 0);
+  const auto skipped = parse_memories(R"([{"assets":[{"type":"VIDEO"}],"type":"on_this_day"}])", 16);
+  assert(skipped && skipped->empty() && skipped->capacity() == 0);
+  const auto unbounded = parse_memories(fixture, std::numeric_limits<size_t>::max());
+  assert(unbounded && unbounded->size() == photos->size());
+  assert(parse_memories(R"json([{"extra":"\\","type":"on_this_day","assets":[]}])json", 16));
+  assert(!parse_memories(R"json([{"extra":"unterminated\)json", 16));
+  assert(!parse_memories("[{\"extra\":\"raw\\\nnewline\"}]", 16));
   assert(!parse_memories("[] null", 16));
   assert(!parse_memories(R"([{"type":"on_this_day","assets":null}])", 16));
   assert(!parse_memories(fixture.substr(0, fixture.size() - 2), 16));
+
+  // Validate delimiters and later groups even after filling the batch.
+  const std::string first =
+      R"([{"assets":[{"id":"eb492926-9046-408b-be47-a959620753bb","type":"IMAGE"}],"type":"on_this_day"})";
+  for (const char *tail : {" {}]", ",]", R"(,{"assets":[{}],}])", R"(,{"extra":{]}])",
+                           R"(,{"type":"on_this_day","assets":[{},]}])"})
+    assert(!parse_memories(first + tail, 1));
+  const auto complete = parse_memories(first + R"( , {} , {"assets":[],"type":"on_this_day"} ] )", 1);
+  assert(complete && complete->size() == 1 && complete->front().id == photos->back().id);
+
+  // The memory object itself counts toward the 32-level scan limit.
+  const auto nested = [](size_t depth) {
+    return R"([{"extra":)" + std::string(depth, '[') + std::string(depth, ']') + "}]";
+  };
+  assert(parse_memories(nested(31), 1));
+  assert(!parse_memories(nested(32), 1));
 
   // A response can be bigger than a normal search batch. A single large or
   // deeply nested asset must not cause an unbounded parse allocation.

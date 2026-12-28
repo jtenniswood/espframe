@@ -87,6 +87,24 @@ export const MAX_PHOTO_ID_FIELD_LENGTH = 255;
     return result.join(", ");
   }
 
+  export function normalizeWireguardDnsServers(value: string): string {
+    if (!value || value.length > 64) return "";
+    var tokens = value.split(",");
+    if (tokens.length > 2) return "";
+    var servers: string[] = [];
+    for (var token of tokens) {
+      var address = parseIpv4(token.trim());
+      if (address === null) return "";
+      var first = address >>> 24;
+      var second = (address >>> 16) & 255;
+      if (first === 0 || first === 127 || first >= 224 || (first === 169 && second === 254)) return "";
+      var server = formatIpv4(address);
+      if (servers.includes(server)) return "";
+      servers.push(server);
+    }
+    return servers.join(", ");
+  }
+
   var LEGACY_DATE_TAKEN_FORMATS = {
     "January 1, 2000": "January 1, 2026",
     "January 1, 2026": "January 1, 2026",

@@ -4,6 +4,7 @@
 #include <utility>
 #include "mipi_dsi.h"
 #include "esphome/core/helpers.h"
+#include "esp_attr.h"
 #include "esp_cache.h"
 #include "esp_heap_caps.h"
 
@@ -12,7 +13,9 @@ namespace esphome::mipi_dsi {
 // Maximum bytes to log for init commands (truncated if larger)
 static constexpr size_t MIPI_DSI_MAX_CMD_LOG_BYTES = 64;
 
-static bool notify_refresh_ready(esp_lcd_panel_handle_t panel, esp_lcd_dpi_panel_event_data_t *edata, void *user_ctx) {
+// Cache-safe DSI interrupts can run while the flash holding the application is busy.
+static bool IRAM_ATTR notify_refresh_ready(esp_lcd_panel_handle_t panel, esp_lcd_dpi_panel_event_data_t *edata,
+                                           void *user_ctx) {
   SemaphoreHandle_t sem = static_cast<SemaphoreHandle_t>(user_ctx);
   BaseType_t need_yield = pdFALSE;
   xSemaphoreGiveFromISR(sem, &need_yield);
@@ -24,13 +27,15 @@ struct MipiDsiIsrContext {
   SemaphoreHandle_t frame_done;
 };
 
-static bool notify_trans_done(esp_lcd_panel_handle_t panel, esp_lcd_dpi_panel_event_data_t *edata, void *user_ctx) {
+static bool IRAM_ATTR notify_trans_done(esp_lcd_panel_handle_t panel, esp_lcd_dpi_panel_event_data_t *edata,
+                                        void *user_ctx) {
   return notify_refresh_ready(panel, edata, static_cast<MipiDsiIsrContext *>(user_ctx)->io_lock);
 }
 
 // Fires each time the DMA restarts a frame, after it has re-read the current
 // frame buffer index, so the buffer it was scanning before is free.
-static bool notify_frame_done(esp_lcd_panel_handle_t panel, esp_lcd_dpi_panel_event_data_t *edata, void *user_ctx) {
+static bool IRAM_ATTR notify_frame_done(esp_lcd_panel_handle_t panel, esp_lcd_dpi_panel_event_data_t *edata,
+                                        void *user_ctx) {
   return notify_refresh_ready(panel, edata, static_cast<MipiDsiIsrContext *>(user_ctx)->frame_done);
 }
 
