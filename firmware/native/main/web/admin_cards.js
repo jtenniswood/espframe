@@ -124,9 +124,12 @@ window.espframeShowLogs = (() => {
 
 window.espframeNativeBackupSchema = function (schema) {
   schema.push(
+    { group: "photos", field: "single_portrait_framing", state_keys: ["single_portrait_framing"] },
     { group: "photos", field: "portrait_pair_framing", state_keys: ["portrait_pair_framing"] },
     { group: "photos", field: "portrait_pair_divider", state_keys: ["portrait_pair_divider"] },
-    { group: "screen", field: "text_shadow_level", state_keys: ["text_shadow_level"] }
+    { group: "screen", field: "text_shadow_level", state_keys: ["text_shadow_level"] },
+    { group: "metadata", field: "show_location", state_keys: ["photo_metadata_location_enabled"] },
+    { group: "metadata", field: "location_format", state_keys: ["photo_metadata_location_format"] }
   );
 };
 

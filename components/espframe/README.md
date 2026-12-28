@@ -43,7 +43,7 @@ Base metadata for a single photo.
 | Field | Type | Meaning |
 |-------|------|--------|
 | `asset_id` | `std::string` | Immich asset ID. |
-| `image_url` | `std::string` | Full URL for thumbnail/preview (e.g. `/api/assets/.../thumbnail?size=preview`). |
+| `image_url` | `std::string` | Full URL for thumbnail/preview (e.g. `/api/assets/.../thumbnail?size=preview&edited=true`). |
 | `date` | `std::string` | Human-readable date (e.g. `"10 October, 2022"` when a full date is known). |
 | `location` | `std::string` | Location string (e.g. city, country from EXIF). |
 | `person` | `std::string` | First person name from Immich people. |
