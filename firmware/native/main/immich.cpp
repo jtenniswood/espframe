@@ -440,10 +440,7 @@ bool ImmichSource::next_asset_(ImmichPhoto &asset) {
       // Consume the paged album from newest to oldest across batches.
       std::reverse(this->pending_.begin(), this->pending_.end());
     } else {
-      // Prefer fresh results without stalling a library smaller than one batch.
-      std::stable_partition(this->pending_.begin(), this->pending_.end(), [&](const ImmichPhoto &photo) {
-        return this->history_.recently_seen(photo.id, photo_search_batch);
-      });
+      order_random_photos(this->pending_, this->history_);
     }
   }
   return this->take_pending_(asset);
@@ -518,8 +515,7 @@ AssetId ImmichSource::companion_for_(const ImmichPhoto &primary, std::optional<i
     return {};
   auto choose = [&](const std::vector<ImmichPhoto> &photos) {
     AssetId best{};
-    auto closest = std::chrono::days::max();
-    bool best_seen = true;
+    PortraitCompanionRank best_rank{};
     const auto now = esp_timer_get_time();
     for (const auto &candidate : photos) {
       if (exclude && (candidate.id == exclude->primary || candidate.id == exclude->companion))
@@ -538,14 +534,10 @@ AssetId ImmichSource::companion_for_(const ImmichPhoto &primary, std::optional<i
         best = candidate.id;
         continue;
       }
-      const bool seen = this->history_.recently_seen(candidate.id, photo_search_batch);
-      const auto distance = candidate.metadata.capture_day && primary.metadata.capture_day
-                                ? std::chrono::abs(*candidate.metadata.capture_day - *primary.metadata.capture_day)
-                                : std::chrono::days::max();
-      if (best[0] == '\0' || (!seen && best_seen) || (seen == best_seen && distance < closest)) {
+      const auto rank = portrait_companion_rank(primary, candidate, this->history_, this->pending_is_paged_);
+      if (best[0] == '\0' || rank < best_rank) {
         best = candidate.id;
-        best_seen = seen;
-        closest = distance;
+        best_rank = rank;
       }
     }
     return best;

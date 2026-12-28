@@ -2,11 +2,75 @@
 #include "photo_cycle.h"
 #include "unavailable_previews.h"
 
+#include <algorithm>
 #include <cassert>
 #include <cstdio>
 
 using namespace espframe::native;
 using namespace std::chrono;
+
+void test_random_photo_order(const std::vector<ImmichPhoto> &photos) {
+  // Try every order Immich can return for a small album, including a
+  // refill that starts with the last photo of the previous round.
+  for (size_t size = 1; size <= 4; ++size) {
+    std::vector<ImmichPhoto> album(photos.begin(), photos.begin() + size);
+    const auto by_id = [](const auto &a, const auto &b) { return a.id < b.id; };
+    std::sort(album.begin(), album.end(), by_id);
+    do {
+      PhotoHistory history;
+      for (size_t i = 0; i < size; ++i)
+        history.append({photos[i].id});
+      auto pending = album;
+      order_random_photos(pending, history);
+      assert(std::is_permutation(pending.begin(), pending.end(), album.begin(),
+                                 [](const auto &a, const auto &b) { return a.id == b.id; }));
+      while (!pending.empty()) {
+        const auto &next = pending.back();
+        assert(!history.recently_seen(next.id, size / 2));
+        history.append({next.id});
+        pending.pop_back();
+      }
+    } while (std::next_permutation(album.begin(), album.end(), by_id));
+  }
+
+  // A full batch in reverse playback order would otherwise repeat the
+  // entire end of the last round immediately.
+  PhotoHistory history;
+  std::vector<ImmichPhoto> batch(photo_search_batch, photos.front());
+  for (size_t i = 0; i < batch.size(); ++i) {
+    batch[i].id[0] = "0123456789abcdef"[i];
+    history.append({batch[i].id});
+  }
+  order_random_photos(batch, history);
+  for (auto it = batch.rbegin(); it != batch.rend(); ++it) {
+    assert(!history.recently_seen(it->id, photo_search_batch / 2));
+    history.append({it->id});
+  }
+
+  history.start_at(1);
+  history.append({photos[0].id, photos[1].id});
+  history.append({photos[2].id, photos[3].id});
+  std::vector<ImmichPhoto> pending{photos[0], photos[1], photos[2], photos[3]};
+  order_random_photos(pending, history);
+  assert(!history.recently_seen(pending.back().id, 1));
+
+  // Fresh results keep their random order ahead of either member of a pair.
+  pending = {photos[4], photos[1], photos[5], photos[2]};
+  order_random_photos(pending, history);
+  assert(pending.back().id == photos[5].id && pending[2].id == photos[4].id);
+
+  // Both recently seen companions match. Avoid repeating the previous
+  // slide even if it has a closer date, except for ordered album playback.
+  history.start_at(20);
+  history.append({photos[4].id});
+  history.append({photos[1].id, photos[2].id});
+  const auto rank = [&](size_t index, bool paged = false) {
+    return portrait_companion_rank(photos[0], photos[index], history, paged);
+  };
+  assert(rank(4) < rank(1) && rank(4) < rank(2));
+  assert(rank(1, true) < rank(4, true));
+  assert(rank(5) < rank(4));
+}
 
 void test_unavailable_previews(const AssetId &first, const AssetId &second) {
   UnavailablePreviews unavailable;
@@ -278,6 +342,7 @@ int main() {
 
   const auto photos = parse_photo_search(response, 16, false, false).photos;
   assert(photos.size() == 6);
+  test_random_photo_order(photos);
   const auto &primary = photos[0];
   test_unavailable_previews(primary.id, photos[1].id);
   assert(primary.portrait && primary.metadata.capture_day == sys_days{year(2024)/3/1});
