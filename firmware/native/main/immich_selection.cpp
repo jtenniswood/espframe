@@ -280,6 +280,29 @@ std::optional<ImmichPhoto> parse_photo_asset(std::string_view json) {
   return read_asset(record.get());
 }
 
+void order_random_photos(std::span<ImmichPhoto> photos, const PhotoHistory &history) {
+  // Immich already shuffles and the parser removes duplicates. The player
+  // takes from the back, so keep fresh results there in their random order.
+  auto next = std::stable_partition(photos.rbegin(), photos.rend(), [&](const ImmichPhoto &photo) {
+    return !history.recently_seen(photo.id, photo_search_batch);
+  });
+
+  // In a small album every ID can be recent. Space repeats across the
+  // boundary by half a batch, leaving room for a different order each round.
+  // A pair can use two IDs per slide, so shorten the gap if none qualify.
+  const SlideIndex spacing = std::min(photo_search_batch, photos.size() / 2);
+  const auto fresh = next - photos.rbegin();
+  for (auto gap = spacing - fresh; gap > 0; --gap) {
+    const auto available = std::find_if_not(next, photos.rend(), [&](const ImmichPhoto &photo) {
+      return history.recently_seen(photo.id, gap);
+    });
+    if (available != photos.rend()) {
+      std::iter_swap(next, available);
+      ++next;
+    }
+  }
+}
+
 std::string memory_request_path(std::chrono::sys_days date, unsigned index) {
   const int step = (index + 1) / 2;
   const auto offset = std::chrono::days(index % 2 ? -step : step);
@@ -291,6 +314,17 @@ bool is_portrait_companion(const ImmichPhoto &primary, const ImmichPhoto &candid
          (pairing_days == portrait_pairing_any_time ||
           (primary.metadata.capture_day && candidate.metadata.capture_day &&
            std::chrono::abs(*candidate.metadata.capture_day - *primary.metadata.capture_day) <= std::chrono::days{pairing_days}));
+}
+
+PortraitCompanionRank portrait_companion_rank(const ImmichPhoto &primary, const ImmichPhoto &candidate,
+                                             const PhotoHistory &history, bool paged) {
+  // A previously paired photo can repeat on either side of the next slide.
+  // Keep it eligible when it is the only match, especially in pairs-only mode.
+  return {!paged && history.recently_seen(candidate.id, 1),
+          history.recently_seen(candidate.id, photo_search_batch),
+          candidate.metadata.capture_day && primary.metadata.capture_day
+              ? std::chrono::abs(*candidate.metadata.capture_day - *primary.metadata.capture_day)
+              : std::chrono::days::max()};
 }
 
 bool can_start_portrait_pair(const ImmichPhoto &photo, int pairing_days) {

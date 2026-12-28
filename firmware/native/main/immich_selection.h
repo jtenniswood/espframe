@@ -7,6 +7,7 @@
 #include "photo_source.h"
 
 #include <chrono>
+#include <compare>
 #include <optional>
 #include <span>
 #include <string>
@@ -31,6 +32,13 @@ struct ImmichPhoto {
 };
 
 inline constexpr size_t photo_search_batch = 16;
+
+struct PortraitCompanionRank {
+  bool previous_slide;
+  bool recent;
+  std::chrono::days distance;
+  auto operator<=>(const PortraitCompanionRank &) const = default;
+};
 
 enum class PhotoFilterStatus { Ready, Incomplete, Unsupported };
 
@@ -99,8 +107,11 @@ PhotoSearchResult parse_photo_search(std::string_view json, size_t limit, bool p
                                      PhotoOrientation orientation = PhotoOrientation::Any);
 std::optional<ImmichPhoto> parse_photo_asset(std::string_view json);
 std::optional<std::string> parse_photo_album_names(std::string_view json, const std::string &album_ids);
+void order_random_photos(std::span<ImmichPhoto> photos, const PhotoHistory &history);
 std::string memory_request_path(std::chrono::sys_days date, unsigned index);
 bool is_portrait_companion(const ImmichPhoto &primary, const ImmichPhoto &candidate, int pairing_days = 0);
+PortraitCompanionRank portrait_companion_rank(const ImmichPhoto &primary, const ImmichPhoto &candidate,
+                                             const PhotoHistory &history, bool paged);
 bool can_start_portrait_pair(const ImmichPhoto &photo, int pairing_days = 0);
 bool can_play_with_required_pairs(const ImmichPhoto &photo, PhotoOrientation orientation, int pairing_days = 0);
 std::optional<size_t> find_pair_or_landscape_seed(std::span<const ImmichPhoto> photos, int pairing_days,
