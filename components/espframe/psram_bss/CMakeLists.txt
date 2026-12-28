@@ -1,1 +1,1 @@
-idf_component_register(LDFRAGMENTS "linker.lf")
+idf_component_register(LDFRAGMENTS "linker.lf" "dsi.lf")
