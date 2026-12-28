@@ -9,6 +9,7 @@
 #include "components/espframe/configuration_contract_generated.h"
 #include "components/espframe/duration_helpers.h"
 #include "components/espframe/immich_helpers.h"
+#include "components/espframe/immich_album_catalog.h"
 #include "components/espframe/wireguard_helpers.h"
 #include "components/espframe/wireguard_runtime.h"
 #include "components/remote_image/jpeg_accelerator_helpers.h"
@@ -2354,7 +2355,27 @@ static void test_solar_brightness() {
   assert(brightness_transition_minutes("45 minutes") == -1);
 }
 
+static void test_immich_album_catalog() {
+  using esphome::espframe::ImmichAlbumCatalog;
+  constexpr char uuid[] = "11111111-1111-4111-8111-111111111111";
+  const std::string expected = R"([{"id":"11111111-1111-4111-8111-111111111111","name":"Family \"2026\""}])";
+  std::string buffer(expected.size(), '\0');
+  ImmichAlbumCatalog catalog(buffer.data(), buffer.size());
+  catalog.add("invalid", "Invalid");
+  catalog.add(uuid, "Family \"2026\"");
+  assert(catalog.finish());
+  assert(catalog.size() == expected.size());
+  assert(buffer == expected);
+  ImmichAlbumCatalog insufficient(buffer.data(), buffer.size() - 1);
+  insufficient.add(uuid, "Family \"2026\"");
+  assert(!insufficient.finish());
+  ImmichAlbumCatalog empty(buffer.data(), buffer.size());
+  assert(empty.finish());
+  assert(std::string_view(buffer.data(), empty.size()) == "[]");
+}
+
 int main() {
+  test_immich_album_catalog();
   test_solar_brightness();
   test_slideshow_swipe_threshold();
   test_structured_companion_pagination();

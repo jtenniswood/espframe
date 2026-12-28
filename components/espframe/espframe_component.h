@@ -7,6 +7,7 @@
 #include "reset_coordinator.h"
 #include "wifi_settings.h"
 #include "frame_identity_api.h"
+#include "immich_album_api.h"
 #include "espframe_helpers.h"
 #include "memory_pressure.h"
 #include "automation_controller.h"
@@ -30,6 +31,7 @@ class EspFrameComponent : public Component, public ConfigurationUpdateScheduler 
       base->add_handler(&this->reset_api_);
       base->add_handler(&this->identity_api_);
       base->add_handler(&this->wifi_settings_);
+      base->add_handler(&this->immich_album_api_);
     }
     this->set_interval("memory-sample", 1000, [this]() { this->sample_memory_(); });
     this->set_interval("memory-report", 60000, [this]() { this->record_memory("periodic"); });
@@ -80,6 +82,10 @@ class EspFrameComponent : public Component, public ConfigurationUpdateScheduler 
     });
   }
 
+  void set_immich_album_connection(const std::string &url, const std::string &key, bool verify_ssl) {
+    this->immich_album_api_.set_connection(url, key, verify_ssl);
+  }
+
   void set_firmware_update_in_progress(bool value) { this->reset_.set_firmware_update_in_progress(value); }
   bool clear_factory_wifi_reset() { return this->reset_.clear_factory_wifi_reset(); }
 
@@ -127,6 +133,7 @@ class EspFrameComponent : public Component, public ConfigurationUpdateScheduler 
   FrameIdentity identity_;
   FrameIdentityApiHandler identity_api_;
   WifiSettingsHandler wifi_settings_{&this->reset_};
+  ImmichAlbumApiHandler immich_album_api_;
   EspFrameSlideshow slideshow_{};
 };
 

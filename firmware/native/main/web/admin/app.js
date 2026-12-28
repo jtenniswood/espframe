@@ -272,6 +272,9 @@
         return this.legacyPost(e + r, i);
       });
     }
+    getImmichAlbums() {
+      return this.requestJson("/espframe/api/v1/immich/albums", { method: "POST", cache: "no-store" }, "immich_albums_failed");
+    }
     getJson(e) {
       return this.requestJson(e, { cache: "no-store" }, "legacy_read_failed");
     }
@@ -2290,6 +2293,96 @@
     }
     return makeCollapsibleCard("Frequency", dispBody, true);
   }
+  function makeImmichAlbumPicker(actionLabel, choose) {
+    var picker = el("div", "field");
+    var searchField = field("Search albums by name");
+    var search = input("search", "", "Search albums", 255);
+    searchField.appendChild(search);
+    var resultsField = field("Matching albums");
+    var results = el("select", "select");
+    resultsField.appendChild(results);
+    var status = el("div", "status");
+    status.setAttribute("role", "status");
+    var controls = el("div");
+    controls.hidden = true;
+    var loading = false;
+    var albums = /* @__PURE__ */ new Map();
+    var duplicateNames = /* @__PURE__ */ new Set();
+    var selectAlbum = button(actionLabel, "btn btn-secondary btn-sm", function() {
+      var album = albums.get(results.value);
+      if (!album) return;
+      var error = choose(album);
+      setStatus(status, error || "Selected " + album.name + ".", error ? "red" : "green");
+    });
+    var browse = button("Browse Immich albums", "btn btn-secondary btn-sm", async function() {
+      if (loading) return;
+      loading = true;
+      setStatus(status, "Loading Immich albums\u2026");
+      try {
+        var payload = await apiClient.getImmichAlbums();
+        if (!Array.isArray(payload)) throw new Error("Invalid album list");
+        albums.clear();
+        duplicateNames.clear();
+        var names = /* @__PURE__ */ new Set();
+        payload.forEach(function(album) {
+          if (!album || typeof album.name !== "string" || typeof album.id !== "string") return;
+          var id = normalizeImmichAlbumId(album.id);
+          if (!id || id !== album.id.toLowerCase() || albums.has(id)) return;
+          var name = album.name.trim() || "Untitled album";
+          if (names.has(name)) duplicateNames.add(name);
+          names.add(name);
+          albums.set(id, { id, name });
+        });
+        albums = new Map(Array.from(albums).sort(function(a, b2) {
+          return a[1].name.localeCompare(b2[1].name);
+        }));
+        controls.hidden = albums.size === 0;
+        if (albums.size) {
+          browse.hidden = true;
+          search.value = "";
+          updateResults();
+          if (!search.disabled) search.focus();
+        } else {
+          setStatus(status, "No albums are available to this Immich account.");
+        }
+      } catch (error) {
+        var code = error instanceof EspframeApiError ? error.status : 0;
+        var message = code === 403 ? "Check that the Immich API key has album.read permission." : code === 409 ? "Save the Immich server URL and API key before browsing albums." : code === 413 ? "The album list is too large for the frame. Enter the album ID manually." : code === 404 || code === 405 ? "Album browsing needs newer firmware. Enter the album ID manually." : "Could not load Immich albums. Try again or enter the album ID manually.";
+        setStatus(status, message, "red");
+      } finally {
+        loading = false;
+      }
+    });
+    function updateResults() {
+      var query = search.value.trim().toLocaleLowerCase();
+      var items = document.createDocumentFragment();
+      var count = 0;
+      var previous = results.value;
+      albums.forEach(function(album) {
+        if (album.name.toLocaleLowerCase().indexOf(query) < 0) return;
+        var option = el("option");
+        option.value = album.id;
+        option.textContent = duplicateNames.has(album.name) ? album.name + " (" + album.id.slice(-8) + ")" : album.name;
+        items.appendChild(option);
+        count++;
+      });
+      results.replaceChildren(items);
+      if (previous && Array.from(results.options).some(function(option) {
+        return option.value === previous;
+      })) {
+        results.value = previous;
+      }
+      selectAlbum.hidden = !count;
+      setStatus(status, count ? "" : "No albums match your search.");
+    }
+    search.oninput = updateResults;
+    search.onkeydown = function(event) {
+      if (event.key === "Enter") event.preventDefault();
+    };
+    controls.append(searchField, resultsField, selectAlbum);
+    picker.append(browse, controls, status);
+    return picker;
+  }
   function makeNativePhotoSourcePanel() {
     var labels = { all: "All photos", favorites: "Favourites", album: "Album", memories: "On This Day", custom: "Custom filters" };
     var form = el("form");
@@ -2307,7 +2400,11 @@
     var album = input("text", S2.album_id, "Paste album link or UUID", 512);
     var albumHint = el("div", "setting-hint");
     albumHint.textContent = "The Immich API key needs album.read permission.";
-    albumField.append(album, albumHint);
+    albumField.append(album, albumHint, makeImmichAlbumPicker("Use album", function(selected) {
+      album.value = selected.id;
+      album.setCustomValidity("");
+      return "";
+    }));
     var apply = button("Save photo source", "btn btn-secondary btn-sm");
     apply.type = "submit";
     var status = el("div", "status");
@@ -2512,6 +2609,9 @@
           }, delayMs2 == null ? 600 : delayMs2);
         }
       });
+      if (noun === "album" && supportsStructured) {
+        nested.appendChild(makeImmichAlbumPicker("Exclude album", editor.addSelectedAlbum));
+      }
       nested.appendChild(editor.field);
       if (!supportsStructured) {
         var hint = el("div", "setting-hint compatibility-disabled");
@@ -2591,6 +2691,9 @@
           }, delayMs2 == null ? 600 : delayMs2);
         }
       });
+      if (noun === "album") {
+        inclusionParent.appendChild(makeImmichAlbumPicker("Add selected album", editor.addSelectedAlbum));
+      }
       inclusionParent.appendChild(editor.field);
       var matchingKey = noun + "_matching";
       if (String(S2[matchingKey] || "").indexOf("All selected") === 0) {
@@ -4748,6 +4851,37 @@
     return {
       field: f3,
       error,
+      addSelectedAlbum: function(album) {
+        var ids2 = idInputs.map(function(control) {
+          return control.value.trim();
+        });
+        var labels2 = labelInputs.map(function(control) {
+          return control.value.trim();
+        });
+        if (ids2.some(function(id) {
+          return id.toLowerCase() === album.id;
+        })) return "This album is already selected.";
+        var rowIndex = ids2.indexOf("");
+        if (rowIndex === -1) rowIndex = ids2.length;
+        ids2[rowIndex] = album.id;
+        labels2[rowIndex] = album.name;
+        var selectedLabels = labels2.filter(function(_2, index) {
+          return !!ids2[index];
+        });
+        while (selectedLabels.length && !selectedLabels[selectedLabels.length - 1]) selectedLabels.pop();
+        if (T(ids2.filter(Boolean).join(",")) || U(JSON.stringify(selectedLabels))) {
+          return "The selection exceeds the device limit. Remove an album or shorten its label first.";
+        }
+        if (rowIndex === idInputs.length) {
+          addRow(album.id, album.name);
+        } else {
+          idInputs[rowIndex].value = album.id;
+          labelInputs[rowIndex].value = album.name;
+        }
+        connectFieldLabels(f3);
+        notify(opts.idChanges, 0);
+        return "";
+      },
       getIdsValue: function() {
         return idInputs.map(function(inputEl) {
           return inputEl.value.trim();

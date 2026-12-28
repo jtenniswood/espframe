@@ -254,6 +254,10 @@ export class EspframeApiClient {
     });
   }
 
+  getImmichAlbums(): Promise<unknown> {
+    return this.requestJson("/espframe/api/v1/immich/albums", { method: "POST", cache: "no-store" }, "immich_albums_failed");
+  }
+
   getJson(url: string): Promise<any> {
     return this.requestJson(url, { cache: "no-store" }, "legacy_read_failed");
   }

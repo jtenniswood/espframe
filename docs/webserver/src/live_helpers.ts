@@ -495,6 +495,29 @@
     return {
       field: f,
       error: error,
+      addSelectedAlbum: function (album: ImmichAlbumOption) {
+        var ids = idInputs.map(function (control) { return control.value.trim(); });
+        var labels = labelInputs.map(function (control) { return control.value.trim(); });
+        if (ids.some(function (id) { return id.toLowerCase() === album.id; })) return "This album is already selected.";
+        var rowIndex = ids.indexOf("");
+        if (rowIndex === -1) rowIndex = ids.length;
+        ids[rowIndex] = album.id;
+        labels[rowIndex] = album.name;
+        var selectedLabels = labels.filter(function (_, index) { return !!ids[index]; });
+        while (selectedLabels.length && !selectedLabels[selectedLabels.length - 1]) selectedLabels.pop();
+        if (photoIdFieldTooLong(ids.filter(Boolean).join(",")) || photoLabelFieldTooLong(JSON.stringify(selectedLabels))) {
+          return "The selection exceeds the device limit. Remove an album or shorten its label first.";
+        }
+        if (rowIndex === idInputs.length) {
+          addRow(album.id, album.name);
+        } else {
+          idInputs[rowIndex].value = album.id;
+          labelInputs[rowIndex].value = album.name;
+        }
+        connectFieldLabels(f);
+        notify(opts.idChanges, 0);
+        return "";
+      },
       getIdsValue: function () {
         return idInputs.map(function (inputEl) {
           return inputEl.value.trim();
