@@ -1,10 +1,38 @@
+#include "native_release_warning.h"
 #include "web_logs.h"
 
 #include <cassert>
 #include <string>
 #include <string_view>
 
+void test_release_warnings() {
+  using namespace espframe::native;
+  using Result = FirmwareUpdateResult;
+  assert(release_stage_error(Result::Staged, nullptr) == nullptr);
+  assert(std::string_view(release_stage_error(Result::Interrupted, nullptr)).find("timed out") != std::string_view::npos);
+  const auto *checksum = release_stage_error(Result::Interrupted, "SHA-256 checksum mismatch");
+  const auto warning = release_stage_warning("v3", "v2.1.3", checksum, 4001280, 4001280);
+  assert(std::string_view(warning.data()) == "v3 v2.1.3: SHA-256 checksum mismatch (4001280/4001280 bytes received)");
+
+  WebLogBuffer buffer;
+  std::array<WebLogLine, 1> lines{};
+  uint32_t after = 0;
+  for (auto result : {Result::Unavailable, Result::RestartPending, Result::Size, Result::WrongBoard,
+                      Result::Interrupted, Result::Invalid, Result::WriteFailed}) {
+    const auto *reason = release_stage_error(result, "HTTP read failed");
+    assert(reason && std::string_view(reason) != "Unknown staging error");
+    const auto message = release_stage_warning("v1", "v1234567890.1234567890.12345678", reason, 1234567, 4194304);
+    const auto line = std::string("W (4294967295) native-release: ") + message.data();
+    assert(line.ends_with("(1234567/4194304 bytes received)"));
+    buffer.append(line);
+    assert(buffer.read(1, after, lines).count == 1);
+    assert(lines[0].level == 2 && std::string_view(lines[0].message.data()) == line);
+    after = lines[0].id;
+  }
+}
+
 int main() {
+  test_release_warnings();
   using espframe::native::WebLogBuffer;
   using espframe::native::WebLogLine;
   WebLogBuffer buffer;

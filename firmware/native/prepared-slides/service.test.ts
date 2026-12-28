@@ -97,7 +97,7 @@ test('authorizes one library, bounds options and reuses unchanged prepared image
     calls.push(request.url ?? '')
     assert.equal(request.headers['x-api-key'], immichKey)
     assert.equal(request.headers.authorization, undefined)
-    const known = `/photos/api/assets/${id}/thumbnail?size=preview`
+    const known = `/photos/api/assets/${id}/thumbnail?size=preview&edited=true`
     if (request.url !== known) return response.writeHead(404).end()
     response.writeHead(200, { 'Content-Type': 'image/jpeg' }).end(original)
   }))
