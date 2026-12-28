@@ -12,8 +12,49 @@
 using namespace espframe::native;
 using namespace std::chrono;
 
+void verify_packed_masks() {
+  // One 3x2 glyph. Set every unused low nibble to 15 so painting padding
+  // would visibly overwrite the adjacent column.
+  constexpr uint8_t glyphs[]{
+      1, 0, 'A', 0, 0, 0, 0, 0,
+      3, 0, 0, 3, 2, 8, 8, 3, 2,
+      0xf0, 0x8f, 0x07, 0x0f,  // Face
+      0x0f, 0x0f, 0x20, 0x1f,  // Shadow
+  };
+  PhotoCaption caption;
+  caption.location.text[0] = 'A';
+  caption.location.length = 1;
+  caption.location.width = 3;
+  constexpr uint16_t background = 0x39e7;
+  constexpr uint16_t expected[2][3]{{0xffff, 0x0000, 0xa534}, {0x31a6, 0x94b2, 0x39c7}};
+  for (const auto rotation : {ScreenRotation::Normal, ScreenRotation::UpsideDown,
+                              ScreenRotation::Clockwise, ScreenRotation::Counterclockwise}) {
+    const Viewport viewport{rotation};
+    std::vector<uint16_t> frame(pixel_count, background);
+    paint_photo_caption(frame.data(), glyphs, {}, caption, rotation, PhotoCaptionFade::opaque);
+    const int left = viewport.width - 45 - caption.location.width;
+    const int top = viewport.height - 50 - 38;
+    for (int y = 0; y < 2; ++y) {
+      for (int x = 0; x < 3; ++x)
+        assert(frame[viewport.offset(left + x, top + y)] == expected[y][x]);
+    }
+    assert(std::count(frame.begin(), frame.end(), background) == pixel_count - 6);
+
+    // At the first fade step, a strength of 34 rounds even the darkest
+    // shadow to zero. At 35 only the fully covered shadow pixel appears.
+    std::fill(frame.begin(), frame.end(), background);
+    paint_photo_caption(frame.data(), glyphs, {}, caption, rotation, 1, 34);
+    assert(frame[viewport.offset(left + 1, top)] == background);
+    assert(frame[viewport.offset(left, top)] != background);
+    std::fill(frame.begin(), frame.end(), background);
+    paint_photo_caption(frame.data(), glyphs, {}, caption, rotation, 1, 35);
+    assert(frame[viewport.offset(left + 1, top)] < background);
+  }
+}
+
 int main(int argc, char **argv) {
   assert(argc == 3);
+  verify_packed_masks();
   std::ifstream glyphs(argv[1], std::ios::binary);
   const std::vector<uint8_t> atlas{std::istreambuf_iterator<char>{glyphs}, {}};
   std::ifstream date_glyphs(argv[2], std::ios::binary);
