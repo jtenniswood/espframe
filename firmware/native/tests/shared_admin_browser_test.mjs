@@ -140,6 +140,7 @@ const snapshot = {
     wireguard_enabled: false,
     wireguard_endpoint: '',
     wireguard_port: 51820,
+    wireguard_dns_servers: '10.0.0.1',
   },
   unavailable: ['warm_tone_override'],
 }
@@ -336,6 +337,9 @@ const browserTest = String.raw`
     change(port, '51820')
     const serverAddress = [...vpn.querySelectorAll('label')].find(label => label.textContent === 'Server Address').control
     change(serverAddress, 'vpn.example.test')
+    const dns = field(vpn, 'DNS Servers')
+    if (dns.value !== '10.0.0.1') throw new Error('The saved WireGuard DNS server is missing')
+    change(dns, '10.0.0.1,10.0.0.2')
     const privateKey = 'A'.repeat(43) + '='
     vpn.querySelector('input[type="password"]').value = privateKey
     button(vpn, 'Save').click()
@@ -617,6 +621,7 @@ const browserTest = String.raw`
         JSON.stringify(backup).includes('"diagnostics_enabled"') ||
         backup.metadata.show_location !== true || backup.metadata.location_format !== 'City' ||
         backup.connection.api_key !== undefined || backup.wireguard !== undefined ||
+        JSON.stringify(backup).includes('10.0.0.1') ||
         backup.firmware_updates.wifi_auto_update !== false || backup.frequency.interval !== '43 seconds' ||
         backup.screen.brightness_day !== 87 || backup.screen.schedule_wake_timeout !== 73) {
       throw new Error('Backup included a secret or lost a native setting')
@@ -1014,6 +1019,7 @@ try {
   assert.deepEqual(writes.slice(0, -3), [
     { wireguard_enabled: true },
     { wireguard_endpoint: 'vpn.example.test' },
+    { wireguard_dns_servers: '10.0.0.1, 10.0.0.2' },
     { wireguard_private_key: 'A'.repeat(43) + '=' },
     { interval: '30 seconds' },
     { interval: '43 seconds' },

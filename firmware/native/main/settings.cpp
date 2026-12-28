@@ -213,17 +213,20 @@ bool read_wireguard_fields(const cJSON *root, WireguardSettings &config) {
     if (!value.empty() && !field.valid(value))
       return false;
   }
-  if (cJSON_HasObjectItem(root, "wireguard_allowed_ips")) {
-    if (!read_field(root, "wireguard_allowed_ips", config.allowed_ips) || config.allowed_ips.size() > 100)
+  const auto read_list = [root](const char *key, std::string &value, size_t limit, auto normalize_list) {
+    if (!cJSON_HasObjectItem(root, key))
+      return true;
+    if (!read_field(root, key, value) || value.size() > limit)
       return false;
-    config.allowed_ips = espframe_wireguard_trim(config.allowed_ips);
-    if (!config.allowed_ips.empty()) {
-      config.allowed_ips = espframe_normalize_wireguard_allowed_ips(config.allowed_ips);
-      if (config.allowed_ips.empty())
-        return false;
-    }
-  }
-  return read_flag(root, "wireguard_enabled", config.enabled) &&
+    value = espframe_wireguard_trim(value);
+    if (value.empty())
+      return true;
+    value = normalize_list(value);
+    return !value.empty();
+  };
+  return read_list("wireguard_allowed_ips", config.allowed_ips, 100, espframe_normalize_wireguard_allowed_ips) &&
+         read_list("wireguard_dns_servers", config.dns_servers, 64, espframe_normalize_wireguard_dns_servers) &&
+         read_flag(root, "wireguard_enabled", config.enabled) &&
          read_integer(root, "wireguard_port", 1, 65535, config.port);
 }
 
@@ -1091,6 +1094,7 @@ bool WireguardSettings::add_public_fields(cJSON *object) const {
          cJSON_AddStringToObject(object, "wireguard_address", address.c_str()) &&
          cJSON_AddStringToObject(object, "wireguard_netmask", netmask.c_str()) &&
          cJSON_AddStringToObject(object, "wireguard_allowed_ips", allowed_ips.c_str()) &&
+         cJSON_AddStringToObject(object, "wireguard_dns_servers", dns_servers.c_str()) &&
          cJSON_AddStringToObject(object, "wireguard_peer_public_key", peer_public_key.c_str());
 }
 

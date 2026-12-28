@@ -1906,15 +1906,24 @@ int main() {
   assert(update_configuration(R"({"values":{"wireguard_port":0,"wireguard_enabled":false}})").error);
   assert(update_configuration(R"({"values":{"wireguard_private_key":"invalid"}})").error);
   assert(current.read() && current.wireguard.enabled && current.wireguard.port == 51821 &&
-         current.wireguard.allowed_ips == "10.10.0.0/24, 10.10.0.1/32");
+         current.wireguard.allowed_ips == "10.10.0.0/24, 10.10.0.1/32" && current.wireguard.dns_servers.empty());
+  assert(!update_configuration(R"({"values":{"wireguard_dns_servers":" 10.10.0.53,10.10.0.54 "}})").error);
+  assert(current.read() && current.wireguard.dns_servers == "10.10.0.53, 10.10.0.54");
   const auto saved_tunnel = current.wireguard;
+  assert(update_configuration(R"({"values":{"wireguard_dns_servers":"10.10.0.53,invalid","wireguard_port":1234}})").error);
+  assert(update_configuration(R"({"values":{"wireguard_dns_servers":42}})").error);
+  assert(current.read() && current.wireguard == saved_tunnel);
   const Json tunnel_snapshot(configuration_snapshot(current), cJSON_Delete);
   const auto *tunnel_values = cJSON_GetObjectItemCaseSensitive(tunnel_snapshot.get(), "values");
   const auto *tunnel_secrets = cJSON_GetObjectItemCaseSensitive(tunnel_snapshot.get(), "secrets_configured");
+  const auto *dns = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(tunnel_values, "wireguard_dns_servers"));
+  assert(dns && current.wireguard.dns_servers == dns);
   assert(!cJSON_HasObjectItem(tunnel_values, "wireguard_private_key") &&
          cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(tunnel_secrets, "wireguard_private_key")));
   assert(Settings::save(R"({"immich_url":"http://photos.test","immich_key":"wifi-key","web_password":"wifi-settings"})"));
   assert(current.read() && current.wireguard == saved_tunnel);
+  assert(!update_configuration(R"({"values":{"wireguard_dns_servers":" "}})").error);
+  assert(current.read() && current.wireguard.dns_servers.empty() && current.wireguard.enabled);
   assert(!update_configuration(R"({"values":{"wireguard_private_key":""}})").error);
   assert(current.read() && current.wireguard.private_key.empty() && current.wireguard.endpoint == "vpn.example.test");
   assert(Settings::reset(ResetMode::Customization));

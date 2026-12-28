@@ -15,7 +15,7 @@ struct ConfigurationField {
 inline constexpr unsigned int CONTRACT_VERSION = 2;
 inline constexpr unsigned int API_VERSION = 1;
 inline constexpr unsigned int SETTING_COUNT = 58;
-inline constexpr unsigned int CONFIGURATION_FIELD_COUNT = 87;
+inline constexpr unsigned int CONFIGURATION_FIELD_COUNT = 88;
 inline constexpr float SCHEDULE_WAKE_TIMEOUT_DEFAULT = 60;
 inline constexpr float SCHEDULE_WAKE_TIMEOUT_MIN = 10;
 inline constexpr float SCHEDULE_WAKE_TIMEOUT_MAX = 3600;
@@ -92,6 +92,7 @@ inline constexpr ConfigurationField CONFIGURATION_FIELDS[] = {
     {"wireguard_address", "text", "WireGuard: Address", false},
     {"wireguard_netmask", "text", "WireGuard: Netmask", false},
     {"wireguard_allowed_ips", "text", "WireGuard: Allowed IPs", false},
+    {"wireguard_dns_servers", "text", "WireGuard: DNS Servers", false},
     {"wireguard_peer_public_key", "text", "WireGuard: Peer Public Key", false},
     {"album_ids", "text", "Photos: Album IDs", false},
     {"album_labels", "text", "Photos: Album Labels", false},

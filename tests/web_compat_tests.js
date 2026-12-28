@@ -83,6 +83,17 @@ assert.equal(compat.normalizeWireguardAllowedIps("10.0.0.0/8 10.1.0.0/16 10.2.0.
   "10.0.0.0/8, 10.1.0.0/16, 10.2.0.0/16, 10.3.0.0/16");
 assert.equal(compat.normalizeWireguardAllowedIps("10.0.0.0/8 10.1.0.0/16 10.2.0.0/16 10.3.0.0/16 10.4.0.0/16"), "");
 
+assert.equal(compat.normalizeWireguardDnsServers(" 10.0.0.1 "), "10.0.0.1");
+assert.equal(compat.normalizeWireguardDnsServers("192.168.001.009 ,  10.0.0.2"), "192.168.1.9, 10.0.0.2");
+for (const invalid of [
+  "", "  ", "dns.example.test", "::1", "10.0.0.1/32", "10.0.0.1:53", "10.0.0.256",
+  "0.1.2.3", "127.0.0.1", "169.254.1.1", "224.0.0.1", "240.0.0.1", "255.255.255.255",
+  "10.0.0.1,", ",10.0.0.1", "10.0.0.1 10.0.0.2", "10.0.0.1;10.0.0.2",
+  "10.0.0.1, 10.0.0.001", "10.0.0.1, 10.0.0.2, 10.0.0.3", "10.0.0.1," + " ".repeat(55) + "10.0.0.2"
+]) {
+  assert.equal(compat.normalizeWireguardDnsServers(invalid), "", invalid);
+}
+
 assert.equal(compat.formatWireguardHandshakeAge(-1), "");
 assert.equal(compat.formatWireguardHandshakeAge(undefined), "");
 assert.equal(compat.formatWireguardHandshakeAge(null), "");
