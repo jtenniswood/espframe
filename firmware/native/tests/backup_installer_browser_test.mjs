@@ -26,13 +26,14 @@ const backup = {
   connection: { immich_url: 'https://photos.test', api_key: 'old-api-key', home_assistant_key: 'backup-key' },
   firmware_updates: JSON.parse(oldBackup).firmware_updates,
   photos: { source: 'Memories', album_ids: album, portrait_pairing: false, portrait_pairs_only: true,
-    portrait_pairing_range: 'Any Time', display_mode: 'Fit', orientation: 'Landscape Only',
+    portrait_pairing_range: 'Any Time', display_mode: 'Fill', single_portrait_framing: 'Fit', orientation: 'Landscape Only',
     transition: 'Slide Down', transition_speed: 'Slow',
     memories_window: 'Within 7 Days', memories_fallback: false, date_filter_enabled: true,
     date_filter_mode: 'Fixed Range', date_from: '2024-02-29', date_to: '', relative_amount: 2, relative_unit: 'Months' },
   clock: { show: false, format: '12 Hour', timezone: 'America/New_York (GMT-5)',
     ntp_servers: ['time.example.test', '', '2001:db8::5'] },
-  metadata: { show_date: true, show_location: false, date_format: 'Relative Date', date_taken_format: 'January 1, 2026' },
+  metadata: { show_date: true, show_location: false, location_format: 'Country',
+    date_format: 'Relative Date', date_taken_format: 'January 1, 2026' },
   screen: {
     brightness_day: 75, brightness_night: 35, schedule_enabled: true, rotation: '180',
     base_tone_enabled: true, base_tone: 25, warm_tones_enabled: true, warm_tone_intensity: 60,
@@ -98,7 +99,10 @@ const verify = `
   }
   async function runSetup() {
     const form = document.querySelector('#settings')
-    if (form.elements.display_mode.value !== '' || form.elements.portrait_pair_framing.value !== '')
+    const locationFormat = form.elements.photo_metadata_location_format
+    if (locationFormat.value !== '') throw new Error('Opening the installer replaced the saved location format')
+    const singleFraming = form.elements.single_portrait_framing
+    if (form.elements.display_mode.value !== '' || singleFraming.value !== '' || form.elements.portrait_pair_framing.value !== '')
       throw new Error('Opening the installer selected a replacement for saved framing')
     if (!form.elements.portrait_pairing.checked || !form.elements.portrait_pairs_only.checked
       || form.elements.portrait_pairing_range.value !== 'Within 2 Days'
@@ -129,8 +133,10 @@ const verify = `
         form.elements.album_id.value !== '11111111-1111-4111-8111-111111111111')
       throw new Error('The older album source was not preserved')
     if (form.elements.display_mode.value !== 'Fill') throw new Error('Existing crop mode was not imported')
+    if (singleFraming.value !== '') throw new Error('Legacy backup replaced single portrait framing')
     if (form.elements.portrait_pair_framing.value !== 'Fill') throw new Error('ESPHome pair framing was not imported')
     form.elements.portrait_pair_framing.value = 'Fit'
+    singleFraming.value = 'Fit'
     if (form.elements.brightness_day.value !== '100') throw new Error('Existing brightness was not imported')
     if (form.elements.brightness_night.value !== '75') throw new Error('Existing nighttime brightness was not imported')
     if (form.elements.screen_rotation.value !== '0') throw new Error('Existing mounting orientation was not imported')
@@ -139,7 +145,7 @@ const verify = `
     if (form.elements.portrait_pairing_range.value !== 'Within 2 Days' || form.elements.portrait_pairing_range.disabled)
       throw new Error('Existing pairing range was not imported')
     await loadBackup(${JSON.stringify(JSON.stringify(personBackup))}, 'Backup loaded.')
-    if (form.elements.display_mode.value !== '' || form.elements.portrait_pair_framing.value !== '')
+    if (form.elements.display_mode.value !== '' || singleFraming.value !== '' || form.elements.portrait_pair_framing.value !== '')
       throw new Error('A backup without framing kept framing from a different backup')
     await loadBackup(${JSON.stringify(JSON.stringify(malformedBackup))}, 'Choose a photo source before saving.')
     if (form.elements.photo_source.value || form.checkValidity()) throw new Error('Unrepresentable filters allowed a save')
@@ -173,6 +179,8 @@ const verify = `
       throw new Error('Inactive pairing range was not retained')
     if (form.elements.portrait_pair_framing.value !== 'Fill' || !form.elements.portrait_pair_framing.disabled)
       throw new Error('Inactive pair framing was not retained')
+    if (singleFraming.value !== 'Fit' || singleFraming.disabled)
+      throw new Error('Single portrait framing was not restored independently of pairing')
     homeAssistantKey.value = 'invalid'
     form.requestSubmit()
     if (attempts || !document.querySelector('#home-assistant').open || homeAssistantKey.validity.valid)
@@ -203,7 +211,8 @@ const verify = `
       || received.portrait_pairing !== false || received.portrait_pairs_only !== true
       || received.portrait_pairing_range !== 'Any Time' || received.portrait_pair_framing !== 'Fill'
       || received.transition !== 'Slide Down' || received.transition_speed !== 'Slow'
-      || received.display_mode !== 'Fit' || received.home_assistant_key !== haKey || Object.hasOwn(received, 'backup'))
+      || received.display_mode !== 'Fill' || received.single_portrait_framing !== 'Fit'
+      || received.home_assistant_key !== haKey || Object.hasOwn(received, 'backup'))
       throw new Error('Unexpected migrated USB settings')
     if (received.frame_name !== 'Salon été & famille' || Object.hasOwn(received, 'hostname'))
       throw new Error('The frame name was not sent independently of the old hostname')
@@ -219,6 +228,7 @@ const verify = `
       || received.date_to !== '' || received.relative_amount !== 2 || received.relative_unit !== 'Months')
       throw new Error('The capture date filter did not reach USB setup')
     if (!received.photo_metadata_date_enabled || received.photo_metadata_location_enabled !== false
+      || received.photo_metadata_location_format !== 'Country'
       || received.photo_metadata_date_format !== 'Relative Date' || received.photo_metadata_date_taken_format !== 'January 1, 2026')
       throw new Error('The caption settings did not reach USB setup')
     if (received.brightness_day !== 75 || received.brightness_night !== 35)
@@ -253,18 +263,28 @@ const verify = `
     if (attempts !== 4 || received.immich_key !== 'after-improv'
       || Object.hasOwn(received, 'ssid') || Object.hasOwn(received, 'password') || Object.hasOwn(received, 'frame_name')
       || Object.hasOwn(received, 'home_assistant_key') || Object.hasOwn(received, 'display_mode')
-      || Object.hasOwn(received, 'web_password')
+      || Object.hasOwn(received, 'web_password') || Object.hasOwn(received, 'single_portrait_framing')
       || Object.hasOwn(received, 'portrait_pair_framing') || Object.hasOwn(received, 'portrait_pairs_only')
+      || Object.hasOwn(received, 'photo_metadata_location_format')
       || Object.hasOwn(received, 'brightness_day') || Object.hasOwn(received, 'warm_tone_override')
       || Object.hasOwn(received, 'prepared_slide_url')
       || Object.hasOwn(received, 'prepared_slide_token'))
       throw new Error('Immich setup sent settings that were left blank')
+    await loadBackup(JSON.stringify({ version: 3, metadata: { show_location: true, location_format: 'City' } }), 'Backup loaded.')
+    if (locationFormat.value !== 'City' || !form.elements.photo_metadata_location_enabled.checked)
+      throw new Error('Location settings were not prefilled')
     await loadBackup(${JSON.stringify(filteredBackup)}, 'Backup loaded.')
+    if (locationFormat.value !== '' || form.elements.photo_metadata_location_enabled.checked)
+      throw new Error('An older backup kept the previous backup’s location settings')
     if (form.elements.photo_source.value !== 'custom' || document.querySelector('#filter-controls').hidden
       || !form.elements.people_enabled.checked || form.elements.minimum_rating.value !== '4+')
       throw new Error('Compound photo filters did not appear in the source editor')
     form.elements.portrait_pair_framing.value = 'Follow photo framing'
     form.elements.portrait_pair_framing.dispatchEvent(new Event('change', { bubbles: true }))
+    form.elements.display_mode.value = 'Fit'
+    form.elements.display_mode.dispatchEvent(new Event('change', { bubbles: true }))
+    singleFraming.value = 'Follow photo framing'
+    singleFraming.dispatchEvent(new Event('change', { bubbles: true }))
     form.elements.immich_key.value = 'filtered-key'
     reuse.checked = true
     reuse.dispatchEvent(new Event('change'))
@@ -275,17 +295,22 @@ const verify = `
     const filtered = waitFor(networkStatus, 'Open frame settings')
     form.requestSubmit()
     await filtered
+    if (Object.hasOwn(received, 'photo_metadata_location_format') || Object.hasOwn(received, 'photo_metadata_location_enabled'))
+      throw new Error('An older backup replaced the saved location settings')
     if (attempts !== 5 || received.photo_source !== 'custom' || !received.albums_enabled || !received.people_enabled
       || !received.tags_enabled || received.album_order !== 'Album list order' || received.filter_country !== 'New Zealand'
       || received.excluded_tag_ids !== '66666666-6666-4666-8666-666666666666' || received.minimum_rating !== '4+'
       || received.favorite_mode !== 'Exclude favorites' || received.immich_key !== 'filtered-key'
-      || received.home_assistant_key !== '' || received.portrait_pair_framing !== 'Follow photo framing')
+      || received.home_assistant_key !== '' || received.portrait_pair_framing !== 'Follow photo framing'
+      || received.display_mode !== 'Fit' || received.single_portrait_framing !== 'Follow photo framing')
       throw new Error('Compound photo filters did not reach USB setup')
 
     reuse.checked = true
     reuse.dispatchEvent(new Event('change'))
     form.elements.immich_url.value = 'https://photos.test'
     form.elements.immich_key.value = 'migration-key'
+    locationFormat.value = 'City, Country'
+    locationFormat.dispatchEvent(new Event('change', { bubbles: true }))
     homeAssistantKey.value = 'unsent manually entered value'
     const keepPairing = document.querySelector('#keep-stock-pairing')
     keepPairing.checked = true
@@ -304,6 +329,8 @@ const verify = `
     form.requestSubmit()
     await migrated
     await online
+    if (received.photo_metadata_location_format !== 'City, Country')
+      throw new Error('The explicit combined location format did not reach USB setup')
     if (attempts !== 7 || lastWrite !== 'MIGRATE' || Object.hasOwn(received, 'home_assistant_key'))
       throw new Error('The installer did not migrate the existing pairing on the frame')
 

@@ -25,6 +25,7 @@ class Display {
   static unsigned nominal_frame_period_us();
   std::optional<int64_t> poll_presented();
   void wait_for_frame_or_tick() const;
+  void service_capture(ScreenRotation rotation, bool awake) const;
   PixelPosition presented_position() const { return position_; }
   // A queued frame can still reach the panel after touch arrives. Start
   // from that frame so taking over doesn't visibly undo the pending swap.

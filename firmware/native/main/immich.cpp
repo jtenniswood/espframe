@@ -545,8 +545,8 @@ ImmichSource::PreviewStatus ImmichSource::load_preview_(const AssetId &id, Decod
   const bool optional = deadline_us != 0;
   const bool for_pair = target == PreviewTarget::PairPane;
   const auto orientation = for_pair ? PhotoOrientation::Portrait : this->feed_().photo_orientation;
-  const PreviewLayout layout{target, this->feed_().display_mode, this->feed_().pair_display_mode(),
-                             this->rotation_};
+  const auto &feed = feed_();
+  const PreviewLayout layout{target, feed.display_mode, feed.pair_display_mode(), rotation_, feed.single_portrait_framing};
   const auto decode = [&](const uint8_t *data, size_t length) {
     if (!cached_only && (is_jpeg_preview(data, length) || is_webp_preview(data, length)))
       this->prefetch_next_(lookahead);
@@ -611,7 +611,7 @@ ImmichSource::PreviewStatus ImmichSource::load_preview_(const AssetId &id, Decod
         this->response_ = immich_response(status);
     }
   } else {
-    const auto path = std::string("/assets/") + id.data() + "/thumbnail?size=preview";
+    const auto path = std::string("/assets/") + id.data() + "/thumbnail?size=preview&edited=true";
     status = this->fetch_(path, {}, photo_capacity, length, deadline_us, report_response);
     if constexpr (SWIPE_TRIAL_IMMICH) {
       record_live_trial_preview(status);
@@ -674,7 +674,7 @@ bool ImmichSource::load_thumbnail_(const AssetId &id, DecodedPreview &preview, P
       record_live_trial_preparation_time(TrialPreparationStage::ThumbnailPrefetchWait,
                                          static_cast<uint32_t>(esp_timer_get_time() - started), length);
   } else if (!cancelled_) {
-    const auto path = std::string("/assets/") + id.data() + "/thumbnail?size=thumbnail";
+    const auto path = std::string("/assets/") + id.data() + "/thumbnail?size=thumbnail&edited=true";
     const auto status = fetch_(path, {}, thumbnail_capacity, length, deadline, false);
     if constexpr (SWIPE_TRIAL_IMMICH)
       record_live_trial_preparation_time(TrialPreparationStage::ThumbnailTransfer,
@@ -684,26 +684,26 @@ bool ImmichSource::load_thumbnail_(const AssetId &id, DecodedPreview &preview, P
   }
   if (cancelled_)
     return false;
-  const PreviewLayout layout{target, feed_().display_mode, feed_().pair_display_mode(), rotation_};
+  const auto &feed = feed_();
+  const PreviewLayout layout{target, feed.display_mode, feed.pair_display_mode(), rotation_, feed.single_portrait_framing};
   return preview.decode(encoded_, length, layout, nullptr, checkpoint_, orientation) ==
          DecodedPreview::Result::Ready;
 }
 
-std::string ImmichSource::prepared_url_(const PhotoSlide &frame, PhotoOrientation orientation, bool frame_fill,
-                                        DisplayMode framing) const {
+std::string ImmichSource::prepared_url_(const RecentPreviews::PreparedKey &key) const {
   std::string url(connection_settings().prepared_slide_url);
   url += "/v1/slides/";
-  url += frame.primary.data();
-  url += frame_fill ? "?mode=fill-frame" : framing == DisplayMode::Fill ? "?mode=fill" : "?mode=fit";
-  if (frame.companion[0] != '\0') {
+  url += key.primary.data();
+  url += key.mode == PreparedMode::FillFrame ? "?mode=fill-frame" : key.mode == PreparedMode::Fill ? "?mode=fill" : "?mode=fit";
+  if (key.companion[0] != '\0') {
     url += "&companion=";
-    url += frame.companion.data();
+    url += key.companion.data();
     url += "&gap=0";
   }
   url += "&rotation=";
-  url += screen_rotation_name(rotation_);
-  if (orientation != PhotoOrientation::Any)
-    url += orientation == PhotoOrientation::Portrait ? "&orientation=portrait" : "&orientation=landscape";
+  url += screen_rotation_name(key.rotation);
+  if (key.orientation != PhotoOrientation::Any)
+    url += key.orientation == PhotoOrientation::Portrait ? "&orientation=portrait" : "&orientation=landscape";
   return url;
 }
 
@@ -731,20 +731,18 @@ void ImmichSource::warm_next_prepared_(const PhotoSlide &current) {
     return;
   const auto orientation = feed.requires_portrait_pair() && !paired ? PhotoOrientation::Landscape
                                                                    : feed.photo_orientation;
-  const auto framing = paired ? feed.pair_display_mode() : feed.display_mode;
-  const bool frame_fill = !paired && framing == DisplayMode::Fill && orientation != PhotoOrientation::Landscape;
-  const RecentPreviews::PreparedKey key{next.primary, next.companion, framing, orientation, rotation_};
+  const RecentPreviews::PreparedKey key{next.primary, next.companion, feed.prepared_mode(paired, orientation),
+                                        orientation, rotation_};
   if (previews_.find(key).empty())
-    prefetch_.warm_prepared(prepared_url_(next, orientation, frame_fill, framing), prefetch_connection_,
-                            connection_settings().prepared_slide_token);
+    prefetch_.warm_prepared(prepared_url_(key), prefetch_connection_, connection_settings().prepared_slide_token);
 }
 
 ImmichSource::PreparedPreview ImmichSource::render_prepared_(const PhotoSlide &frame, uint16_t *panel,
                                                             PhotoOrientation orientation) {
   const bool paired = frame.companion[0] != '\0';
-  const auto framing = paired ? this->feed_().pair_display_mode() : this->feed_().display_mode;
-  const bool frame_fill = !paired && framing == DisplayMode::Fill && orientation != PhotoOrientation::Landscape;
-  const RecentPreviews::PreparedKey key{frame.primary, frame.companion, framing, orientation, rotation_};
+  const RecentPreviews::PreparedKey key{frame.primary, frame.companion, feed_().prepared_mode(paired, orientation),
+                                        orientation, rotation_};
+  const bool frame_fill = key.mode == PreparedMode::FillFrame;
   const auto cached = previews_.find(key);
   if (!cached.empty()) {
     const auto started = esp_timer_get_time();
@@ -767,7 +765,7 @@ ImmichSource::PreparedPreview ImmichSource::render_prepared_(const PhotoSlide &f
       (connection_settings().prepared_slides_need_time() && !clock_time_is_valid(std::time(nullptr))) ||
       !allocate_download_())
     return {};
-  const auto url = prepared_url_(frame, orientation, frame_fill, framing);
+  const auto url = prepared_url_(key);
   const auto authorization = "Bearer " + connection_settings().prepared_slide_token;
   const auto start = esp_timer_get_time();
   size_t length = 0;

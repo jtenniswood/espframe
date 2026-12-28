@@ -1404,9 +1404,12 @@
   },
   "web_local_state_keys": [
     "api_key_configured",
+    "diagnostics_enabled",
     "immich_filter_support",
     "photo_source_mode",
+    "single_portrait_framing",
     "album_id",
+    "photo_metadata_location_format",
     "wireguard_available",
     "wireguard_private_key_configured",
     "backlight_on",

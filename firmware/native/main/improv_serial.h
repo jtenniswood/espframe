@@ -15,8 +15,7 @@ class ImprovSerial {
 
  private:
   void command_(std::span<const uint8_t> payload);
-  void state_();
-  void send_url_(improv::Command command);
+  NativeNetwork::Address state_();
 
   NativeNetwork &network_;
   improv::Reader reader_;

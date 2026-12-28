@@ -188,7 +188,7 @@ const server = createServer(async (request, response) => {
       return response.writeHead(400).end()
     }
   }
-  const image = /^\/api\/assets\/([a-f0-9-]+)\/thumbnail\?size=(preview|thumbnail)$/.exec(path)
+  const image = /^\/api\/assets\/([a-f0-9-]+)\/thumbnail\?size=(preview|thumbnail)(?:&edited=true)?$/.exec(path)
   const id = image?.[1]
   const thumbnail = image?.[2] === 'thumbnail'
   const bytes = id ? (thumbnail ? thumbnails : images).get(id) : undefined
