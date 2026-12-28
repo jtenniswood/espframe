@@ -37,6 +37,7 @@ bool stock_initialized{};
 bool stock_opened{};
 std::map<std::string, std::string> stock_preferences;
 unsigned stock_reads{};
+unsigned settings_reads{};
 
 }  // namespace
 
@@ -67,6 +68,8 @@ esp_err_t nvs_open_from_partition(const char *partition, const char *name, int m
     return ESP_OK;
   }
   assert(std::string(partition) == "native_config" && std::string(name) == "player");
+  if (mode == NVS_READONLY)
+    ++settings_reads;
   *handle = mode;
   return ESP_OK;
 }
@@ -288,6 +291,55 @@ void verify_setup_preferences() {
   assert(settings.read() && settings.display_mode == DisplayMode::Fit);
 }
 
+void verify_diagnostics() {
+  using namespace espframe::native;
+  using Json = std::unique_ptr<cJSON, decltype(&cJSON_Delete)>;
+  stored_blobs.clear();
+  stored = {{"settings_v1", R"({"ssid":"Photo Lab","password":"","immich_url":"","immich_key":""})"}};
+  Settings settings;
+  const auto check = [&](bool enabled) {
+    assert(settings.read() && settings.diagnostics_enabled == enabled);
+    const Json snapshot(configuration_snapshot(settings), cJSON_Delete);
+    const auto *values = cJSON_GetObjectItemCaseSensitive(snapshot.get(), "values");
+    const auto *flag = cJSON_GetObjectItemCaseSensitive(values, "diagnostics_enabled");
+    assert(cJSON_IsBool(flag) && cJSON_IsTrue(flag) == enabled);
+  };
+  check(false);
+  constexpr char enable[] = R"({"values":{"diagnostics_enabled":true}})";
+  assert(update_configuration(R"({"values":{"diagnostics_enabled":"true"}})").error);
+  assert(update_configuration(R"({"values":{"diagnostics_enabled":true,"diagnostics_enabled":false}})").error);
+  assert(update_configuration(R"({"values":{"diagnostics_enabled":true,"brightness_day":1}})").error);
+  assert(!Settings::save_playback(R"({"immich_url":"","diagnostics_enabled":true})"));
+  assert(!Settings::save(R"({"immich_url":"http://photos.test","immich_key":"key","diagnostics_enabled":true})"));
+  fail_commit = true;
+  const auto failed = update_configuration(enable);
+  assert(failed.error && !failed.diagnostics_enabled);
+  fail_commit = false;
+  check(false);
+
+  const auto enabled = update_configuration(enable);
+  assert(!enabled.error && enabled.updated == 1 && !enabled.restart_required && enabled.diagnostics_enabled == true);
+  const auto revision = Settings::storage_revision();
+  assert(update_configuration(enable).diagnostics_enabled == true && Settings::storage_revision() == revision);
+  check(true);
+  assert(Settings::save(R"({"immich_url":"http://photos.test","immich_key":"key"})"));
+  const auto brightness = update_configuration(R"({"values":{"brightness_day":75}})");
+  assert(!brightness.error && !brightness.diagnostics_enabled);
+  check(true);
+  const Json playback(cJSON_CreateObject(), cJSON_Delete);
+  assert(settings.add_playback_fields(playback.get()) && !cJSON_HasObjectItem(playback.get(), "diagnostics_enabled"));
+  const auto disabled = update_configuration(R"({"values":{"diagnostics_enabled":false}})");
+  assert(!disabled.error && !disabled.restart_required && disabled.diagnostics_enabled == false);
+  check(false);
+  assert(settings.brightness_day == 75 && settings.immich_key == "key");
+  for (const auto mode : {ResetMode::Customization, ResetMode::Factory}) {
+    assert(!update_configuration(enable).error);
+    check(true);
+    assert(Settings::reset(mode));
+    check(false);
+  }
+}
+
 void verify_stock_pairing_migration() {
   using namespace espframe::native;
   using Result = Settings::UsbSaveResult;
@@ -491,6 +543,51 @@ static void test_legacy_ota_migration() {
   assert(!Settings::convert_esphome_migration("{}", stock));
   stock.immich_url = "https://changed.test/api";
   assert(!Settings::convert_esphome_migration(snapshot, stock));
+}
+
+static void test_scheduled_update_preferences() {
+  using namespace espframe::native;
+  stored.clear();
+  stored_blobs.clear();
+  // Missing or invalid settings disable automatic updates until a valid read.
+  Settings fresh;
+  assert(!fresh.read());
+  assert(!Settings::scheduled_update_preferences());
+  stored["settings_v1"] = R"({"firmware_updates":{"auto_update":true}})";
+  assert(!Settings::scheduled_update_preferences());
+  stored["settings_v1"] = R"({"ssid":"Test","password":"","immich_url":"https://photos.test","immich_key":"key"})";
+  const auto before = settings_reads;
+  // Both schedulers poll every 15 seconds, for 480 polls per hour.
+  for (int i = 0; i < 480; ++i)
+    assert(Settings::scheduled_update_preferences() == StockUpdatePreferences{});
+  assert(settings_reads == before + 1);
+
+  // Installation checks still read and validate the full document. If it
+  // becomes unreadable, the next poll cannot use a stale enabled setting.
+  const auto valid = stored.at("settings_v1");
+  stored["settings_v1"] = "{}";
+  assert(!fresh.read() && settings_reads == before + 2);
+  assert(!Settings::scheduled_update_preferences() && settings_reads == before + 3);
+  stored["settings_v1"] = valid;
+  assert(fresh.read() && settings_reads == before + 4);
+  assert(Settings::scheduled_update_preferences() == StockUpdatePreferences{} && settings_reads == before + 4);
+  const auto changed = update_configuration(
+      R"({"values":{"auto_update":false,"update_frequency":"Weekly","c6_auto_update":true}})");
+  assert(!changed.error && !changed.restart_required);
+  const StockUpdatePreferences preferences{false, "Weekly", true};
+  const auto after_save = settings_reads;
+  assert(Settings::scheduled_update_preferences() == preferences && settings_reads == after_save);
+  // USB writes preserve the existing settings and force one fresh read.
+  assert(Settings::save(R"({"web_password":""})"));
+  const auto after_usb = settings_reads;
+  assert(Settings::scheduled_update_preferences() == preferences && settings_reads == after_usb + 1);
+  fail_commit = true;
+  assert(update_configuration(R"({"values":{"c6_auto_update":false}})").error);
+  fail_commit = false;
+  const auto after_failure = settings_reads;
+  assert(Settings::scheduled_update_preferences() == preferences && settings_reads == after_failure + 1);
+  assert(Settings::reset(ResetMode::Factory));
+  assert(Settings::scheduled_update_preferences() == StockUpdatePreferences{});
 }
 
 int main() {
@@ -1746,6 +1843,7 @@ int main() {
 
   verify_stock_pairing_migration();
   verify_stock_connection_migration();
+  verify_diagnostics();
   verify_setup_preferences();
 
   assert(Settings::save(R"({"immich_url":"http://photos.test","immich_key":"wifi-key","web_password":"wifi-settings",
@@ -1802,4 +1900,5 @@ int main() {
   const auto *syncing_values = cJSON_GetObjectItemCaseSensitive(syncing_snapshot.get(), "values");
   assert(std::string_view(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(syncing_values, "sunrise"))).empty());
   assert(update_configuration(R"({"values":{"sunrise":"6:10 AM"}})").error);
+  test_scheduled_update_preferences();
 }

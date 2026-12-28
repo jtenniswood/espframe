@@ -154,6 +154,7 @@ struct Settings : PhotoFeedSettings, PhotoConnectionSettings {
   ScreenBrightness screen_brightness() const;
   ScreenRotation screen_rotation{ScreenRotation::Normal};
   bool developer_features_enabled{};
+  bool diagnostics_enabled{};
   ClockSettings clock;
   uint8_t text_shadow_level{default_text_shadow_level};
   ScreenScheduleSettings schedule;
@@ -166,6 +167,8 @@ struct Settings : PhotoFeedSettings, PhotoConnectionSettings {
   }
   static constexpr size_t max_json_size = 6144;
   static uint32_t storage_revision();
+  // For scheduler polls only. Re-read settings before an automatic install.
+  static std::optional<StockUpdatePreferences> scheduled_update_preferences();
   static bool wireguard_disable_requested();
   bool read();
   bool read_esphome_trial();
