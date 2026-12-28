@@ -15,8 +15,9 @@
 #include <csetjmp>
 #include <cstdio>
 #include <cstring>
-#include <jerror.h>
 #include <jpeglib.h>
+// jerror.h needs the version and feature macros from jpeglib.h for its error codes.
+#include <jerror.h>
 #include <webp/decode.h>
 
 namespace espframe::native {
@@ -49,20 +50,17 @@ bool clear_region(uint16_t *panel, int left, int top, int width, int height,
   return true;
 }
 
-bool supported(unsigned width, unsigned height) {
-  return width > 0 && height > 0 && width <= 4096 && height <= 4096 && width * height <= 4'000'000;
-}
-
 PhotoFraming framing(int width, int height, PreviewLayout layout) {
   const Viewport viewport{layout.rotation};
-  if (viewport.portrait)
-    return frame_photo(width, height, viewport.width, viewport.height, layout.photo);
   const bool portrait = height > width;
+  const auto single = layout.single_mode(portrait);
+  if (viewport.portrait)
+    return frame_photo(width, height, viewport.width, viewport.height, single);
   if (layout.target == PreviewTarget::PairPane || (layout.target == PreviewTarget::RequiredPair && portrait))
     return frame_photo(width, height, portrait_pair_width, slide_height, layout.pair);
   // Retain the portrait's full image until the companion is ready so
   // either layout can choose its own crop.
-  const auto effective = layout.target == PreviewTarget::OptionalPair && portrait ? DisplayMode::Fit : layout.photo;
+  const auto effective = layout.target == PreviewTarget::OptionalPair && portrait ? DisplayMode::Fit : single;
   return frame_photo(width, height, slide_width, slide_height, effective);
 }
 
@@ -97,18 +95,23 @@ void jpeg_progress(j_common_ptr info) {
 
 Decode read_jpeg(jpeg_decompress_struct &decoder, JpegCallbacks &callbacks, const uint8_t *encoded,
                  size_t length, uint16_t *&pixels, PhotoFraming &size, PreviewLayout layout,
-                 P4JpegDecoder *hardware, bool &accelerated, PhotoOrientation orientation) {
+                 P4JpegDecoder *hardware, bool &accelerated,
+                 PhotoOrientation orientation, PreviewInfo &info) {
   if (const int status = setjmp(callbacks.escape); status != 0) {
     if (status == jpeg_cancelled)
       return Decode::Interrupted;
+    info.incomplete = callbacks.manager.msg_code == JWRN_JPEG_EOF || callbacks.manager.msg_code == JERR_INPUT_EOF;
     return callbacks.manager.msg_code == JERR_OUT_OF_MEMORY ? Decode::NoMemory : Decode::Invalid;
   }
 
   const auto &checkpoint = callbacks.checkpoint;
   jpeg_create_decompress(&decoder);
   jpeg_mem_src(&decoder, encoded, length);
-  if (jpeg_read_header(&decoder, TRUE) != JPEG_HEADER_OK ||
-      !supported(decoder.image_width, decoder.image_height))
+  if (jpeg_read_header(&decoder, TRUE) != JPEG_HEADER_OK)
+    return Decode::Invalid;
+  info.width = decoder.image_width;
+  info.height = decoder.image_height;
+  if (!info.supported())
     return Decode::Invalid;
   if (!matches_photo_orientation(orientation, decoder.image_height > decoder.image_width))
     return Decode::OrientationMismatch;
@@ -273,7 +276,7 @@ Decode read_jpeg(jpeg_decompress_struct &decoder, JpegCallbacks &callbacks, cons
 
 Decode decode_jpeg(const uint8_t *encoded, size_t length, uint16_t *&pixels, PhotoFraming &size, PreviewLayout layout,
                    P4JpegDecoder *hardware, bool &accelerated, PreparationCheckpoint checkpoint,
-                   PhotoOrientation orientation) {
+                   PhotoOrientation orientation, PreviewInfo &info) {
   jpeg_decompress_struct decoder{};
   JpegCallbacks callbacks{};
   decoder.err = jpeg_std_error(&callbacks.manager);
@@ -281,16 +284,25 @@ Decode decode_jpeg(const uint8_t *encoded, size_t length, uint16_t *&pixels, Pho
   callbacks.manager.emit_message = jpeg_message;
   callbacks.checkpoint = checkpoint;
   const auto result = read_jpeg(decoder, callbacks, encoded, length, pixels, size, layout, hardware, accelerated,
-                                orientation);
+                                orientation, info);
   jpeg_destroy_decompress(&decoder);
   return result;
 }
 
 Decode decode_webp(const uint8_t *encoded, size_t length, uint16_t *&pixels, PhotoFraming &size, PreviewLayout layout,
-                   PreparationCheckpoint checkpoint, PhotoOrientation orientation) {
+                   PreparationCheckpoint checkpoint, PhotoOrientation orientation, PreviewInfo &info) {
   WebPDecoderConfig decoder;
-  if (!WebPInitDecoderConfig(&decoder) || WebPGetFeatures(encoded, length, &decoder.input) != VP8_STATUS_OK ||
-      decoder.input.has_animation || !supported(decoder.input.width, decoder.input.height))
+  if (!WebPInitDecoderConfig(&decoder))
+    return Decode::Invalid;
+  const auto header = WebPGetFeatures(encoded, length, &decoder.input);
+  if (header != VP8_STATUS_OK) {
+    info.incomplete = header == VP8_STATUS_NOT_ENOUGH_DATA;
+    return Decode::Invalid;
+  }
+  info.width = decoder.input.width;
+  info.height = decoder.input.height;
+  info.animated = decoder.input.has_animation;
+  if (!info.supported())
     return Decode::Invalid;
   if (!matches_photo_orientation(orientation, decoder.input.height > decoder.input.width))
     return Decode::OrientationMismatch;
@@ -329,6 +341,7 @@ Decode decode_webp(const uint8_t *encoded, size_t length, uint16_t *&pixels, Pho
     return Decode::Ready;
   if (status == VP8_STATUS_USER_ABORT && progress.interrupted)
     return Decode::Interrupted;
+  info.incomplete = status == VP8_STATUS_NOT_ENOUGH_DATA;
   return status == VP8_STATUS_OUT_OF_MEMORY ? Decode::NoMemory : Decode::Invalid;
 }
 
@@ -457,21 +470,23 @@ DecodedPreview::Result DecodedPreview::decode(const uint8_t *encoded, size_t len
   this->height_ = 0;
   this->portrait_ = false;
   this->hardware_jpeg_ = false;
+  this->info_ = {};
   if (!checkpoint())
     return Result::Interrupted;
   const bool jpeg = is_jpeg_preview(encoded, length);
   const bool webp = is_webp_preview(encoded, length);
   if (!jpeg && !webp)
     return Result::Invalid;
+  this->info_.format = jpeg ? "JPEG" : "WebP";
   PhotoFraming size{};
   const auto result = jpeg ? decode_jpeg(encoded, length, this->pixels_, size, layout, hardware,
-                                        this->hardware_jpeg_, checkpoint, orientation)
-                           : decode_webp(encoded, length, this->pixels_, size, layout, checkpoint, orientation);
+                                        this->hardware_jpeg_, checkpoint, orientation, this->info_)
+                           : decode_webp(encoded, length, this->pixels_, size, layout, checkpoint, orientation, this->info_);
   if (result == Result::Ready) {
     this->width_ = size.width;
     this->height_ = size.height;
     this->portrait_ = size.portrait;
-    this->display_mode_ = layout.photo;
+    this->display_mode_ = layout.single_mode(size.portrait);
   } else {
     heap_caps_free(this->pixels_);
     this->pixels_ = nullptr;

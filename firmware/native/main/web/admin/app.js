@@ -995,6 +995,7 @@
     var domain = settingEntityDomain(key);
     var savedValue = value;
     if (domain === "switch") savedValue = !!value;
+    nativeAdminOnly: if (key === "text_shadow_level") domain = "number";
     if (domain === "number") {
       var numberValue = Number(value);
       if (isFinite(numberValue)) savedValue = numberValue;
@@ -2521,13 +2522,11 @@
       includedPanel: true,
       showInclusionHint: false
     });
+    var inclusionGroups = addSelect("Inclusion Groups", "inclusion_matching", false, "");
     if (!supportsStructured) {
-      var inclusionRecovery = addSelect("Inclusion Groups", "inclusion_matching", false, "");
       var inclusionHint = el("div", "setting-hint compatibility-disabled");
       inclusionHint.textContent = "Matching all enabled groups with multiple any-selected people or tags requires Immich 3.2 or newer. Choose Match any enabled group, keep only one group enabled, or reduce the people and tag lists to one item.";
-      inclusionRecovery.appendChild(inclusionHint);
-    } else nativeAdminOnly: if (nativeAdmin) {
-      addSelect("Inclusion Groups", "inclusion_matching", false, "");
+      inclusionGroups.appendChild(inclusionHint);
     }
     function addValueGroup(label, enabledKey, settingKey, defaultValue, disabled, reason) {
       var details = el("div", "filter-group-details");
@@ -2847,6 +2846,13 @@
       })
     );
     photoBody.appendChild(fDisplayMode);
+    nativeAdminOnly: if (nativeSettings.has("single_portrait_framing")) {
+      var fSinglePortrait = field("Single portrait framing");
+      fSinglePortrait.appendChild(singlePortraitFramingSelect(S2.single_portrait_framing, function(v2) {
+        saveSetting("single_portrait_framing", v2);
+      }));
+      photoBody.appendChild(fSinglePortrait);
+    }
     var fTransition = field("Transition");
     fTransition.appendChild(
       selectFromOptions(productSettingOptions("transition"), S2.transition, function(v2) {
@@ -2875,10 +2881,14 @@
     var displayBody = el("div");
     var metadataDateDetails = el("div");
     var fMetadataDateTakenFormat = null;
+    var fMetadataLocationFormat = null;
     function refreshMetadataDetails() {
       metadataDateDetails.style.display = S2.photo_metadata_date_enabled ? "" : "none";
       if (fMetadataDateTakenFormat) {
         fMetadataDateTakenFormat.style.display = S2.photo_metadata_date_enabled && S2.photo_metadata_date_format === "Date Taken" ? "" : "none";
+      }
+      if (fMetadataLocationFormat) {
+        fMetadataLocationFormat.style.display = S2.photo_metadata_location_enabled ? "" : "none";
       }
       displayBadge.className = "on-badge" + (displayIsActive() ? " active" : "");
     }
@@ -2941,8 +2951,26 @@
       }
     }).field);
     displayBody.appendChild(fMetadataLocation);
+    nativeAdminOnly: if (nativeSettings.has("photo_metadata_location_format")) {
+      fMetadataLocationFormat = field("Location Format");
+      fMetadataLocationFormat.appendChild(
+        selectFromOptions(["City, Country", "City", "Country"], S2.photo_metadata_location_format, function(v2) {
+          saveSetting("photo_metadata_location_format", v2);
+        })
+      );
+      displayBody.appendChild(fMetadataLocationFormat);
+    }
     displayBody.appendChild(fMetadataDate);
     displayBody.appendChild(metadataDateDetails);
+    nativeAdminOnly: if (nativeSettings.has("text_shadow_level")) {
+      metadataDateDetails.classList.add("field");
+      displayBody.appendChild(rangeSettingField("Text Shadow", "text_shadow_level", {
+        minFallback: 0,
+        maxFallback: 100,
+        stepFallback: 1,
+        valueSuffix: "%"
+      }).field);
+    }
     refreshMetadataDetails();
     return makeCollapsibleCard("Display", displayBody, true, displayBadge);
   }
@@ -4134,6 +4162,14 @@
       onChange(sel.value);
     };
     return sel;
+  }
+  function singlePortraitFramingSelect(current, onChange) {
+    return selectFromOptions(
+      ["Follow photo framing", "Fit"],
+      current,
+      onChange,
+      (value) => value === "Fit" ? "Show full image" : value
+    );
   }
   function productSelectSettingField(labelText, key, options) {
     var opts = options || {};
@@ -5368,6 +5404,15 @@
     var spec = backupImportSettingSpec(entry);
     if (!hasWritableSetting(stateKey)) {
       return backupImportValidation(false, value, backupImportFieldLabel(entry) + " is not supported");
+    }
+    nativeAdminOnly: if (stateKey === "text_shadow_level" && (!Number.isInteger(value) || value < 0 || value > 100)) {
+      return backupImportValidation(false, value, "Text shadow must be between 0% and 100%.");
+    }
+    nativeAdminOnly: if (stateKey === "photo_metadata_location_format" && !["City, Country", "City", "Country"].includes(value)) {
+      return backupImportValidation(false, value, backupImportFieldLabel(entry) + " had an unsupported option - not imported");
+    }
+    nativeAdminOnly: if (stateKey === "single_portrait_framing" && value !== "Follow photo framing" && value !== "Fit") {
+      return backupImportValidation(false, value, "Single portrait framing had an unsupported option and was skipped.");
     }
     if (!spec || !spec.domain) return backupImportValidation(true, value);
     if (spec.domain === "switch") {

@@ -644,6 +644,7 @@ void run(void *) {
   const std::span<const uint8_t> date_glyphs{date_atlas, static_cast<size_t>(date_atlas_end - date_atlas)};
   PhotoCaptionFade caption_fade;
   PhotoCaptionSample last_caption;
+  uint8_t last_text_shadow_level = default_text_shadow_level;
   const auto cache_slots = static_cast<unsigned>(cache.size());
   ESP_LOGI(tag, "Decoded photo cache: %u slides", cache_slots);
   trace_memory("display-ready");
@@ -818,6 +819,8 @@ void run(void *) {
 
   while (true) {
     auto now = esp_timer_get_time();
+    const auto text_shadow_level = active_text_shadow_level.load(std::memory_order_relaxed);
+    clock.set_shadow_strength(text_shadow_level);
     const auto requested_revision = esphome_trial ? 0 : photo_source_revision.load(std::memory_order_acquire);
     if constexpr (!esphome_trial) {
       const auto levels = active_screen_brightness.load(std::memory_order_relaxed);
@@ -1269,7 +1272,12 @@ void run(void *) {
       prefetch.prepared(*wanted);
     const auto keep = prefetch.window(available);
     const auto active_connection = network.photo_connection();
+    // A pending OTA boot must present a real photo before the rollback timer
+    // expires. Keep the backlight off and stop at the first photo during sleep.
+    const bool sleeping_trial = !input.awake() && live && firmware_boot_needs_photo(showed_photo);
     const auto eligible = [&](SlideIndex candidate) {
+      if (sleeping_trial && candidate > 1)
+        return false;
       // Live photos have to be assigned in order. Trying a later index would
       // give it a retry delay even though no request for it has gone to Immich.
       // A gesture taking over a transition can reach beyond the speculative window.
@@ -1316,7 +1324,8 @@ void run(void *) {
           }
         }
       }
-    } else if (!awaiting_rotation_frame && !blend.pending() && (esphome_trial || !backlight_ready || input.awake())) {
+    } else if (!awaiting_rotation_frame && !blend.pending() &&
+               (esphome_trial || !backlight_ready || input.awake() || sleeping_trial)) {
       // Until PPA finishes, its input slides must stay readable even if a
       // touch has moved the cache window in the other direction.
       const auto retained_during_motion = swipe.retain_for_motion(keep, display.handoff_position());
@@ -1379,7 +1388,7 @@ void run(void *) {
     const bool was_settling = swipe.settling();
     swipe.tick(now);
     auto position = swipe.position();
-    const bool photo_at_rest = backlight_ready && input.awake() && !display.borrowing() &&
+    const bool photo_at_rest = backlight_ready && (input.awake() || sleeping_trial) && !display.borrowing() &&
                                position == display.presented_position();
     const bool visible_and_idle = photo_at_rest && swipe.idle() && !input.engaged();
     if constexpr (track_physical_drags) {
@@ -1566,12 +1575,14 @@ void run(void *) {
                               : nullptr;
     if (!caption)
       caption_sample = {};
+    const bool shadow_changed = text_shadow_level != last_text_shadow_level &&
+                                ((show_clock && clock.visible()) || caption);
     if (auto *output = display.writable_buffer(); output != nullptr &&
         (position != last_submitted || inside != last_inside || control_progress != last_control_progress ||
          (control_progress == 0 &&
           (source_notice != painted_source_status || connection_notice != painted_connection_notice ||
            notice_language != painted_notice_language ||
-           (display.borrowing() && !sliding) || clock_changed || caption_sample != last_caption ||
+           (display.borrowing() && !sliding) || clock_changed || caption_sample != last_caption || shadow_changed ||
            ring_progress != last_ring_progress)))) {
       const auto index = inside / viewport.width;
       const int offset = inside % viewport.width;
@@ -1634,7 +1645,8 @@ void run(void *) {
         };
         const auto paint_caption = [&] {
           if (caption)
-            paint_photo_caption(output, caption_glyphs, date_glyphs, *caption, rotation, caption_sample.opacity);
+            paint_photo_caption(output, caption_glyphs, date_glyphs, *caption, rotation, caption_sample.opacity,
+                                text_shadow_level);
         };
         // Protect the first frame of a resisted drag, but let the urgent
         // refill run between copies and after the initial touch window.
@@ -1705,6 +1717,7 @@ void run(void *) {
         }
         last_ring_progress = ring_progress;
         last_caption = caption_sample;
+        last_text_shadow_level = text_shadow_level;
         finish_render(started_submit);
       }
     }

@@ -5,6 +5,7 @@
 #include "native_network.h"
 #include "native_release_index.h"
 #include "native_release_schedule.h"
+#include "native_release_warning.h"
 #include "settings.h"
 
 #include "cJSON.h"
@@ -17,6 +18,7 @@
 #include "psa/crypto.h"
 
 #include <algorithm>
+#include <cinttypes>
 #include <ctime>
 #include <memory>
 #include <mutex>
@@ -46,47 +48,84 @@ class Download {
     psa_hash_abort(&hash_);
   }
 
-  int64_t open(const std::string &url) {
+  int64_t open(const std::string &url, const char *target) {
     esp_http_client_config_t config{};
     config.url = url.c_str();
     config.crt_bundle_attach = esp_crt_bundle_attach;
     config.disable_auto_redirect = true;
     config.timeout_ms = 5000;
     client_ = esp_http_client_init(&config);
-    if (!client_ || esp_http_client_open(client_, 0) != ESP_OK)
+    if (!client_) {
+      ESP_LOGW(tag, "%s %s: Could not create HTTP client", NATIVE_BOARD, target);
       return -1;
+    }
+    const auto error = esp_http_client_open(client_, 0);
+    if (error != ESP_OK) {
+      ESP_LOGW(tag, "%s %s: Connection failed (%s)", NATIVE_BOARD, target, esp_err_to_name(error));
+      return -1;
+    }
     const auto length = esp_http_client_fetch_headers(client_);
-    return esp_http_client_get_status_code(client_) == 200 ? length : -1;
+    const int status_code = esp_http_client_get_status_code(client_);
+    if (length < 0 || status_code <= 0) {
+      ESP_LOGW(tag, "%s %s: Could not read HTTP headers (%" PRId64 ")", NATIVE_BOARD, target, length);
+      return -1;
+    }
+    if (status_code != 200) {
+      ESP_LOGW(tag, "%s %s: HTTP %d", NATIVE_BOARD, target, status_code);
+      return -1;
+    }
+    return length;
   }
 
   int read(uint8_t *data, size_t length) {
     return esp_http_client_read(client_, reinterpret_cast<char *>(data), length);
   }
 
-  bool verify(const NativeRelease &release) {
+  bool stage(const NativeRelease &release) {
     remaining_ = release.size;
     expected_ = release.sha256;
-    return psa_crypto_init() == PSA_SUCCESS && psa_hash_setup(&hash_, PSA_ALG_SHA_256) == PSA_SUCCESS;
+    if (psa_crypto_init() != PSA_SUCCESS || psa_hash_setup(&hash_, PSA_ALG_SHA_256) != PSA_SUCCESS) {
+      ESP_LOGW(tag, "%s %s: Could not start SHA-256 verification", NATIVE_BOARD, release.version.c_str());
+      return false;
+    }
+    const auto result = stage_firmware(release.size, read_verified, this);
+    if (result == FirmwareUpdateResult::Staged)
+      return true;
+    const auto warning = release_stage_warning(NATIVE_BOARD, release.version.c_str(), release_stage_error(result, read_error_),
+                                               release.size - remaining_, release.size);
+    ESP_LOGW(tag, "%s", warning.data());
+    return false;
   }
 
+ private:
   static int read_verified(void *context, uint8_t *data, size_t length) {
     auto &download = *static_cast<Download *>(context);
     const auto count = download.read(data, length);
-    if (count <= 0 || static_cast<size_t>(count) > download.remaining_ ||
-        psa_hash_update(&download.hash_, data, count) != PSA_SUCCESS)
-      return -1;
+    if (count <= 0)
+      return download.fail(count == 0 ? "Download ended early" : "HTTP read failed");
+    if (static_cast<size_t>(count) > download.remaining_)
+      return download.fail("Download exceeded expected size");
     download.remaining_ -= count;
+    if (psa_hash_update(&download.hash_, data, count) != PSA_SUCCESS)
+      return download.fail("SHA-256 update failed");
     if (download.remaining_ == 0) {
       FirmwareDigest digest{};
       size_t digest_size{};
       if (psa_hash_finish(&download.hash_, digest.data(), digest.size(), &digest_size) != PSA_SUCCESS ||
-          digest_size != digest.size() || digest != download.expected_)
-        return -1;
+          digest_size != digest.size())
+        return download.fail("SHA-256 finalization failed");
+      if (digest != download.expected_)
+        return download.fail("SHA-256 checksum mismatch");
     }
     return count;
   }
 
- private:
+  int fail(const char *reason) {
+    read_error_ = reason;
+    return -1;
+  }
+
+  const char *read_error_{};
   esp_http_client_handle_t client_{};
   psa_hash_operation_t hash_ = PSA_HASH_OPERATION_INIT;
   size_t remaining_{};
@@ -96,29 +135,51 @@ class Download {
 std::optional<std::vector<NativeRelease>> fetch_releases() {
   const auto url = std::string(feed) + NATIVE_BOARD ".json";
   Download reader;
-  const auto length = reader.open(url);
-  if (length <= 0 || length > max_release_index_bytes)
+  const auto length = reader.open(url, "release list");
+  if (length < 0)
     return {};
+  if (length == 0 || length > max_release_index_bytes) {
+    ESP_LOGW(tag, "%s: Invalid release list size (%" PRId64 " bytes)", NATIVE_BOARD, length);
+    return {};
+  }
   std::string json(length, '\0');
   const auto deadline = esp_timer_get_time() + 10 * second;
   for (size_t offset = 0; offset < json.size();) {
-    if (esp_timer_get_time() >= deadline)
+    if (esp_timer_get_time() >= deadline) {
+      ESP_LOGW(tag, "%s: Release list download timed out", NATIVE_BOARD);
       return {};
+    }
     const auto read = reader.read(reinterpret_cast<uint8_t *>(json.data() + offset), json.size() - offset);
-    if (read <= 0)
+    if (read <= 0) {
+      ESP_LOGW(tag, "%s: Release list interrupted (%zu/%zu bytes received)", NATIVE_BOARD, offset, json.size());
       return {};
+    }
     offset += read;
   }
-  return read_release_index(json, NATIVE_BOARD, stable);
+  auto index = read_release_index(json, NATIVE_BOARD, stable);
+  if (!index)
+    ESP_LOGW(tag, "%s: Invalid release list", NATIVE_BOARD);
+  return index;
 }
 
 bool install(const NativeRelease &release, bool manual_install) {
-  if (!firmware_boot_status().allows_release_install(release.elf_sha256, manual_install))
+  const auto *version = release.version.c_str();
+  if (!firmware_boot_status().allows_release_install(release.elf_sha256, manual_install)) {
+    ESP_LOGW(tag, "%s %s: Skipping automatic update after a previous rollback", NATIVE_BOARD, version);
     return false;
+  }
+  ESP_LOGI(tag, "%s %s: Starting %s update", NATIVE_BOARD, version, manual_install ? "manual" : "automatic");
   const auto url = std::string(feed) + release.version + "/" NATIVE_BOARD "-ota.bin";
   Download reader;
-  return reader.open(url) == release.size && reader.verify(release) &&
-         stage_firmware(release.size, Download::read_verified, &reader) == FirmwareUpdateResult::Staged;
+  const auto length = reader.open(url, version);
+  if (length < 0)
+    return false;
+  if (length != release.size) {
+    ESP_LOGW(tag, "%s %s: Expected %" PRIu32 " bytes, server reported %" PRId64, NATIVE_BOARD, version,
+             release.size, length);
+    return false;
+  }
+  return reader.stage(release);
 }
 
 void run(void *context) {

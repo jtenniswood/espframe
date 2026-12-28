@@ -836,13 +836,11 @@
       excludedIdKey: "excluded_tag_ids", excludedLabelKey: "excluded_tag_labels", includedPanel: true, showInclusionHint: false
     });
 
+    var inclusionGroups = addSelect("Inclusion Groups", "inclusion_matching", false, "");
     if (!supportsStructured) {
-      var inclusionRecovery = addSelect("Inclusion Groups", "inclusion_matching", false, "");
       var inclusionHint = el("div", "setting-hint compatibility-disabled");
       inclusionHint.textContent = "Matching all enabled groups with multiple any-selected people or tags requires Immich 3.2 or newer. Choose Match any enabled group, keep only one group enabled, or reduce the people and tag lists to one item.";
-      inclusionRecovery.appendChild(inclusionHint);
-    } else nativeAdminOnly: if (nativeAdmin) {
-      addSelect("Inclusion Groups", "inclusion_matching", false, "");
+      inclusionGroups.appendChild(inclusionHint);
     }
 
     function addValueGroup(label, enabledKey, settingKey, defaultValue, disabled, reason) {
@@ -1410,6 +1408,14 @@
     );
     photoBody.appendChild(fDisplayMode);
 
+    nativeAdminOnly: if (nativeSettings.has("single_portrait_framing")) {
+      var fSinglePortrait = field("Single portrait framing");
+      fSinglePortrait.appendChild(singlePortraitFramingSelect(S.single_portrait_framing, function (v) {
+        saveSetting("single_portrait_framing", v);
+      }));
+      photoBody.appendChild(fSinglePortrait);
+    }
+
     var fTransition = field("Transition");
     fTransition.appendChild(
       selectFromOptions(productSettingOptions("transition"), S.transition, function (v) {
@@ -1441,12 +1447,16 @@
     var displayBody = el("div");
     var metadataDateDetails = el("div");
     var fMetadataDateTakenFormat = null;
+    var fMetadataLocationFormat = null;
 
     function refreshMetadataDetails() {
       metadataDateDetails.style.display = S.photo_metadata_date_enabled ? "" : "none";
       if (fMetadataDateTakenFormat) {
         fMetadataDateTakenFormat.style.display =
           S.photo_metadata_date_enabled && S.photo_metadata_date_format === "Date Taken" ? "" : "none";
+      }
+      if (fMetadataLocationFormat) {
+        fMetadataLocationFormat.style.display = S.photo_metadata_location_enabled ? "" : "none";
       }
       displayBadge.className = "on-badge" + (displayIsActive() ? " active" : "");
     }
@@ -1499,8 +1509,26 @@
       onChange: function () { saveSetting("show_clock", S.show_clock); }
     }).field);
     displayBody.appendChild(fMetadataLocation);
+    nativeAdminOnly: if (nativeSettings.has("photo_metadata_location_format")) {
+      fMetadataLocationFormat = field("Location Format");
+      fMetadataLocationFormat.appendChild(
+        selectFromOptions(["City, Country", "City", "Country"], S.photo_metadata_location_format, function (v) {
+          saveSetting("photo_metadata_location_format", v);
+        })
+      );
+      displayBody.appendChild(fMetadataLocationFormat);
+    }
     displayBody.appendChild(fMetadataDate);
     displayBody.appendChild(metadataDateDetails);
+    nativeAdminOnly: if (nativeSettings.has("text_shadow_level")) {
+      metadataDateDetails.classList.add("field");
+      displayBody.appendChild(rangeSettingField("Text Shadow", "text_shadow_level", {
+        minFallback: 0,
+        maxFallback: 100,
+        stepFallback: 1,
+        valueSuffix: "%"
+      }).field);
+    }
 
     refreshMetadataDetails();
     return makeCollapsibleCard("Display", displayBody, true, displayBadge);

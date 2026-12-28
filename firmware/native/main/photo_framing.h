@@ -5,12 +5,18 @@
 namespace espframe::native {
 
 enum class DisplayMode { Fit, Fill };
+enum class SinglePortraitFraming { FollowPhotos, Fit };
 enum class PairFraming { FollowPhotos, Fit, Fill };
 enum class PairDivider { Black, White };
+enum class PreparedMode { Fit, Fill, FillFrame };
 
 inline const char *pair_divider_name(PairDivider divider) { return divider == PairDivider::White ? "White" : "Black"; }
 
 inline const char *display_mode_name(DisplayMode mode) { return mode == DisplayMode::Fill ? "Fill" : "Fit"; }
+
+inline const char *single_portrait_framing_name(SinglePortraitFraming choice) {
+  return choice == SinglePortraitFraming::Fit ? "Fit" : "Follow photo framing";
+}
 
 inline const char *pair_framing_name(PairFraming choice) {
   switch (choice) {

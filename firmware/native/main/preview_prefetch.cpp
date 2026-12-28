@@ -59,7 +59,8 @@ bool PreviewPrefetch::start(const AssetId &id, uint32_t connection, const std::s
   connection_ = connection;
   size_ = size;
   const bool thumbnail = size == Size::Thumbnail;
-  url_ = base_url + "/assets/" + id.data() + (thumbnail ? "/thumbnail?size=thumbnail" : "/thumbnail?size=preview");
+  url_ = base_url + "/assets/" + id.data() +
+         (thumbnail ? "/thumbnail?size=thumbnail&edited=true" : "/thumbnail?size=preview&edited=true");
   key_ = key;
   // The companion can use the primary's transfer time as well as its own.
   // Once needed, take() still limits the foreground wait to one request budget.

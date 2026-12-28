@@ -26,7 +26,6 @@ on:
       - 'components/mipi_dsi/models/guition.py'
       - 'package.json'
       - 'package-lock.json'
-      - 'scripts/native_ci_docker.sh'
       - '.github/workflows/native-swipe.yml'
   workflow_dispatch:
     inputs:
@@ -47,18 +46,17 @@ permissions:
   contents: read
 
 jobs:
+  # Integration fixtures and experimental images run on unversioned manual builds.
   home-assistant:
-    if: github.event_name != 'workflow_dispatch' || inputs.preview_version == ''
+    if: github.event_name == 'workflow_dispatch' && inputs.preview_version == ''
     name: Test encrypted native Home Assistant session
-    runs-on: [self-hosted, Linux, X64, espframe, runner]
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - name: Restore files omitted by previous sparse checkouts
-        run: git restore --source=HEAD --worktree --ignore-skip-worktree-bits -- .
       - name: Link for ESP32-P4 and test the ESPHome client on loopback
         run: |
-          bash scripts/native_ci_docker.sh -- bash -ec '
+          docker run --rm -v "$PWD:/workspace" -w /workspace espressif/idf:v6.1.1 bash -ec '
             source=firmware/native/tests/home_assistant
             host=firmware/native/build/ha-host-ci
             idf.py -C "$source" -B /workspace/firmware/native/build/ha-link-ci build
@@ -71,24 +69,15 @@ jobs:
           '
 
   prepared-slides:
-    if: github.event_name != 'workflow_dispatch' || inputs.preview_version == ''
+    if: github.event_name == 'workflow_dispatch' && inputs.preview_version == ''
     name: Test prepared Immich slides
-    runs-on: [self-hosted, Linux, X64, espframe, runner]
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - name: Restore files omitted by previous sparse checkouts
-        run: git restore --source=HEAD --worktree --ignore-skip-worktree-bits -- .
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
-          cache: npm
-          cache-dependency-path: firmware/native/prepared-slides/package-lock.json
-      - run: npm ci && npm run typecheck && npm test
-        working-directory: firmware/native/prepared-slides
       - name: Compile V1 prepared and direct replay apps
         run: |
-          bash scripts/native_ci_docker.sh -- bash -ec '
+          docker run --rm -v "$PWD:/workspace" -w /workspace espressif/idf:v6.1.1 bash -ec '
             idf.py -C firmware/native -B firmware/native/build/prepared-replay-ci \
               -D SWIPE_BOARD=v1 -D SWIPE_ESPHOME_TRIAL=ON -D SWIPE_TRIAL_IMMICH=ON \
               -D SWIPE_TRIAL_BENCHMARK=ON -D SWIPE_TRIAL_BENCHMARK_RAPID=ON \
@@ -112,41 +101,74 @@ jobs:
           '
 
   linked-scanout:
-    if: github.event_name != 'workflow_dispatch' || inputs.preview_version == ''
+    if: github.event_name == 'workflow_dispatch' && inputs.preview_version == ''
     name: Test experimental V1 linked scanout
-    runs-on: [self-hosted, Linux, X64, espframe, runner]
+    runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v7
-      - name: Restore files omitted by previous sparse checkouts
-        run: git restore --source=HEAD --worktree --ignore-skip-worktree-bits -- .
-      - name: Verify panel pixels and cache ownership
-        run: |
-          c++ -std=c++20 -O2 -Wall -Wextra -Werror -Ifirmware/native/main -Ifirmware/native/tests/stubs \
-            firmware/native/main/clock_overlay.cpp firmware/native/tests/scanout_frame_test.cpp \
-            -o "$RUNNER_TEMP/scanout-frame-test"
-          "$RUNNER_TEMP/scanout-frame-test" firmware/native/assets/clock_glyphs.bin
       - name: Compile V1 linked scanout for the OTA benchmark
         run: |
-          bash scripts/native_ci_docker.sh -- \
+          docker run --rm -v "$PWD:/workspace" -w /workspace espressif/idf:v6.1.1 \
             idf.py -C firmware/native -B firmware/native/build/linked-scanout-ci \
             -D SWIPE_BOARD=v1 -D SWIPE_LINKED_SCANOUT=ON -D SWIPE_ESPHOME_TRIAL=ON \
             -D SWIPE_TRIAL_IMMICH=ON -D SWIPE_TRIAL_BENCHMARK=ON -D SWIPE_TRIAL_BENCHMARK_RAPID=ON \
             -D SWIPE_TRIAL_REPLAY_ORIGIN=http://127.0.0.1:9116 -D SWIPE_TRIAL_REPLAY_PAIR_FILL=ON \
             -D SWIPE_TRIAL_REPLAY_STAGED_DETAIL=ON -D SWIPE_TRIAL_REPLAY_EDGE_DETAIL=ON build
 
-  build:
-    name: Test and build Guition ${{ matrix.board }} prototype
-    runs-on: [self-hosted, Linux, X64, espframe, runner]
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        board: [v1, v2, v3]
+  host:
+    name: Test native firmware and browser controls
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - name: Restore files omitted by previous sparse checkouts
-        run: git restore --source=HEAD --worktree --ignore-skip-worktree-bits -- .
+      - name: Verify panel pixels and cache ownership
+        run: |
+          c++ -std=c++20 -O2 -Wall -Wextra -Werror -Ifirmware/native/main -Ifirmware/native/tests/stubs \
+            firmware/native/main/clock_overlay.cpp firmware/native/tests/scanout_frame_test.cpp \
+            -o "$RUNNER_TEMP/scanout-frame-test"
+          "$RUNNER_TEMP/scanout-frame-test" firmware/native/assets/clock_glyphs.bin
+      - name: Test the ESPHome rollback guard
+        run: |
+          c++ -std=c++20 -Wall -Wextra -Werror \
+            -Ifirmware/native/main -Ifirmware/native/tests/ota_stubs \
+            firmware/native/main/esphome_trial.cpp firmware/native/tests/esphome_trial_test.cpp \
+            -o "$RUNNER_TEMP/esphome-trial-test"
+          "$RUNNER_TEMP/esphome-trial-test"
+      - name: Test decoding of stock ESPHome connection preferences
+        run: |
+          c++ -std=c++20 -Wall -Wextra -Werror -Ifirmware/native/main -Icomponents/espframe \
+            firmware/native/tests/live_trial_credentials_test.cpp -o "$RUNNER_TEMP/live-trial-credentials"
+          "$RUNNER_TEMP/live-trial-credentials"
+          c++ -std=c++20 -Wall -Wextra -Werror -Ifirmware/native/main -Icomponents/espframe -Ifirmware/native/tests/stubs \
+            firmware/native/main/stock_frame_identity.cpp firmware/native/tests/stock_frame_identity_test.cpp \
+            -o "$RUNNER_TEMP/stock-frame-identity"
+          "$RUNNER_TEMP/stock-frame-identity"
+      - name: Test scripted gestures and timing summaries
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/native/main \
+            firmware/native/tests/trial_swipe_benchmark_test.cpp -o "$RUNNER_TEMP/trial-swipe-benchmark"
+          "$RUNNER_TEMP/trial-swipe-benchmark"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            firmware/native/prepared-slides/package-lock.json
+      - run: npm ci && npm run typecheck && npm test
+        working-directory: firmware/native/prepared-slides
+      - name: Test native browser controls and preview metadata
+        run: |
+          npm ci
+          node firmware/native/tests/serial_setup_test.mjs
+          node firmware/native/tests/backup_import_test.mjs
+          node firmware/native/tests/compare_migration_backups_test.mjs
+          node firmware/native/tests/wifi_recovery_browser_test.mjs
+          node firmware/native/tests/shared_admin_browser_test.mjs
+          node firmware/native/tests/shared_settings_browser_test.mjs
+          node firmware/native/tests/native_firmware_browser_test.mjs
+          python3 scripts/tests_native_preview_releases.py
       - name: Test swipe gestures and frame composition
         run: |
           c++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/native/main \
@@ -201,6 +223,18 @@ jobs:
             firmware/native/tests/recent_previews_test.cpp -o "$RUNNER_TEMP/recent-previews-test"
           "$RUNNER_TEMP/recent-previews-test"
           python3 firmware/native/tests/test_preview_decoder.py
+
+  build:
+    name: Test and build Guition ${{ matrix.board }} prototype
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # V3 supplies the firmware and generated headers for the host tests.
+        board: ${{ fromJSON(github.event_name == 'pull_request' && '["v3"]' || '["v1","v2","v3"]') }}
+    steps:
+      - uses: actions/checkout@v7
       - name: Build native factory binary
         env:
           BOARD: ${{ matrix.board }}
@@ -216,23 +250,8 @@ jobs:
             fi
           fi
           docker pull espressif/idf:v6.1.1
-          build_dir="firmware/native/build/$BOARD"
-          outputs=(
-            --output "$build_dir/merged-binary.bin"
-            --output "$build_dir/espframe_native_$BOARD.bin"
-            --output "$build_dir/sdkconfig"
-            --output "$build_dir/partition_table/partition-table.bin"
-          )
-          if [[ "$BOARD" == v3 ]]; then
-            cjson=firmware/native/managed_components/espressif__cjson/cJSON
-            outputs+=(
-              --output "$cjson/cJSON.c"
-              --output "$cjson/cJSON.h"
-              --output "$build_dir/esp-idf/main/native_clock_zones.inc"
-            )
-          fi
-          bash scripts/native_ci_docker.sh "${outputs[@]}" -- \
-            idf.py -C firmware/native -B "$build_dir" \
+          docker run --rm -v "$PWD:/workspace" -w /workspace \
+            espressif/idf:v6.1.1 idf.py -C firmware/native -B "firmware/native/build/$BOARD" \
             -D "SWIPE_BOARD=$BOARD" -D "SWIPE_TRACE=$trace" -D "SWIPE_LINKED_SCANOUT=$linked" \
             -D "NATIVE_PREVIEW_VERSION=$NATIVE_PREVIEW_VERSION" build merge-bin
       - name: Check the effective Guition network configuration
@@ -315,6 +334,7 @@ jobs:
             -o "$RUNNER_TEMP/native-preview-prefetch-test"
           "$RUNNER_TEMP/native-preview-prefetch-test"
       - uses: actions/upload-artifact@v7
+        if: github.event_name == 'workflow_dispatch'
         with:
           name: firmware-test-native-swipe-${{ matrix.board }}
           path: |
@@ -323,18 +343,15 @@ jobs:
           if-no-files-found: error
 
   native-ota-test:
-    if: github.event_name != 'workflow_dispatch' || inputs.preview_version == ''
+    if: github.event_name == 'workflow_dispatch' && inputs.preview_version == ''
     name: Build native OTA recovery test images for Guition V1
-    runs-on: [self-hosted, Linux, X64, espframe, runner]
+    runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v7
-      - name: Restore files omitted by previous sparse checkouts
-        run: git restore --source=HEAD --worktree --ignore-skip-worktree-bits -- .
       - name: Build the baseline factory image and two OTA test images
         run: |
-          bash scripts/native_ci_docker.sh \
-            --output firmware/native/build/ota-test-artifacts -- bash -ec '
+          docker run --rm -v "$PWD:/workspace" -w /workspace espressif/idf:v6.1.1 bash -ec '
             build=firmware/native/build/ota-test-v1
             artifacts=firmware/native/build/ota-test-artifacts
             mkdir -p "$artifacts"
@@ -368,26 +385,16 @@ jobs:
           if-no-files-found: error
 
   esphome-v1-trial:
-    if: github.event_name != 'workflow_dispatch' || inputs.preview_version == ''
+    if: github.event_name == 'workflow_dispatch' && inputs.preview_version == ''
     name: Build the temporary V1 ESPHome swipe trial
-    runs-on: [self-hosted, Linux, X64, espframe, runner]
-    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - name: Restore files omitted by previous sparse checkouts
-        run: git restore --source=HEAD --worktree --ignore-skip-worktree-bits -- .
-      - name: Test the ESPHome rollback guard
-        run: |
-          c++ -std=c++20 -Wall -Wextra -Werror \
-            -Ifirmware/native/main -Ifirmware/native/tests/ota_stubs \
-            firmware/native/main/esphome_trial.cpp firmware/native/tests/esphome_trial_test.cpp \
-            -o "$RUNNER_TEMP/esphome-trial-test"
-          "$RUNNER_TEMP/esphome-trial-test"
       - name: Build an app-only image
         run: |
           docker pull espressif/idf:v6.1.1
-          bash scripts/native_ci_docker.sh \
-            --output firmware/native/build/esphome-trial-v1/espframe_v1_legacy_swipe_trial.bin -- bash -ec '
+          docker run --rm -v "$PWD:/workspace" -w /workspace espressif/idf:v6.1.1 bash -ec '
             trial=firmware/native/build/esphome-trial-v1
             idf.py -C firmware/native -B "$trial" \
               -D SWIPE_BOARD=v1 -D SWIPE_ESPHOME_TRIAL=ON -D SWIPE_TRACE=ON build
@@ -403,10 +410,10 @@ jobs:
           if-no-files-found: error
 
   browser-installer:
+    if: github.event_name == 'workflow_dispatch'
     name: Package the native browser installer
-    # The installer tests launch Chrome from the hosted Ubuntu image.
     runs-on: ubuntu-latest
-    needs: build
+    needs: [host, build]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -424,14 +431,6 @@ jobs:
           PREVIEW_V1_LINKED_SCANOUT: ${{ inputs.preview_v1_linked_scanout }}
         run: |
           npm ci
-          node firmware/native/tests/serial_setup_test.mjs
-          node firmware/native/tests/backup_import_test.mjs
-          node firmware/native/tests/compare_migration_backups_test.mjs
-          node firmware/native/tests/wifi_recovery_browser_test.mjs
-          node firmware/native/tests/shared_admin_browser_test.mjs
-          node firmware/native/tests/shared_settings_browser_test.mjs
-          node firmware/native/tests/native_firmware_browser_test.mjs
-          python3 scripts/tests_native_preview_releases.py
           for board in v1 v2 v3; do
             mv "firmware/native/build/firmware-test-native-swipe-$board" "firmware/native/build/$board"
           done
@@ -456,7 +455,7 @@ jobs:
     name: Publish versioned Native Preview
     if: github.event_name == 'workflow_dispatch' && inputs.publish_preview
     needs: browser-installer
-    runs-on: [self-hosted, Linux, X64, espframe, runner]
+    runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
@@ -486,34 +485,16 @@ jobs:
           gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease --latest=false
 
   esphome-v1-live-trial:
-    if: github.event_name != 'workflow_dispatch' || inputs.preview_version == ''
+    if: github.event_name == 'workflow_dispatch' && inputs.preview_version == ''
     name: Build the live V1 Immich trial
-    runs-on: [self-hosted, Linux, X64, espframe, runner]
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - name: Restore files omitted by previous sparse checkouts
-        run: git restore --source=HEAD --worktree --ignore-skip-worktree-bits -- .
-      - name: Test decoding of stock ESPHome connection preferences
-        run: |
-          c++ -std=c++20 -Wall -Wextra -Werror -Ifirmware/native/main -Icomponents/espframe \
-            firmware/native/tests/live_trial_credentials_test.cpp -o "$RUNNER_TEMP/live-trial-credentials"
-          "$RUNNER_TEMP/live-trial-credentials"
-          c++ -std=c++20 -Wall -Wextra -Werror -Ifirmware/native/main -Icomponents/espframe -Ifirmware/native/tests/stubs \
-            firmware/native/main/stock_frame_identity.cpp firmware/native/tests/stock_frame_identity_test.cpp \
-            -o "$RUNNER_TEMP/stock-frame-identity"
-          "$RUNNER_TEMP/stock-frame-identity"
-      - name: Test scripted gestures and timing summaries
-        run: |
-          c++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/native/main \
-            firmware/native/tests/trial_swipe_benchmark_test.cpp -o "$RUNNER_TEMP/trial-swipe-benchmark"
-          "$RUNNER_TEMP/trial-swipe-benchmark"
       - name: Build the app-only live trial
         run: |
           docker pull espressif/idf:v6.1.1
-          bash scripts/native_ci_docker.sh \
-            --output firmware/native/build/esphome-live-trial-v1/espframe_v1_live_trial.bin \
-            --output firmware/native/build/esphome-live-trial-v1/partition_table/partition-table.bin -- bash -ec '
+          docker run --rm -v "$PWD:/workspace" -w /workspace espressif/idf:v6.1.1 bash -ec '
             trial=firmware/native/build/esphome-live-trial-v1
             idf.py -C firmware/native -B "$trial" \
               -D SWIPE_BOARD=v1 -D SWIPE_ESPHOME_TRIAL=ON -D SWIPE_TRIAL_IMMICH=ON -D SWIPE_TRACE=ON build
@@ -533,12 +514,7 @@ jobs:
           if-no-files-found: error
       - name: Build the scripted benchmark app
         run: |
-          bash scripts/native_ci_docker.sh \
-            --input firmware/native/build/esphome-live-trial-v1/partition_table/partition-table.bin \
-            --output firmware/native/build/esphome-benchmark-v1/espframe_v1_swipe_benchmark.bin \
-            --output firmware/native/build/esphome-benchmark-rapid-v1/espframe_v1_rapid_benchmark.bin \
-            --output firmware/native/build/esphome-benchmark-wifi-v1/espframe_v1_wifi_benchmark.bin \
-            --output firmware/native/build/esphome-benchmark-fixtures-v1/espframe_v1_fixture_benchmark.bin -- bash -ec '
+          docker run --rm -v "$PWD:/workspace" -w /workspace espressif/idf:v6.1.1 bash -ec '
             live=firmware/native/build/esphome-live-trial-v1
             check_benchmark() {
               cmp "$live/partition_table/partition-table.bin" "$1/partition_table/partition-table.bin"

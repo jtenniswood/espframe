@@ -1,7 +1,7 @@
 import { EspframeApiClient, EspframeApiError } from "./api_client";
 import { nativeFirmwarePanel } from "./native_firmware";
 import type { ConfigurationSnapshot, ConfigurationValue, ConfigurationValues } from "./web_contracts";
-import { button, connectFieldLabels, el, field, makeCollapsibleCard, selectFromOptions, setStatus } from "./shared_controls";
+import { button, connectFieldLabels, el, field, makeCollapsibleCard, selectFromOptions, setStatus, singlePortraitFramingSelect } from "./shared_controls";
 
 const PRODUCT_SETTINGS: Record<string, { options?: string[]; min?: number; max?: number }> = __ESPFRAME_NATIVE_PRODUCT_SETTINGS__;
 const TIMEZONES: string[] = __ESPFRAME_NATIVE_TIMEZONES__;
@@ -142,6 +142,7 @@ const nativeSettingGroups: [string, [string, string][]][] = [
   ["Playback", [
     ["interval", "Time per photo"], ["slideshow_progress_ring_enabled", "Slideshow Progress Ring"],
     ["photo_orientation", "Display photos"], ["display_mode", "Photo framing"],
+    ["single_portrait_framing", "Single portrait framing"],
     ["transition", "Slideshow transition"], ["transition_speed", "Transition speed"],
     ["portrait_pairing", "Pair portrait photos"],
     ["portrait_pair_framing", "Portrait pair framing"], ["portrait_pair_divider", "Portrait pair divider"],
@@ -155,10 +156,11 @@ const nativeSettingGroups: [string, [string, string][]][] = [
   ["On This Day", [["memories_window", "Memories window"], ["memories_fallback", "Fall back to all photos"]]],
   ["Photo captions", [
     ["photo_metadata_date_enabled", "Show date"], ["photo_metadata_location_enabled", "Show location"],
+    ["photo_metadata_location_format", "Location format"],
     ["photo_metadata_date_format", "Date format"], ["photo_metadata_date_taken_format", "Date taken format"],
   ]],
   ["Display", [
-    ["device_language", "Display language"],
+    ["device_language", "Display language"], ["text_shadow_level", "Text shadow (%)"],
     ["screen_rotation", "Mounting orientation"], ["brightness_day", "Daytime brightness (%)"],
     ["brightness_night", "Nighttime brightness (%)"],
     ["brightness_morning_transition", "Morning Transition"], ["brightness_evening_transition", "Evening Transition"], ["base_tone_enabled", "Adjust display tone"],
@@ -178,10 +180,12 @@ function nativeSecret(key: string): boolean {
 }
 
 function nativeSettingControl(key: string, value: ConfigurationValue, developer: boolean): HTMLInputElement | HTMLSelectElement {
+  if (key === "single_portrait_framing") return singlePortraitFramingSelect(value, function () {});
   const spec = PRODUCT_SETTINGS[key];
   const options = key === "timezone" ? TIMEZONES.slice() : key === "portrait_pair_framing"
     ? ["Follow photo framing", "Fill", "Fit"] : key === "portrait_pair_divider"
-      ? ["Black", "White"] : key === "screen_rotation" && !developer
+      ? ["Black", "White"] : key === "photo_metadata_location_format"
+      ? ["City, Country", "City", "Country"] : key === "screen_rotation" && !developer
       ? ["0", "180"] : (spec?.options?.slice() ?? []);
   if (options.length) {
     const current = String(value);
@@ -207,6 +211,10 @@ function nativeSettingControl(key: string, value: ConfigurationValue, developer:
     control.type = "number";
     if (spec?.min !== undefined) control.min = String(spec.min);
     if (spec?.max !== undefined) control.max = String(spec.max);
+    if (key === "text_shadow_level") {
+      control.min = "0";
+      control.max = "100";
+    }
     control.step = "1";
     control.required = true;
     control.value = String(value);

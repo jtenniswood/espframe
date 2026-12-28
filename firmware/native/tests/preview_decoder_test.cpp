@@ -1,4 +1,5 @@
 #include "preview_decoder.h"
+#include "preview_warning.h"
 #include "p4_jpeg_decoder.h"
 #include "recent_previews.h"
 #include "slide_geometry.h"
@@ -11,6 +12,7 @@
 #include <cassert>
 #include <fstream>
 #include <iterator>
+#include <string>
 #include <vector>
 
 using namespace espframe::native;
@@ -139,6 +141,23 @@ void verify(const char *path) {
   assert(decoded.decode(photo.data(), photo.size() / 2) == Decode::Invalid);
 }
 
+void verify_single_portrait(const char *path) {
+  const auto photo = load(path);
+  DecodedPreview decoded;
+  std::vector<uint16_t> full(pixel_count);
+  std::vector<uint16_t> panel(pixel_count);
+  assert(decoded.decode(photo.data(), photo.size()) == Decode::Ready && decoded.portrait());
+  assert(decoded.render(full.data()));
+  for (const auto target : {PreviewTarget::Slide, PreviewTarget::OptionalPair}) {
+    PreviewLayout layout{target, DisplayMode::Fill, DisplayMode::Fill};
+    assert(decoded.decode(photo.data(), photo.size(), layout) == Decode::Ready);
+    assert(decoded.render(panel.data()) && panel != full);
+    layout.single_portrait = SinglePortraitFraming::Fit;
+    assert(decoded.decode(photo.data(), photo.size(), layout) == Decode::Ready);
+    assert(decoded.render(panel.data(), nullptr, DisplayMode::Fill) && panel == full);
+  }
+}
+
 void verify_pair(const char *primary_path, const char *companion_path) {
   DecodedPreview left;
   DecodedPreview right;
@@ -181,6 +200,11 @@ void verify_pair(const char *primary_path, const char *companion_path) {
   assert((at(panel, 639, 420) & 0xf800) >= 0xf000 && (at(panel, 640, 420) & 0x001f) >= 0x001e);
   expect_flipped(panel, left, &right, DisplayMode::Fill);
   assert(replay_pair_fills_panes(panel.data() + 1, ScreenRotation::Normal));
+  const auto filled_pair = panel;
+  const PreviewLayout fit_single{PreviewTarget::OptionalPair, DisplayMode::Fill, DisplayMode::Fill,
+                                 ScreenRotation::Normal, SinglePortraitFraming::Fit};
+  assert(left.decode(primary.data(), primary.size(), fit_single) == Decode::Ready);
+  assert(left.render(panel.data() + 1, &right, DisplayMode::Fill) && panel == filled_pair);
   std::vector<uint16_t> rotated(pixel_count);
   assert(left.render(rotated.data(), &right, DisplayMode::Fill, ScreenRotation::UpsideDown));
   assert(replay_pair_fills_panes(rotated.data(), ScreenRotation::UpsideDown));
@@ -205,6 +229,8 @@ void verify_pair(const char *primary_path, const char *companion_path) {
   rotated[panel_offset(slide_width - 1, 0, ScreenRotation::UpsideDown)] = 0;
   assert(!replay_pair_fills_panes(rotated.data(), ScreenRotation::UpsideDown));
   assert(right.decode(companion.data(), companion.size() / 2, {PreviewTarget::PairPane}) == Decode::Invalid);
+  assert(left.render(panel.data() + 1, &right, DisplayMode::Fill) && at(panel, 0, 420) == 0);
+  assert(left.decode(primary.data(), primary.size(), {PreviewTarget::OptionalPair, DisplayMode::Fill}) == Decode::Ready);
   left.render(panel.data() + 1, &right);
   assert((at(panel, 640, 420) & 0xf800) >= 0xf000 && at(panel, 0, 0) != 0 && at(panel, 1279, 799) != 0);
   fail_heap_allocations = true;
@@ -249,6 +275,9 @@ void verify_landscape_with_required_pairs(const char *path) {
   std::vector<uint16_t> pairs_only(pixel_count);
   assert(decoded.decode(photo.data(), photo.size(), {PreviewTarget::Slide, DisplayMode::Fill}) == Decode::Ready);
   assert(!decoded.portrait() && decoded.render(single.data()));
+  assert(decoded.decode(photo.data(), photo.size(), {PreviewTarget::Slide, DisplayMode::Fill, DisplayMode::Fit,
+                        ScreenRotation::Normal, SinglePortraitFraming::Fit}) == Decode::Ready);
+  assert(decoded.render(pairs_only.data()) && single == pairs_only);
   assert(decoded.decode(photo.data(), photo.size(),
                         {PreviewTarget::RequiredPair, DisplayMode::Fill, DisplayMode::Fit}) == Decode::Ready);
   assert(!decoded.portrait() && decoded.render(pairs_only.data()));
@@ -384,6 +413,8 @@ void verify_interruption(const char *jpeg_path, const char *progressive_path, co
   assert(malformed.end() - last_scan >= 4 && last_scan[2] == 0);
   last_scan[3] = 1;
   assert(decoded.decode(malformed.data(), malformed.size()) == Decode::Invalid);
+  assert(std::string(preview_warning(200, malformed.size(), decoded.info()).data()).find("could not decode the JPEG") !=
+         std::string::npos);
   remaining = 4;
   assert(decoded.decode(malformed.data(), malformed.size(), {}, nullptr, checkpoint) ==
          Decode::Interrupted);
@@ -490,14 +521,65 @@ void verify_rotation_when_the_encoded_preview_is_gone() {
   assert(!reframe_cached_photo(output, source.data(), inverted, normal, false, DisplayMode::Fill, interrupted));
 }
 
+void verify_preview_warnings(const char *jpeg_path, const char *webp_path) {
+  DecodedPreview decoded;
+  const auto warning = [&](int status, size_t length = 0) {
+    return std::string(preview_warning(status, length, decoded.info()).data());
+  };
+
+  // An oversized JPEG is rejected from the frame header before reading scan data.
+  auto jpeg = load(jpeg_path);
+  constexpr std::array<uint8_t, 2> marker{0xff, 0xc0};
+  const auto frame = std::search(jpeg.begin(), jpeg.end(), marker.begin(), marker.end());
+  assert(jpeg.end() - frame >= 9);
+  frame[5] = 0x05;  // height 1440
+  frame[6] = 0xa0;
+  frame[7] = 0x0b;  // width 2880
+  frame[8] = 0x40;
+  assert(decoded.decode(jpeg.data(), jpeg.size()) == Decode::Invalid);
+  assert(warning(200, jpeg.size()) ==
+         "Photo preview downloaded (HTTP 200) but JPEG 2880x1440 exceeds the 4-megapixel limit.");
+
+  // A rejected request has no new decode. Never report the previous image's details.
+  assert(warning(400) ==
+         "Server or proxy rejected the photo preview request (HTTP 400). Check photo access and server logs.");
+  assert(warning(0).find("did not complete") != std::string::npos);
+  assert(warning(413).find("download limit") != std::string::npos);
+  assert(warning(503).find("HTTP 503") != std::string::npos);
+
+  // VP8L stores width - 1 in the low 14 bits. Set it to 4096 without changing height.
+  auto webp = load(webp_path);
+  assert(webp.size() > 22 && webp[20] == 0x2f);
+  webp[21] = 0;
+  webp[22] = (webp[22] & 0xc0) | 0x10;
+  assert(decoded.decode(webp.data(), webp.size()) == Decode::Invalid);
+  assert(warning(200, webp.size()).find("WebP 4097x32 exceeds the 4096-pixel limit per side") != std::string::npos);
+
+  const auto original = load(jpeg_path);
+  const auto truncated = original.size() - 2;
+  assert(decoded.decode(original.data(), truncated) == Decode::Invalid);
+  assert(warning(200, truncated).find("JPEG data is incomplete") != std::string::npos);
+  assert(decoded.decode(webp.data(), 12) == Decode::Invalid);
+  assert(warning(200, 12).find("WebP data is incomplete") != std::string::npos);
+  const auto animated = preview_warning(200, 256, {"WebP", 32, 32, true});
+  assert(std::string(animated.data()).find("animated WebP is unsupported") != std::string::npos);
+  const uint8_t unexpected[]{'<', 'h', 't', 'm', 'l', '>'};
+  assert(decoded.decode(unexpected, sizeof(unexpected)) == Decode::Invalid);
+  assert(warning(200, sizeof(unexpected)) ==
+         "Photo preview downloaded (HTTP 200, 6 bytes) but no JPEG or WebP header was found.");
+}
+
 int main(int argc, char **argv) {
   assert(argc == 10);
+  verify_preview_warnings(argv[1], argv[3]);
   const auto wide = frame_photo(1600, 900, slide_width, slide_height, DisplayMode::Fill);
   assert(wide.source.x == 80 && wide.source.y == 0 && wide.source.width == 1440 && wide.source.height == 900);
   const auto narrow = frame_photo(600, 500, slide_width, slide_height, DisplayMode::Fill);
   assert(narrow.source.x == 0 && narrow.source.y == 62 && narrow.source.width == 600 && narrow.source.height == 375);
   for (int i = 1; i < 4; ++i)
     verify(argv[i]);
+  verify_single_portrait(argv[4]);
+  verify_single_portrait(argv[5]);
   verify_pair(argv[4], argv[5]);
   verify_landscape_with_required_pairs(argv[1]);
   verify_landscape_with_required_pairs(argv[7]);

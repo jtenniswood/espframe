@@ -47,6 +47,7 @@ constexpr char new_setup_preferences[] = R"json({
   "portrait_pairing": true,
   "portrait_pairs_only": true,
   "portrait_pairing_range": "Within 2 Days",
+  "single_portrait_framing": "Follow photo framing",
   "portrait_pair_framing": "Follow photo framing",
   "portrait_pair_divider": "Black",
   "photo_orientation": "Any",
@@ -295,13 +296,19 @@ bool read_metadata(const cJSON *root, PhotoMetadataSettings &settings) {
   using Format = PhotoMetadataSettings;
   std::string date = settings.date_format();
   std::string taken = settings.taken_format();
+  std::string location = settings.location_format();
   if (!read_flag(root, "photo_metadata_date_enabled", settings.show_date) ||
       !read_flag(root, "photo_metadata_location_enabled", settings.show_location) ||
       !read_field(root, "photo_metadata_date_format", date, true) ||
       !read_field(root, "photo_metadata_date_taken_format", taken, true) ||
+      !read_field(root, "photo_metadata_location_format", location, true) ||
       (date != Format::date_taken && date != Format::relative_date) ||
       (taken != Format::day_first && taken != Format::month_first && taken != Format::month_year))
     return false;
+  const auto location_style = Format::parse_location_format(location);
+  if (!location_style)
+    return false;
+  settings.location_style = *location_style;
   settings.relative = date == Format::relative_date;
   if (taken == Format::month_year)
     settings.taken_style = Format::TakenFormat::MonthYear;
@@ -558,13 +565,15 @@ bool read_capture_dates(const cJSON *root, CaptureDateSettings &dates) {
   return true;
 }
 
-bool read_pairing(const cJSON *root, Settings &settings) {
+bool read_portrait_settings(const cJSON *root, Settings &settings) {
   std::string range{portrait_pairing_ranges[settings.portrait_pairing_range_index]};
+  std::string single{single_portrait_framing_name(settings.single_portrait_framing)};
   std::string framing{pair_framing_name(settings.pair_framing)};
   std::string divider{pair_divider_name(settings.pair_divider)};
   if (!read_flag(root, "portrait_pairing", settings.portrait_pairing) ||
       !read_flag(root, "portrait_pairs_only", settings.portrait_pairs_only) ||
       !read_field(root, "portrait_pairing_range", range, true) ||
+      !read_choice(root, "single_portrait_framing", single, {"Follow photo framing", "Fit"}) ||
       !read_field(root, "portrait_pair_framing", framing, true) ||
       !read_field(root, "portrait_pair_divider", divider, true) ||
       (divider != "Black" && divider != "White"))
@@ -573,6 +582,7 @@ bool read_pairing(const cJSON *root, Settings &settings) {
   if (match == portrait_pairing_ranges.end())
     return false;
   settings.portrait_pairing_range_index = std::distance(portrait_pairing_ranges.begin(), match);
+  settings.single_portrait_framing = single == "Fit" ? SinglePortraitFraming::Fit : SinglePortraitFraming::FollowPhotos;
   settings.pair_divider = divider == "White" ? PairDivider::White : PairDivider::Black;
   for (auto choice : {PairFraming::FollowPhotos, PairFraming::Fill, PairFraming::Fit}) {
     if (framing == pair_framing_name(choice)) {
@@ -605,8 +615,20 @@ bool read_connection_timeout(const cJSON *root, uint32_t &seconds) {
   return true;
 }
 
+bool read_text_shadow_level(const cJSON *root, uint8_t &level) {
+  if (cJSON_HasObjectItem(root, "text_shadow_level"))
+    return read_integer(root, "text_shadow_level", 0, 100, level);
+  if (cJSON_HasObjectItem(root, "text_shadow_strength")) {
+    uint8_t legacy_strength{};
+    if (!read_integer(root, "text_shadow_strength", 0, 100, legacy_strength))
+      return false;
+    level = (legacy_strength * default_text_shadow_level + 50) / 100;
+  }
+  return true;
+}
+
 bool read_playback(const cJSON *root, Settings &settings) {
-  return read_integer(root, "slide_seconds", 2, 86'400, settings.slide_seconds) && read_pairing(root, settings) &&
+  return read_integer(root, "slide_seconds", 2, 86'400, settings.slide_seconds) && read_portrait_settings(root, settings) &&
          read_flag(root, "slideshow_progress_ring_enabled", settings.slideshow_progress_ring_enabled) &&
          read_transition(root, settings) && read_connection_timeout(root, settings.connection_timeout_seconds) &&
          read_display_mode(root, settings.display_mode) && read_orientation(root, settings.photo_orientation) &&
@@ -615,6 +637,7 @@ bool read_playback(const cJSON *root, Settings &settings) {
          read_source(root, settings.photo_source) && read_photo_filters(root, settings.photo_filters) &&
          read_capture_dates(root, settings.capture_dates) &&
          read_clock(root, settings.clock) && read_brightness(root, settings) &&
+         read_text_shadow_level(root, settings.text_shadow_level) &&
          read_schedule(root, settings.schedule) && read_metadata(root, settings.metadata) && read_tone(root, settings.tone);
 }
 
@@ -858,8 +881,8 @@ bool changes_photo_selection(std::string_view key) {
 
 bool changes_photo_presentation(std::string_view key) {
   constexpr std::string_view options[]{
-      "display_mode", "portrait_pair_framing", "portrait_pair_divider", "photo_metadata_date_enabled",
-      "photo_metadata_location_enabled",
+      "display_mode", "single_portrait_framing", "portrait_pair_framing", "portrait_pair_divider",
+      "photo_metadata_date_enabled", "photo_metadata_location_enabled", "photo_metadata_location_format",
       "photo_metadata_date_format", "photo_metadata_date_taken_format", "device_language", "base_tone_enabled", "base_tone",
       "warm_tones_enabled", "warm_tone_intensity", "warm_tone_override", "show_clock", "timezone"};
   return std::ranges::find(options, key) != std::end(options);
@@ -867,7 +890,7 @@ bool changes_photo_presentation(std::string_view key) {
 
 bool changes_live_presentation(std::string_view key) {
   return key == "slide_seconds" || key == "slideshow_progress_ring_enabled" || key == "clock_format" ||
-         key == "transition" || key == "transition_speed" ||
+         key == "transition" || key == "transition_speed" || key == "text_shadow_level" ||
          key == "conn_timeout" || key == "screen_rotation" || key == "brightness_day" || key == "brightness_night" ||
          key == "brightness_morning_transition" || key == "brightness_evening_transition" ||
          key == "schedule_enabled" || key == "schedule_on_hour" || key == "schedule_off_hour" ||
@@ -1124,6 +1147,14 @@ Settings::UsbSaveResult Settings::save_usb(const char *json, std::optional<uint3
   Settings candidate;
   if (configured)
     candidate.stock_update_preferences = std::move(saved.stock_update_preferences);
+  if (configured && !provided("text_shadow_level") && !provided("text_shadow_strength") &&
+      saved.text_shadow_level != default_text_shadow_level &&
+      !cJSON_AddNumberToObject(document.get(), "text_shadow_level", saved.text_shadow_level))
+    return Result::Rejected;
+  if (configured && !provided("photo_metadata_location_format") &&
+      saved.metadata.location_style != PhotoMetadataSettings::LocationFormat::CityAndCountry &&
+      !cJSON_AddStringToObject(document.get(), "photo_metadata_location_format", saved.metadata.location_format()))
+    return Result::Rejected;
   if (configured && !provided("wireguard") && !add_saved_wireguard(document.get(), saved.wireguard))
     return Result::Rejected;
   if (!put_epoch(document.get(), epoch) || !parse_all(document.get(), candidate) || !candidate.has_immich())
@@ -1310,6 +1341,7 @@ bool Settings::add_playback_fields(cJSON *object, PhotoFilterUpdate filter_updat
          cJSON_AddBoolToObject(object, "portrait_pairing", portrait_pairing) &&
          cJSON_AddBoolToObject(object, "portrait_pairs_only", portrait_pairs_only) &&
          cJSON_AddStringToObject(object, "portrait_pairing_range", portrait_pairing_ranges[portrait_pairing_range_index].data()) &&
+         cJSON_AddStringToObject(object, "single_portrait_framing", single_portrait_framing_name(single_portrait_framing)) &&
          cJSON_AddStringToObject(object, "portrait_pair_framing", pair_framing_name(pair_framing)) &&
          cJSON_AddStringToObject(object, "portrait_pair_divider", pair_divider_name(pair_divider)) &&
          cJSON_AddStringToObject(object, "display_mode", display_mode_name(display_mode)) &&
@@ -1330,9 +1362,11 @@ bool Settings::add_playback_fields(cJSON *object, PhotoFilterUpdate filter_updat
          cJSON_AddStringToObject(object, "relative_unit", capture_dates.unit_name()) &&
          cJSON_AddBoolToObject(object, "photo_metadata_date_enabled", metadata.show_date) &&
          cJSON_AddBoolToObject(object, "photo_metadata_location_enabled", metadata.show_location) &&
+         cJSON_AddStringToObject(object, "photo_metadata_location_format", metadata.location_format()) &&
          cJSON_AddStringToObject(object, "photo_metadata_date_format", metadata.date_format()) &&
          cJSON_AddStringToObject(object, "photo_metadata_date_taken_format", metadata.taken_format()) &&
          cJSON_AddStringToObject(object, "device_language", espframe_i18n_catalogue::LANGUAGES[metadata.language]) &&
+         cJSON_AddNumberToObject(object, "text_shadow_level", text_shadow_level) &&
          cJSON_AddBoolToObject(object, "show_clock", clock.show) &&
          cJSON_AddStringToObject(object, "clock_format", clock.format.c_str()) &&
          cJSON_AddStringToObject(object, "timezone", clock.timezone.c_str());
@@ -1380,6 +1414,7 @@ void Settings::publish_live_presentation() const {
   active_screen_schedule.store(schedule.packed(), std::memory_order_relaxed);
   active_clock_twelve_hour.store(clock.twelve_hour(), std::memory_order_relaxed);
   active_clock_visible.store(clock.show, std::memory_order_relaxed);
+  active_text_shadow_level.store(text_shadow_level, std::memory_order_relaxed);
   requested_clock_zone.store(find_clock_zone(clock.timezone), std::memory_order_relaxed);
   publish_ntp_servers(clock.ntp_servers);
   active_device_language.store(metadata.language, std::memory_order_relaxed);

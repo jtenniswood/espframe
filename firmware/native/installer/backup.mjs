@@ -5,6 +5,7 @@ const compoundPresets = ['Album', 'Person', 'Tag']
 const groupFlags = { album: 'albums_enabled', person: 'people_enabled', tag: 'tags_enabled' }
 const placeFields = { filter_country: 'country', filter_state: 'state', filter_city: 'city' }
 const displayModes = ['Fill', 'Fit']
+const singlePortraitFramings = ['Follow photo framing', 'Fit']
 const transitions = ['None', 'Cross Fade', 'Fade to Black', 'Fade to White',
   'Slide Left', 'Slide Right', 'Slide Up', 'Slide Down', 'Random']
 const transitionSpeeds = ['Fast', 'Normal', 'Slow']
@@ -83,9 +84,11 @@ const metadataFields = {
   show_location: [value => typeof value === 'boolean', 'photo_metadata_location_enabled'],
   date_format: [value => ['Date Taken', 'Relative Date'].includes(value), 'photo_metadata_date_format'],
   date_taken_format: [value => ['1 January, 2026', 'January 1, 2026', 'January 2026'].includes(value), 'photo_metadata_date_taken_format'],
+  location_format: [value => ['City, Country', 'City', 'Country'].includes(value), 'photo_metadata_location_format'],
 }
 const brightnessTransition = value => ["Immediately", "10 minutes", "30 minutes", "60 minutes", "120 minutes"].includes(value)
 const screenFields = {
+  text_shadow_level: [integerIn(0, 100), 'Choose a text shadow from 0% to 100%.'],
   rotation: [value => ['0', '180'].includes(value), 'Choose Normal or Upside down for mounting orientation.', 'screen_rotation'],
   brightness_day: [integerIn(10, 100), 'Choose a daytime brightness from 10% to 100%.'],
   brightness_night: [integerIn(10, 100), 'Choose a nighttime brightness from 10% to 100%.'],
@@ -249,6 +252,11 @@ export function readBackup(data) {
     if (displayModes.includes(photos.display_mode)) settings.display_mode = photos.display_mode
     else notices.push('Choose a display mode.')
   }
+  if (own(photos, 'single_portrait_framing')) {
+    if (singlePortraitFramings.includes(photos.single_portrait_framing))
+      settings.single_portrait_framing = photos.single_portrait_framing
+    else notices.push('Choose how to frame single portraits.')
+  }
   if (own(photos, 'portrait_pair_framing')) {
     if (pairFramings.includes(photos.portrait_pair_framing)) settings.portrait_pair_framing = photos.portrait_pair_framing
     else notices.push('Choose how to frame portrait pairs.')
@@ -293,6 +301,8 @@ export function readBackup(data) {
       if (key.startsWith('schedule_')) settings.schedule_enabled = false
     }
   }
+  if (!own(screen, 'text_shadow_level') && integerIn(0, 100)(screen.text_shadow_strength))
+    settings.text_shadow_level = Math.round(screen.text_shadow_strength * 70 / 100)
   const firmwareUpdates = firmwareUpdatePreferences(data.firmware_updates, notices)
   if (Object.keys(firmwareUpdates).length) settings.firmware_updates = firmwareUpdates
   const { chooseSource = false, ...sourceSettings } = importSource(photos, data.version)
@@ -300,7 +310,8 @@ export function readBackup(data) {
   if (chooseSource)
     notices.push('Review the photo filters in this backup. Choose a photo source before saving.')
   const skipped = []
-  if (Object.keys(screen).some(key => !own(screenFields, key))) skipped.push('screen settings')
+  if (Object.keys(screen).some(key => !own(screenFields, key) &&
+      (key !== 'text_shadow_strength' || !integerIn(0, 100)(screen[key])))) skipped.push('screen settings')
   if (skipped.length) notices.push(`Keep the original backup for ${skipped.join(', ')}.`)
   const legacyPreset = settings.photo_source === 'custom' && compoundPresets.includes(photos.source) ? photos.source : null
   return { settings, notices, chooseSource, ...(legacyPreset ? { legacyPreset } : {}) }
@@ -370,6 +381,8 @@ export function createBackup(settings, date = new Date()) {
       ...(typeof settings.portrait_pairs_only === 'boolean' ? { portrait_pairs_only: settings.portrait_pairs_only } : {}),
       ...(pairingRanges.includes(settings.portrait_pairing_range) ? { portrait_pairing_range: settings.portrait_pairing_range } : {}),
       ...(displayModes.includes(settings.display_mode) ? { display_mode: settings.display_mode } : {}),
+      ...(singlePortraitFramings.includes(settings.single_portrait_framing)
+        ? { single_portrait_framing: settings.single_portrait_framing } : {}),
       ...(transitions.includes(settings.transition) ? { transition: settings.transition } : {}),
       ...(transitionSpeeds.includes(settings.transition_speed) ? { transition_speed: settings.transition_speed } : {}),
       ...(pairFramings.includes(settings.portrait_pair_framing) ? { portrait_pair_framing: settings.portrait_pair_framing }

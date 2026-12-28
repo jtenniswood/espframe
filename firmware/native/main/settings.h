@@ -13,6 +13,7 @@
 #include "slide_geometry.h"
 #include "slideshow_interval.h"
 #include "stock_settings.h"
+#include "text_shadow.h"
 #include "wifi_credentials.h"
 
 #include <atomic>
@@ -26,6 +27,7 @@ struct cJSON;
 namespace espframe::native {
 
 inline std::atomic<ScreenRotation> requested_screen_rotation{};
+inline std::atomic<uint8_t> active_text_shadow_level{default_text_shadow_level};
 struct ScreenBrightness {
   uint8_t day{64};
   uint8_t night{64};
@@ -66,6 +68,7 @@ struct PhotoFeedSettings {
   bool portrait_pairs_only{};
   uint8_t portrait_pairing_range_index{};
   DisplayMode display_mode{DisplayMode::Fit};
+  SinglePortraitFraming single_portrait_framing{SinglePortraitFraming::FollowPhotos};
   PairFraming pair_framing{PairFraming::FollowPhotos};
   PairDivider pair_divider{PairDivider::Black};
   PhotoOrientation photo_orientation{PhotoOrientation::Any};
@@ -91,6 +94,16 @@ struct PhotoFeedSettings {
       case PairFraming::FollowPhotos: return display_mode;
     }
     return display_mode;
+  }
+  PreparedMode prepared_mode(bool paired, PhotoOrientation orientation) const {
+    if (paired)
+      return pair_display_mode() == DisplayMode::Fill ? PreparedMode::Fill : PreparedMode::Fit;
+    if (display_mode == DisplayMode::Fit)
+      return PreparedMode::Fit;
+    // The service's fill mode crops landscapes only. fill-frame also crops single portraits.
+    return orientation == PhotoOrientation::Landscape || single_portrait_framing == SinglePortraitFraming::Fit
+               ? PreparedMode::Fill
+               : PreparedMode::FillFrame;
   }
 };
 
@@ -139,11 +152,15 @@ struct Settings : PhotoFeedSettings, PhotoConnectionSettings {
   ScreenRotation screen_rotation{ScreenRotation::Normal};
   bool developer_features_enabled{};
   ClockSettings clock;
+  uint8_t text_shadow_level{default_text_shadow_level};
   ScreenScheduleSettings schedule;
   StockUpdatePreferences stock_update_preferences;
   WireguardSettings wireguard;
 
   uint8_t night_brightness() const { return brightness_night.value_or(brightness_day); }
+  int legacy_text_shadow_strength() const {
+    return std::min(100, (text_shadow_level * 100 + default_text_shadow_level / 2) / default_text_shadow_level);
+  }
   static constexpr size_t max_json_size = 6144;
   static uint32_t storage_revision();
   static bool wireguard_disable_requested();

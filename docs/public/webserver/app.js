@@ -2343,12 +2343,12 @@
       includedPanel: true,
       showInclusionHint: false
     });
+    var inclusionGroups = addSelect("Inclusion Groups", "inclusion_matching", false, "");
     if (!supportsStructured) {
-      var inclusionRecovery = addSelect("Inclusion Groups", "inclusion_matching", false, "");
       var inclusionHint = el("div", "setting-hint compatibility-disabled");
       inclusionHint.textContent = "Matching all enabled groups with multiple any-selected people or tags requires Immich 3.2 or newer. Choose Match any enabled group, keep only one group enabled, or reduce the people and tag lists to one item.";
-      inclusionRecovery.appendChild(inclusionHint);
-    } else ;
+      inclusionGroups.appendChild(inclusionHint);
+    }
     function addValueGroup(label, enabledKey, settingKey, defaultValue, disabled, reason) {
       var details = el("div", "filter-group-details");
       var valueField = addSelect(label, settingKey, disabled, reason, "Any");
@@ -2686,10 +2686,14 @@
     var displayBody = el("div");
     var metadataDateDetails = el("div");
     var fMetadataDateTakenFormat = null;
+    var fMetadataLocationFormat = null;
     function refreshMetadataDetails() {
       metadataDateDetails.style.display = S2.photo_metadata_date_enabled ? "" : "none";
       if (fMetadataDateTakenFormat) {
         fMetadataDateTakenFormat.style.display = S2.photo_metadata_date_enabled && S2.photo_metadata_date_format === "Date Taken" ? "" : "none";
+      }
+      if (fMetadataLocationFormat) {
+        fMetadataLocationFormat.style.display = S2.photo_metadata_location_enabled ? "" : "none";
       }
       displayBadge.className = "on-badge" + (displayIsActive() ? " active" : "");
     }

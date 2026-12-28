@@ -69,7 +69,43 @@ static void test_independent_photo_selection() {
   esp_random_test_value = 0;
 }
 
+static void test_edited_photo_orientation() {
+  const std::string base = "https://immich.example.test";
+  const std::string cropped = R"({
+    "id":"cropped","isEdited":true,"width":600,"height":900,
+    "exifInfo":{"exifImageWidth":1600,"exifImageHeight":1200,"orientation":"1"}
+  })";
+  const std::string rotated = R"({
+    "id":"rotated","isEdited":true,"width":1600,"height":1200,
+    "exifInfo":{"exifImageWidth":1600,"exifImageHeight":1200,"orientation":"6"}
+  })";
+  ImmichAssetMeta meta;
+  assert(!parse_immich_asset(cropped, base, &meta, "Portrait Only").empty());
+  assert(meta.orientation_known && meta.is_portrait);
+  assert(parse_immich_asset(cropped, base, &meta, "Landscape Only").empty());
+  assert(!parse_immich_asset(rotated, base, &meta, "Landscape Only").empty());
+  assert(meta.orientation_known && !meta.is_portrait);
+  assert(parse_immich_asset(rotated, base, &meta, "Portrait Only").empty());
+  assert(find_immich_portrait_companion_url("[" + rotated + "," + cropped + "]", base, "primary") ==
+         base + "/api/assets/cropped/thumbnail?size=preview&edited=true");
+
+  // A missing edited dimension still requires the complete original EXIF pair.
+  const std::string incomplete = R"({
+    "id":"partial","isEdited":true,"width":1600,"height":null,
+    "exifInfo":{"exifImageWidth":1600,"exifImageHeight":1200,"orientation":"6"}
+  })";
+  assert(!parse_immich_asset(incomplete, base, &meta, "Portrait Only").empty());
+  const std::string unedited = R"({
+    "id":"original","isEdited":false,"width":1600,"height":1200,
+    "exifInfo":{"exifImageWidth":1600,"exifImageHeight":1200,"orientation":"6"}
+  })";
+  assert(!parse_immich_asset(unedited, base, &meta, "Portrait Only").empty());
+  assert(find_immich_portrait_companion_url("[" + unedited + "]", base, "primary") ==
+         base + "/api/assets/original/thumbnail?size=preview&edited=true");
+}
+
 int main() {
+  test_edited_photo_orientation();
   test_independent_photo_selection();
   const std::string base = "https://immich.example.test";
   const std::string candidates = R"JSON([
@@ -82,7 +118,7 @@ int main() {
   auto companion = [&](const std::string &body, const std::string &date, uint32_t *next = nullptr) {
     return find_immich_portrait_companion_url(body, base, "primary", date, next);
   };
-  const std::string suffix = "/thumbnail?size=preview";
+  const std::string suffix = "/thumbnail?size=preview&edited=true";
   // A full first page can miss a companion that exists on a later cursor page.
   std::string first_page = "{\"assets\":{\"nextCursor\":\"opaque-page-2\",\"items\":[";
   for (int i = 0; i < 20; ++i) {
@@ -126,7 +162,7 @@ int main() {
   const std::string portrait_id = "11111111-1111-4111-8111-111111111111";
   ImmichAssetMeta meta;
   assert(parse_immich_asset(fixture("asset-portrait"), base, &meta) ==
-         base + "/api/assets/" + portrait_id + "/thumbnail?size=preview");
+         base + "/api/assets/" + portrait_id + "/thumbnail?size=preview&edited=true");
   assert(meta.asset_id == portrait_id && meta.is_portrait && meta.orientation_known);
   assert(meta.date == "21 April, 2026" && meta.location == "London, UK" && meta.person == "Alex");
   assert(!parse_immich_asset(fixture("random-assets"), base, &meta, "Portrait Only").empty());
