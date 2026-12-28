@@ -63,6 +63,7 @@ interface RuntimeState {
   photo_source_mode?: string;
   photo_order?: string;
   album_id?: string;
+  photo_metadata_location_format?: "City, Country" | "City" | "Country";
   tz_options: string[];
   tz_labels: Record<string, string>;
   brightness: number;
