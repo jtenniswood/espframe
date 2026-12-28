@@ -135,6 +135,9 @@ jobs:
             firmware/native/main/clock_overlay.cpp firmware/native/tests/scanout_frame_test.cpp \
             -o "$RUNNER_TEMP/scanout-frame-test"
           "$RUNNER_TEMP/scanout-frame-test" firmware/native/assets/clock_glyphs.bin
+          c++ -std=c++20 -Wall -Wextra -Werror -Ifirmware/native/main \
+            firmware/native/tests/screen_capture_test.cpp -o "$RUNNER_TEMP/screen-capture-test"
+          "$RUNNER_TEMP/screen-capture-test"
       - name: Test the ESPHome rollback guard
         run: |
           c++ -std=c++20 -Wall -Wextra -Werror \
