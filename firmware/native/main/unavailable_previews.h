@@ -18,10 +18,11 @@ class UnavailablePreviews {
     });
   }
 
-  // A 200 reaches this method only when decoding failed. A 413 also
-  // covers previews that exceed the frame's download budget.
+  // A 200 reaches this method only when decoding failed. Immich can return
+  // 400 when an asset is missing or inaccessible. A 413 also covers previews
+  // that exceed the frame's download budget.
   bool remember_failure(const AssetId &id, int status, int64_t now) {
-    if (status != 200 && status != 404 && status != 410 && status != 413)
+    if (status != 200 && status != 400 && status != 404 && status != 410 && status != 413)
       return false;
 
     auto entry = std::ranges::find(entries_, id, &Entry::id);

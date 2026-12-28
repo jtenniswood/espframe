@@ -557,7 +557,7 @@ Portrait pairing is on by default. From the second slide onward, the player
 looks for a companion within the selected local capture date range.
 Choose **Same Day**, **Within 1 Day** or **Within 2 Days**. A pair is composed
 into one slide before it can be shown or swiped. If a new companion is
-missing or slow to arrive, the primary photo fills the slide by itself.
+missing or slow to arrive, the primary photo appears by itself.
 Enable **Show paired portraits only** to skip a portrait when its companion
 is unavailable. Landscape photos still appear as single slides. Turning off
 portrait pairing pauses this filter and retains
@@ -566,7 +566,10 @@ both options.
 New setups default to **Crop to fit**. This center-crops a single photo to
 fill the screen, including a portrait shown alone. With **Follow photo framing**,
 it also crops paired portraits to their respective halves. **Show full image**
-keeps the whole photo visible. Running USB setup again uses the frame's saved
+keeps the whole photo visible. To crop landscapes while keeping single portraits
+intact, set **Single portrait framing** to **Show full image**. The default,
+**Follow photo framing**, uses the display mode for single portraits.
+Running USB setup again uses the frame's saved
 framing unless you pick a different option or import a backup with framing settings.
 Set **Portrait pair framing** to **Fill each half** to crop both portraits
 independently of single-photo framing. **Fit both full photos** keeps both

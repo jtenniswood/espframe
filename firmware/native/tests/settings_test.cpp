@@ -14,6 +14,7 @@
 #include "stock_settings.h"
 
 #include <cassert>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <memory>
@@ -160,10 +161,73 @@ void nvs_close(nvs_handle_t handle) {
   staged_blobs.clear();
 }
 
+void test_clock_timezones() {
+  using namespace espframe::native;
+  using Json = std::unique_ptr<cJSON, decltype(&cJSON_Delete)>;
+  using Text = std::unique_ptr<char, decltype(&cJSON_free)>;
+
+  // Use the original copying serializer as the wire-format reference.
+  const Json original(cJSON_CreateObject(), cJSON_Delete);
+  auto *copied = cJSON_AddObjectToObject(original.get(), "clock_timezones");
+  assert(copied);
+  for (const auto &zone : clock_zones())
+    assert(cJSON_AddStringToObject(copied, zone.option, zone.label));
+  const Text expected(cJSON_PrintUnformatted(original.get()), cJSON_free);
+  assert(expected);
+
+  static size_t calls{}, fail_at{}, live{};
+  cJSON_Hooks hooks{
+      [](size_t size) -> void * {
+        if (++calls == fail_at)
+          return nullptr;
+        auto *ptr = std::malloc(size);
+        assert(ptr);
+        ++live;
+        return ptr;
+      },
+      [](void *ptr) {
+        if (ptr)
+          --live;
+        std::free(ptr);
+      }};
+  cJSON_InitHooks(&hooks);
+  const auto serialize = []() -> Text {
+    const Json response(cJSON_CreateObject(), cJSON_Delete);
+    if (!response || !add_clock_timezones(response.get())) {
+      assert(!response || !response->child);
+      return Text(nullptr, cJSON_free);
+    }
+    // Just the response, the catalogue object, and one node per zone.
+    assert(calls == clock_zones().size() + 2);
+    const auto *zones = cJSON_GetObjectItemCaseSensitive(response.get(), "clock_timezones");
+    assert(cJSON_IsObject(zones));
+    const auto *label = zones->child;
+    for (const auto &zone : clock_zones()) {
+      assert(label && label->string == zone.option && cJSON_GetStringValue(label) == zone.label);
+      label = label->next;
+    }
+    assert(!label);
+    return Text(cJSON_PrintUnformatted(response.get()), cJSON_free);
+  };
+  {
+    const auto actual = serialize();
+    assert(actual && std::strcmp(expected.get(), actual.get()) == 0);
+  }
+  assert(!live);
+  const auto total = calls;
+  for (fail_at = 1; fail_at <= total; ++fail_at) {
+    calls = 0;
+    assert(!serialize());
+    assert(calls == fail_at && !live);
+  }
+  cJSON_InitHooks(nullptr);
+}
+
 void assert_new_setup_preferences(const espframe::native::Settings &settings) {
   using namespace espframe::native;
   assert(settings.portrait_pairing && settings.portrait_pairs_only && settings.portrait_pairing_days() == 2);
   assert(settings.pair_framing == PairFraming::FollowPhotos && settings.pair_divider == PairDivider::Black);
+  assert(settings.single_portrait_framing == SinglePortraitFraming::FollowPhotos);
   assert(settings.photo_orientation == PhotoOrientation::Any && settings.display_mode == DisplayMode::Fill);
   assert(settings.transition == "Cross Fade" && settings.transition_speed == "Fast");
   assert(!settings.metadata.show_location && !settings.metadata.show_date && !settings.clock.show);
@@ -186,10 +250,14 @@ void verify_setup_preferences() {
   assert_new_setup_preferences(settings);
 
   assert(Settings::save(R"({"immich_url":"http://photos.test","immich_key":"next-key","display_mode":"Fit",
+      "single_portrait_framing":"Fit",
       "portrait_pair_framing":"Fill","portrait_pairs_only":false,"portrait_pairing_range":"Same Day",
       "brightness_day":80,"show_clock":true,"photo_metadata_date_enabled":true,"warm_tone_override":false})"));
   assert(Settings::save(reuse_wifi));
   assert(settings.read() && settings.display_mode == DisplayMode::Fit && settings.pair_display_mode() == DisplayMode::Fill);
+  assert(settings.single_portrait_framing == SinglePortraitFraming::Fit);
+  assert(settings.prepared_mode(false, PhotoOrientation::Any) == PreparedMode::Fit);
+  assert(settings.prepared_mode(true, PhotoOrientation::Portrait) == PreparedMode::Fill);
   assert(!settings.portrait_pairs_only && settings.portrait_pairing_days() == 0);
   assert(settings.brightness_day == 80 && settings.brightness_night == 70);
   assert(settings.clock.show && settings.metadata.show_date && !settings.tone.night_override);
@@ -199,6 +267,7 @@ void verify_setup_preferences() {
                                 "immich_key":"legacy-key"})"}};
   assert(Settings::save(reuse_wifi));
   assert(settings.read() && settings.display_mode == DisplayMode::Fit);
+  assert(settings.single_portrait_framing == SinglePortraitFraming::FollowPhotos);
   assert(!settings.portrait_pairs_only && !settings.brightness_night && settings.brightness_day == 64);
   assert(settings.metadata.show_date && !settings.tone.night_enabled);
 
@@ -641,6 +710,7 @@ int main() {
   using espframe::native::ResetMode;
   using espframe::native::update_configuration;
   using Json = std::unique_ptr<cJSON, decltype(&cJSON_Delete)>;
+  test_clock_timezones();
   const Json capabilities(configuration_capabilities(), cJSON_Delete);
   assert(capabilities && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(capabilities.get(), "configuration_write")));
   assert(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(capabilities.get(), "legacy_entity_api")));
@@ -1023,15 +1093,62 @@ int main() {
   assert(Settings::save(R"({"immich_url":"http://fresh.test","immich_key":"fresh-key","web_password":"new-settings",
       "display_mode":"Fit"})"));
   assert(current.read() && current.pair_divider == espframe::native::PairDivider::White);
+  assert(current.metadata.location_style == espframe::native::PhotoMetadataSettings::LocationFormat::CityAndCountry);
+  const auto before_location = espframe::native::photo_source_revision.load();
+  const auto before_location_selection = espframe::native::photo_selection_revision.load();
+  const auto city_location = update_configuration(R"({"values":{"photo_metadata_location_format":"City"}})");
+  assert(!city_location.error && !city_location.restart_required);
+  assert(espframe::native::photo_source_revision.load() == before_location + 1);
+  assert(espframe::native::photo_selection_revision.load() == before_location_selection);
+  const auto location_feed = Settings::take_live_photo_feed(before_location + 1);
+  assert(location_feed && location_feed->metadata.location_style == espframe::native::PhotoMetadataSettings::LocationFormat::City);
+  assert(current.read() &&
+         current.metadata.location_style == espframe::native::PhotoMetadataSettings::LocationFormat::City);
+  const std::unique_ptr<cJSON, decltype(&cJSON_Delete)> location_snapshot(configuration_snapshot(current), cJSON_Delete);
+  const auto *location_values = cJSON_GetObjectItemCaseSensitive(location_snapshot.get(), "values");
+  assert(std::string_view{cJSON_GetStringValue(
+             cJSON_GetObjectItemCaseSensitive(location_values, "photo_metadata_location_format"))} == "City");
+  assert(Settings::save(R"({"immich_url":"http://fresh.test","immich_key":"fresh-key","web_password":"new-settings",
+      "display_mode":"Fit"})"));
+  assert(current.read() &&
+         current.metadata.location_style == espframe::native::PhotoMetadataSettings::LocationFormat::City);
+  const auto prior_location = stored;
+  assert(update_configuration(R"({"values":{"photo_metadata_location_format":"Region"}})").error);
+  assert(update_configuration(R"({"values":{"photo_metadata_location_format":1}})").error);
+  assert(stored == prior_location);
+  assert(!update_configuration(R"({"values":{"photo_metadata_location_format":"Country"}})").error);
+  assert(current.read() &&
+         current.metadata.location_style == espframe::native::PhotoMetadataSettings::LocationFormat::Country);
+  assert(!update_configuration(R"({"values":{"photo_metadata_location_format":"City, Country"}})").error);
   const auto prior_framing = stored;
   assert(update_configuration(R"({"values":{"portrait_pair_divider":"Grey"}})").error);
   assert(stored == prior_framing);
   assert(update_configuration(R"({"values":{"portrait_pair_framing":"Stretch"}})").error);
+  assert(update_configuration(R"({"values":{"single_portrait_framing":"Fill"}})").error);
+  assert(update_configuration(R"({"values":{"single_portrait_framing":true}})").error);
   assert(stored == prior_framing);
   assert(!update_configuration(R"({"values":{"display_mode":"Fill","portrait_pair_framing":"Fit"}})").error);
   assert(current.read() && current.display_mode == DisplayMode::Fill && current.pair_display_mode() == DisplayMode::Fit);
+  using espframe::native::PreparedMode;
+  using espframe::native::SinglePortraitFraming;
+  assert(current.prepared_mode(false, PhotoOrientation::Any) == PreparedMode::FillFrame);
+  assert(current.prepared_mode(false, PhotoOrientation::Landscape) == PreparedMode::Fill);
+  const auto before_single = espframe::native::photo_source_revision.load();
+  const auto selection = espframe::native::photo_selection_revision.load();
+  const auto single = update_configuration(R"({"values":{"single_portrait_framing":"Fit"}})");
+  assert(!single.error && !single.restart_required && espframe::native::photo_source_revision.load() == before_single + 1);
+  assert(espframe::native::photo_selection_revision.load() == selection);
+  assert(current.read() && current.single_portrait_framing == SinglePortraitFraming::Fit);
+  assert(current.display_mode == DisplayMode::Fill && current.prepared_mode(true, PhotoOrientation::Any) == PreparedMode::Fit);
+  assert(current.prepared_mode(false, PhotoOrientation::Any) == PreparedMode::Fill);
+  assert(current.prepared_mode(false, PhotoOrientation::Portrait) == PreparedMode::Fill);
+  const Json single_snapshot(configuration_snapshot(current), cJSON_Delete);
+  assert(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(
+      cJSON_GetObjectItemCaseSensitive(single_snapshot.get(), "values"), "single_portrait_framing")) == std::string_view("Fit"));
   assert(!update_configuration(R"({"values":{"portrait_pair_framing":"Follow photo framing"}})").error);
   assert(current.read() && current.pair_display_mode() == DisplayMode::Fill);
+  assert(!update_configuration(R"({"values":{"single_portrait_framing":"Follow photo framing"}})").error);
+  assert(current.read() && current.single_portrait_framing == SinglePortraitFraming::FollowPhotos);
   const Json named_snapshot(configuration_snapshot(current), cJSON_Delete);
   assert(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(
       cJSON_GetObjectItemCaseSensitive(named_snapshot.get(), "values"), "frame_name")) == std::string_view(named.name));

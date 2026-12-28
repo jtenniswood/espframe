@@ -2,11 +2,12 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
+import { pack } from './pack_admin_fixture.mjs'
 
 const read = path => readFile(new URL(path, import.meta.url), 'utf8')
 const [html, app, style, nativeStyle] = await Promise.all([
   read('../main/web/native_settings.html'),
-  read('../main/web/shared_settings.js'),
+  pack('web/shared_settings.js'),
   read('../../../docs/public/webserver/style.css'),
   read('../main/web/native_settings.css'),
 ])
@@ -51,6 +52,7 @@ const testScript = `
       'Pairing range was not shown')
     check(field('portrait_pair_framing').value === 'Follow photo framing' && !field('portrait_pair_framing').disabled,
       'Portrait pair framing was not shown')
+    check(field('single_portrait_framing').value === 'Follow photo framing', 'Single portrait framing was not shown')
     check(save.disabled, 'A clean form allows saving')
     check(getComputedStyle(document.body).getPropertyValue('--bg').trim(), 'Shared styles did not load')
     check(getComputedStyle(save.parentElement).position === 'sticky', 'Save controls are not kept in view')
@@ -92,6 +94,8 @@ const testScript = `
       'Turning off pairing lost the saved paired-portrait setting')
     check(field('portrait_pairing_range').disabled, 'Pairing range is editable while pairing is off')
     check(field('portrait_pair_framing').disabled, 'Pair framing is editable while pairing is off')
+    check(!field('single_portrait_framing').disabled, 'Single portrait framing requires pairing')
+    edit('single_portrait_framing', 'Fit')
     form.requestSubmit()
     const reconnect = await waitFor(() => form.querySelector('a[href*="salon-t-129a.local"]'))
     check(new URL(reconnect.href).hostname === 'salon-t-129a.local', 'Wrong reconnect hostname')
@@ -113,6 +117,9 @@ const testScript = `
     const reloadedPairsOnly = reloaded.elements.namedItem('portrait_pairs_only')
     const reloadedRange = reloaded.elements.namedItem('portrait_pairing_range')
     const reloadedFraming = reloaded.elements.namedItem('portrait_pair_framing')
+    const single = reloaded.elements.namedItem('single_portrait_framing')
+    check(!single.disabled && single.selectedOptions[0].textContent === 'Show full image',
+      'Single portrait framing did not survive the restart with pairing off')
     check(!reloadedPairing.checked && reloadedPairsOnly.checked && reloadedPairsOnly.disabled,
       'Reconnection lost the inactive paired-portrait state')
     reloadedPairing.click()
@@ -164,6 +171,7 @@ const snapshot = {
     warm_tone_override: false,
     brightness_night: 48, screen_rotation: '180', show_clock: false, timezone: 'Europe/London (GMT+0)',
     portrait_pairing: true, portrait_pairs_only: false, portrait_pairing_range: 'Within 2 Days',
+    single_portrait_framing: 'Follow photo framing',
     portrait_pair_framing: 'Follow photo framing',
     photo_orientation: 'Portrait Only',
     transition: 'Cross Fade', transition_speed: 'Fast',
@@ -233,6 +241,7 @@ const server = createServer(async (request, response) => {
   const json = (status, value) => response.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(value))
   if (request.url in assets) {
     const [type, body] = assets[request.url]
+    if (request.url === '/espframe/app.js') response.setHeader('Content-Encoding', 'gzip')
     response.writeHead(200, {
       'Content-Type': type,
       'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'; form-action 'none'",
@@ -321,7 +330,7 @@ try {
         photo_orientation: 'Landscape Only',
         transition: 'Fade to Black', transition_speed: 'Slow',
         portrait_pairing: false, portrait_pairs_only: true, portrait_pairing_range: 'Within 1 Day',
-        portrait_pair_framing: 'Fill',
+        single_portrait_framing: 'Fit', portrait_pair_framing: 'Fill',
         prepared_slide_url: 'https://new-prepare.test', prepared_slide_token: 'service-token-for-browser-regression-test',
       },
     },
