@@ -61,6 +61,11 @@ text_sensor:
     id: immich_server_version
     internal: true
     update_interval: never
+    on_value:
+      then:
+        - lambda: |-
+            id(espframe_core).set_immich_filter_support(x != "Unknown",
+              id(immich_request_state).api_generation == ImmichApiGeneration::V32_STRUCTURED);
 
   - platform: template
     name: "Immich: Filter Capabilities"
@@ -166,6 +171,7 @@ script:
       - lambda: |-
           id(immich_fetch_started) = false;
           id(immich_request_state).reset();
+          id(immich_server_version).publish_state("Unknown");
           id(immich_candidate_pool).clear();
           id(espframe_core).slideshow().reset_state();
           id(last_photo_displayed_ms) = 0;

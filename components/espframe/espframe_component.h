@@ -86,6 +86,10 @@ class EspFrameComponent : public Component, public ConfigurationUpdateScheduler 
     this->immich_album_api_.set_connection(url, key, verify_ssl);
   }
 
+  void set_immich_filter_support(bool known, bool structured) {
+    this->configuration_api_.set_immich_filter_support(known, structured);
+  }
+
   void set_firmware_update_in_progress(bool value) { this->reset_.set_firmware_update_in_progress(value); }
   bool clear_factory_wifi_reset() { return this->reset_.clear_factory_wifi_reset(); }
 

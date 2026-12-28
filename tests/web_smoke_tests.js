@@ -230,6 +230,8 @@ const scenarios = [
     name: "filter-compatibility-" + version.toLowerCase().replace(/\./g, "-"),
     configured: true, width: 1280, height: 900, filterCompatibilityVersion: version
   })),
+  { name: "filter-compatibility-structured-snapshot", configured: true, width: 1280, height: 900,
+    filterCompatibilityVersion: "Unknown", structuredSnapshot: true },
   { name: "firmware-native-migration", configured: true, width: 1280, height: 900,
     installedFirmwareVersion: "v1.18.1", nativeMigrationTarget: "v2.0.0" },
   { name: "firmware-main-install", configured: true, width: 1280, height: 900 },
@@ -505,6 +507,7 @@ function browserScriptForScenario(scenario) {
         if (key === "api_key" || key === "wireguard_private_key") return;
         if (Object.prototype.hasOwnProperty.call(endpointValues, name)) values[key] = endpointValues[name];
       });
+      if (${JSON.stringify(!!scenario.structuredSnapshot)}) values.immich_filter_support = "structured";
       return values;
     }
 
@@ -2039,7 +2042,12 @@ function smokeAssertionsForScenario(scenario) {
           await waitFor(() => pageText().indexOf("Filters") !== -1, 8000, "photo filters");
           await new Promise((resolve) => setTimeout(resolve, 300));
           expandCard("Filters");
-          const structured = ${JSON.stringify(scenario.filterCompatibilityVersion === "3.2.0")};
+          const structured = ${JSON.stringify(scenario.filterCompatibilityVersion === "3.2.0" || !!scenario.structuredSnapshot)};
+          const albumGroup = fieldByLabel("Selected Albums").closest(".filter-group-details");
+          const albumExclusions = albumGroup.querySelector(".filter-exclusions");
+          const exclusionPicker = Array.from(albumExclusions.querySelectorAll("button"))
+            .some((button) => button.textContent === "Browse Immich albums");
+          if (exclusionPicker !== structured) throw new Error("The exclusion picker did not match the frame capability");
           for (const label of ["Albums", "Tags"]) {
             const toggle = toggleByText("Filter by " + label);
             if ((toggle.getAttribute("aria-disabled") === "true") !== !structured) {

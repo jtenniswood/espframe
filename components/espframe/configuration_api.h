@@ -74,6 +74,10 @@ class ConfigurationApiHandler final : public AsyncWebHandler {
     return !field.secret && write_field_value_(values, field);
   }
 
+  void set_immich_filter_support(bool known, bool structured) {
+    this->immich_filter_support_ = known ? (structured ? "structured" : "legacy") : "unknown";
+  }
+
  protected:
   enum class PendingDomain : uint8_t { SELECT, NUMBER, SWITCH, TEXT };
 
@@ -153,6 +157,7 @@ class ConfigurationApiHandler final : public AsyncWebHandler {
       secrets[field.key] = this->secret_configured_(field);
     }
     JsonObject values = root["values"].to<JsonObject>();
+    values["immich_filter_support"] = this->immich_filter_support_.load();
     JsonArray unavailable = root["unavailable"].to<JsonArray>();
     for (const auto &field : contract::CONFIGURATION_FIELDS) {
       if (!this->write_field_value_(values, field)) unavailable.add(field.key);
@@ -457,6 +462,7 @@ class ConfigurationApiHandler final : public AsyncWebHandler {
 
   ConfigurationUpdateScheduler *scheduler_;
   ResetCoordinator *reset_;
+  std::atomic<const char *> immich_filter_support_{"unknown"};
   std::atomic<bool> update_pending_{false};
 };
 
