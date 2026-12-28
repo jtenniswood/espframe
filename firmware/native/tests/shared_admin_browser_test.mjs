@@ -140,6 +140,7 @@ const snapshot = {
     photo_metadata_date_enabled: true,
     photo_metadata_location_enabled: true,
     photo_metadata_location_format: 'City, Country',
+    photo_metadata_album_enabled: false,
     photo_metadata_date_format: 'Date Taken',
     photo_metadata_date_taken_format: '1 January, 2026',
     show_clock: true,
@@ -204,7 +205,7 @@ const browserTest = String.raw`
         transfer.items.add(new File([JSON.stringify({
           version: 3,
           connection: { immich_url: 'backup-photos.test', api_key: 'ignore-test-key' },
-          photos: { single_portrait_framing: 'Follow photo framing', portrait_pair_framing: 'Fit', photo_order: 'Random' },
+          photos: { single_portrait_framing: 'Follow photo framing', portrait_pair_framing: 'Fit', show_album: true, photo_order: 'Random' },
           metadata,
           frequency: { interval: '47 seconds' },
           screen: { brightness_day: 77, schedule_wake_timeout: 83, text_shadow_strength: 50 },
@@ -220,6 +221,7 @@ const browserTest = String.raw`
           !await savedValue('photo_order', 'Random') ||
           !await savedValue('photo_metadata_location_format', 'Country') ||
           !await savedValue('single_portrait_framing', 'Follow photo framing') ||
+          !await savedValue('photo_metadata_album_enabled', true) ||
           !await savedValue('portrait_pair_framing', 'Fit') || !await savedValue('c6_auto_update', true) ||
           !await savedValue('interval', '47 seconds') || !await savedValue('brightness_day', 77) ||
           !await savedValue('schedule_wake_timeout', 83) || !await savedValue('text_shadow_level', 35)) {
@@ -631,6 +633,7 @@ const browserTest = String.raw`
     await until(() => exported, 'the exported backup')
     const backup = JSON.parse(await exported)
     if (backup.version !== 3 || backup.photos.single_portrait_framing !== 'Fit' || backup.photos.portrait_pair_framing !== 'Fill' ||
+        backup.photos.show_album !== false ||
         backup.photos.photo_order !== 'Cycle through all photos' || backup.photos.album_order !== 'Album list order' ||
         backup.photos.portrait_pair_divider !== 'White' || backup.screen.text_shadow_level !== 0 ||
         JSON.stringify(backup).includes('"diagnostics_enabled"') ||
@@ -813,6 +816,8 @@ const browserTest = String.raw`
     tab('Immich').click()
     setting(openCard('Display'), 'Show Clock').click()
     await until(() => savedValue('show_clock', false), 'showing and hiding the clock')
+    setting(openCard('Display'), 'Album').click()
+    await until(() => savedValue('photo_metadata_album_enabled', true), 'showing album names')
     tab('Device').click()
     const clock = openCard('Clock')
     const zone = 'Asia/Tokyo (GMT+9)'
@@ -1171,10 +1176,11 @@ try {
     { screen_rotation: '90', portrait_pairing: false },
     { developer_features_enabled: false, screen_rotation: '0' },
     { show_clock: false },
+    { photo_metadata_album_enabled: true },
     { timezone: 'Asia/Tokyo (GMT+9)' },
     { ntp_server_2: 'time.example.test' },
   ].map(values => ({ api_version: 1, reset_epoch: 2, values })))
-  const restored = { immich_url: 'https://backup-photos.test/api', brightness_day: 77,
+  const restored = { immich_url: 'https://backup-photos.test/api', brightness_day: 77, photo_metadata_album_enabled: true,
     interval: '47 seconds', schedule_wake_timeout: 83, single_portrait_framing: 'Follow photo framing',
     portrait_pair_framing: 'Fit', photo_order: 'Random', c6_auto_update: true, text_shadow_level: 35 }
   assert.deepEqual(writes.slice(-3), [

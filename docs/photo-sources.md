@@ -14,6 +14,7 @@ Open the device web UI at `http://<device-ip>/` and use **Filters**. Start with 
 | **Memories Window** | `±2 Days` | `Same Day`, `±1 Day`, `±2 Days`, `±3 Days`, or `±7 Days` | When Memories is enabled, search this calendar-day window across prior years. |
 | **Fallback to All Photos** | On | Toggle | When Memories has no result or fails, show an unfiltered All Photos result. |
 | **Filter by Albums** | False | Toggle | Enable filtering by any selected album while preserving the list when disabled. |
+| **Shared Albums Only** | False | Toggle | Ignore the Album IDs list and show photos from every album shared with you on the Immich server, still honoring Excluded Album IDs. Avoids the 255-character Album IDs limit for servers with many shared albums. |
 | **Filter by People** | False | Toggle | Enable filtering by any selected person while preserving the list when disabled. |
 | **Filter by Tags** | False | Toggle | Enable filtering by any selected tag while preserving the list when disabled. |
 | **Filter by Favorites** | False | Toggle | Enable favorite filtering while preserving the selected favorite mode when disabled. |
@@ -197,6 +198,7 @@ Use **Metadata** in the **Immich** section of the web UI to control the photo in
 |---------|---------|-------------|
 | **Location** | On | Shows the photo location when Immich has location data for the image. |
 | **Date** | On | Shows the photo date. |
+| **Album** | Off | Shows the name of the album (from your selected Album filter) that the current photo belongs to. Requires an extra Immich API request per photo, so it defaults off. |
 | **Date Format** | Date Taken | Choose whether the date uses the photo's taken date or a relative age. |
 | **Date Taken Format** | `1 January, 2026` | Choose the display style used when **Date Format** is set to **Date Taken**. |
 <!-- ESPFRAME:SETTINGS_TABLE metadata END -->

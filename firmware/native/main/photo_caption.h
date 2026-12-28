@@ -26,6 +26,7 @@ struct PhotoCaptionLine {
 struct PhotoCaption {
   PhotoCaptionLine location;
   PhotoCaptionLine date;
+  PhotoCaptionLine album;
 
   int band_rows() const;
   bool fits_beside_clock(ScreenRotation rotation) const;

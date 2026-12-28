@@ -1,7 +1,7 @@
   var syncMemoryFilterUi = function () {};
 
   function hasConfiguredPhotoFilters() {
-    return ["date_filter_enabled", "albums_enabled", "people_enabled", "tags_enabled",
+    return ["date_filter_enabled", "albums_enabled", "shared_albums_only", "people_enabled", "tags_enabled",
       "favorites_enabled", "rating_enabled", "location_enabled"].some(function (key) {
         return !!S[key];
       });
@@ -772,6 +772,7 @@
 
     function addGroup(label, enabledKey, idKey, labelKey, noun, options) {
       var details = el("div", "filter-group-details filter-lists");
+      var canUseSharedAlbums = options.sharedAlbumsOnly && hasWritableSetting("shared_albums_only");
       var row = toggleSettingRow({
         label: "Filter by " + label, value: !!S[enabledKey],
         getValue: function () { return !!S[enabledKey]; },
@@ -790,10 +791,28 @@
         row.toggle.setAttribute("tabindex", blocked ? "-1" : "0");
         row.toggle.style.opacity = blocked ? ".35" : "";
         compatibilityHint.style.display = blocked ? "" : "none";
-        details.style.display = S[enabledKey] || hasUnsupportedExclusions ? "" : "none";
+        details.style.display = S[enabledKey] || hasUnsupportedExclusions ||
+          (canUseSharedAlbums && S.shared_albums_only) ? "" : "none";
       }
       compatibilityUpdates.push(updateGroupCompatibility);
       body.appendChild(row.field);
+      var sharedAlbumsHint: HTMLElement = null;
+      if (canUseSharedAlbums) {
+        var sharedRow = toggleSettingRow({
+          label: "Shared Albums Only", value: !!S.shared_albums_only,
+          getValue: function () { return !!S.shared_albums_only; },
+          setValue: function (value) { S.shared_albums_only = value; },
+          onChange: function (value) {
+            applySetting("shared_albums_only", value);
+            updateGroupCompatibility();
+            updateSharedAlbumsUi();
+          }
+        });
+        body.appendChild(sharedRow.field);
+        sharedAlbumsHint = el("div", "setting-hint compatibility-disabled");
+        sharedAlbumsHint.textContent = "Shared albums replace the manual list while this setting is on.";
+        details.insertBefore(sharedAlbumsHint, details.firstChild);
+      }
       var inclusionParent: HTMLElement = details;
       if (options && options.includedPanel) {
         var included = document.createElement("details");
@@ -823,6 +842,14 @@
         }
       });
       inclusionParent.appendChild(editor.field);
+      function updateSharedAlbumsUi() {
+        if (!sharedAlbumsHint) return;
+        var active = !!S.shared_albums_only;
+        sharedAlbumsHint.style.display = active ? "" : "none";
+        inclusionParent.style.opacity = active ? ".4" : "";
+        inclusionParent.inert = active;
+      }
+      updateSharedAlbumsUi();
       var matchingKey = noun + "_matching";
       if (String(S[matchingKey] || "").indexOf("All selected") === 0) {
         inclusionParent.appendChild(addSelect("Matching " + label, matchingKey, !supportsStructured,
@@ -850,7 +877,8 @@
     }
 
     addGroup("Albums", "albums_enabled", "album_ids", "album_labels", "album", {
-      order: true, excludedIdKey: "excluded_album_ids", excludedLabelKey: "excluded_album_labels", includedPanel: true, showInclusionHint: false
+      order: true, excludedIdKey: "excluded_album_ids", excludedLabelKey: "excluded_album_labels", includedPanel: true, showInclusionHint: false,
+      sharedAlbumsOnly: true
     });
     addGroup("People", "people_enabled", "person_ids", "person_labels", "person", {
       excludedIdKey: "excluded_person_ids", excludedLabelKey: "excluded_person_labels", includedPanel: true, showInclusionHint: false
@@ -1464,7 +1492,8 @@
 
   function makeMetadataCard() {
     function displayIsActive() {
-      return S.show_clock || S.photo_metadata_date_enabled || S.photo_metadata_location_enabled;
+      return S.show_clock || S.photo_metadata_date_enabled || S.photo_metadata_location_enabled ||
+        (hasWritableSetting("photo_metadata_album_enabled") && S.photo_metadata_album_enabled);
     }
     var displayBadge = makeBadge(displayIsActive());
     var displayBody = el("div");
@@ -1543,6 +1572,18 @@
     }
     displayBody.appendChild(fMetadataDate);
     displayBody.appendChild(metadataDateDetails);
+    if (hasWritableSetting("photo_metadata_album_enabled")) {
+      displayBody.appendChild(toggleSettingRow({
+        label: "Album",
+        value: S.photo_metadata_album_enabled,
+        getValue: function () { return S.photo_metadata_album_enabled; },
+        setValue: function (value) { S.photo_metadata_album_enabled = value; },
+        onChange: function () {
+          refreshMetadataDetails();
+          saveSetting("photo_metadata_album_enabled", S.photo_metadata_album_enabled);
+        }
+      }).field);
+    }
     nativeAdminOnly: if (nativeSettings.has("text_shadow_level")) {
       metadataDateDetails.classList.add("field");
       displayBody.appendChild(rangeSettingField("Text Shadow", "text_shadow_level", {

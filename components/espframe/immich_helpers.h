@@ -3,6 +3,7 @@
 #include "esp_random.h"
 #include "immich_filter_config.h"
 #include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -141,7 +142,10 @@ inline bool immich_filter_location_is_valid(const ImmichFilterConfig &config) {
 }
 
 inline bool immich_filter_has_required_ids(const ImmichFilterConfig &config) {
-  if (config.albums_enabled && !has_valid_uuid(config.album_ids) &&
+  // Shared albums always require an inclusion list. An exclusion-only search
+  // would otherwise display unshared and unfiled photos.
+  if (config.shared_albums_only && !has_valid_uuid(config.album_ids)) return false;
+  if (config.albums_enabled && !config.shared_albums_only && !has_valid_uuid(config.album_ids) &&
       !has_valid_uuid(config.excluded_album_ids)) return false;
   if (config.people_enabled && !has_valid_uuid(config.person_ids) &&
       !has_valid_uuid(config.excluded_person_ids)) return false;
@@ -1086,6 +1090,36 @@ inline std::vector<std::string> split_valid_uuid_csv(const std::string &csv) {
   return valid;
 }
 
+// Both JSON parsers visit albums in Immich's response order. Stop when the
+// next name no longer fits the native caption line, including its separator.
+inline bool append_immich_album_name(std::string &caption, std::string_view selected_ids,
+                                     const char *id, const char *name) {
+  constexpr size_t max_caption_bytes = 130;
+  if (!id || !name || !is_valid_immich_uuid(id)) return true;
+  const std::string_view album_id(id);
+  while (!selected_ids.empty()) {
+    const auto selected = next_uuid_field(selected_ids);
+    if (!std::equal(selected.begin(), selected.end(), album_id.begin(), album_id.end(),
+                    [](unsigned char a, unsigned char b) { return std::tolower(a) == std::tolower(b); }))
+      continue;
+
+    std::string_view text(name);
+    const auto first = text.find_first_not_of(" \t\r\n");
+    if (first == text.npos) return true;
+    text = text.substr(first, text.find_last_not_of(" \t\r\n") - first + 1);
+    const size_t offset = caption.size() + (caption.empty() ? 0 : 2);
+    if (offset >= max_caption_bytes) return false;
+    size_t length = std::min(text.size(), max_caption_bytes - offset);
+    // Back up over UTF-8 continuation bytes before taking a partial name.
+    while (length && length < text.size() && (text[length] & 0xc0) == 0x80) --length;
+    if (!length) return false;
+    if (!caption.empty()) caption += ", ";
+    caption.append(text.data(), length);
+    return length == text.size() && caption.size() < max_caption_bytes;
+  }
+  return true;
+}
+
 inline bool immich_filter_branch_requires_tag_scope_resolution(
     const ImmichFilterConfig &config, const ImmichFilterBranch &branch,
     ImmichApiGeneration generation) {
@@ -1689,6 +1723,53 @@ inline std::string immich_asset_filter_scope(const std::string &body,
     return matching_scope(asset);
   }
   return "";
+}
+
+// Extracts the comma-joined IDs of every album in a GET /api/albums response
+// for the "Shared Albums Only" filter mode. It is used against an
+// `?isShared=true` request, so every returned album already qualifies and there
+// is no per-album flag to check. (The `shared` field of the plain list
+// endpoint is computed from album_user/shared_link rows that endpoint does not
+// always load, so it can read false for a genuinely shared album.)
+// `ok` distinguishes "parsed fine, here are zero or more IDs" from "could not
+// parse this response" (for example a truncated body). The caller must only
+// replace its cached list when ok is true, otherwise one bad response wipes a
+// previously good list.
+inline std::string build_album_id_csv(const std::string &body, bool *ok = nullptr) {
+  if (ok != nullptr) *ok = false;
+  auto doc = esphome::json::parse_json(body);
+  if (doc.isNull()) return "";
+  JsonArray albums = doc.as<JsonArray>();
+  if (albums.isNull()) return "";
+  if (ok != nullptr) *ok = true;
+
+  std::string result;
+  for (size_t i = 0; i < albums.size(); i++) {
+    JsonObject album = albums[i].as<JsonObject>();
+    if (album.isNull() || !album["id"].is<const char *>()) continue;
+    const auto id = album["id"].as<std::string>();
+    if (is_valid_immich_uuid(id)) append_csv_value(result, id);
+  }
+  return result;
+}
+
+// GET /api/albums?assetId={id} returns all memberships, including albums
+// outside the current filter. Only show names from the selected albums.
+inline std::string parse_immich_albums_response(const std::string &body,
+                                               const std::string &configured_album_ids) {
+  if (configured_album_ids.empty()) return "";
+  auto doc = esphome::json::parse_json(body);
+  if (doc.isNull()) return "";
+  JsonArray albums = doc.as<JsonArray>();
+  if (albums.isNull()) return "";
+
+  std::string result;
+  for (JsonObject album : albums) {
+    if (!append_immich_album_name(result, configured_album_ids, album["id"].as<const char *>(),
+                                  album["albumName"].as<const char *>()))
+      break;
+  }
+  return result;
 }
 
 inline size_t append_immich_asset_candidates(

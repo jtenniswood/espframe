@@ -87,11 +87,27 @@ bool OfflineAlbumSync::start(const OfflineScope &scope, const PhotoSource &sourc
   this->matching_photos_ = 0;
   this->downloaded_bytes_ = 0;
   this->estimate_pending_ = !this->catalog_.has_snapshot() && source.mode != PhotoSourceMode::Memories;
+  this->shared_albums_pending_ = source.mode == PhotoSourceMode::Custom && this->filters_.criteria.shared_albums_only;
   this->listing_started_ = false;
   this->running_ = true;
   if (this->observer_.started)
     this->observer_.started(this->observer_.context);
   return true;
+}
+
+Result OfflineAlbumSync::resolve_shared_albums_(std::span<uint8_t> work) {
+  size_t received{};
+  const auto status = this->http_.read(this->url_ + "/albums?isShared=true", this->key_.c_str(), {}, work, received);
+  if (status != 200)
+    return request_failed(status);
+  auto ids = parse_shared_album_ids({reinterpret_cast<const char *>(work.data()), received});
+  if (!ids)
+    return Result::Retry;
+  if (ids->empty())
+    return Result::Complete;
+  apply_shared_album_ids(this->filters_, std::move(*ids));
+  this->shared_albums_pending_ = false;
+  return Result::Progress;
 }
 
 Result OfflineAlbumSync::check_api_(std::span<uint8_t> work) {
@@ -456,7 +472,9 @@ Result OfflineAlbumSync::step(std::span<uint8_t> work, uint32_t completed_minute
   Result result;
   if (this->interrupted_)
     return Result::Paused;
-  if (this->api_ == ImmichSearchApi::Unknown) {
+  if (this->shared_albums_pending_) {
+    result = this->resolve_shared_albums_(work);
+  } else if (this->api_ == ImmichSearchApi::Unknown) {
     result = this->check_api_(work);
   } else if (this->estimate_pending_) {
     result = this->count_matches_(work);

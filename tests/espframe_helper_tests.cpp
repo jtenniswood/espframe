@@ -344,6 +344,20 @@ static void test_p4_jpeg_accelerator_helpers() {
       baseline_info, esphome::remote_image::P4_JPEG_MAX_INPUT_BYTES + 1));
 }
 
+static void test_shared_album_filter_requires_inclusion() {
+  ImmichFilterConfig config;
+  config.albums_enabled = true;
+  config.excluded_album_ids = "22222222-2222-4222-8222-222222222222";
+  assert(immich_filter_has_required_ids(config));
+
+  config.shared_albums_only = true;
+  assert(!immich_filter_has_required_ids(config));
+  config.album_ids = "not-a-uuid";
+  assert(!immich_filter_has_required_ids(config));
+  config.album_ids = "11111111-1111-4111-8111-111111111111";
+  assert(immich_filter_has_required_ids(config));
+}
+
 static void test_immich_body_helpers() {
   ImmichDateRange range = resolve_immich_date_filter(
       true, "Relative Range", 1, "Months", true, 2026, 3, 31, "", "");
@@ -1608,6 +1622,9 @@ static void test_slideshow_component_previous_flow() {
   previous.datetime = "2026-04-20T10:00:00";
   previous.companion_url = "https://example.test/previous-companion";
   previous.filter_album_ids = "album-123";
+  previous.filter_display_album_ids = "album-123,album-789";
+  previous.album = "Holiday, Family";
+  previous.album_lookup_complete = true;
   previous.filter_tag_ids = "tag-456";
   previous.is_portrait = true;
   previous.valid = true;
@@ -1637,6 +1654,9 @@ static void test_slideshow_component_previous_flow() {
   assert(slot2.datetime == "2026-04-20T10:00:00");
   assert(slot2.companion_url == "https://example.test/previous-companion");
   assert(slot2.filter_album_ids == "album-123");
+  assert(slot2.filter_display_album_ids == "album-123,album-789");
+  assert(slot2.album == "Holiday, Family");
+  assert(slot2.album_lookup_complete);
   assert(slot2.filter_person_ids.empty());
   assert(slot2.filter_tag_ids == "tag-456");
   assert(flags.fetch_in_flight[2]);
@@ -2017,8 +2037,8 @@ static void test_configuration_contract_capabilities() {
   using namespace esphome::espframe::contract;
   static_assert(CONTRACT_VERSION == 2);
   static_assert(API_VERSION == 1);
-  static_assert(SETTING_COUNT == 58);
-  static_assert(CONFIGURATION_FIELD_COUNT == 88);
+  static_assert(SETTING_COUNT == 60);
+  static_assert(CONFIGURATION_FIELD_COUNT == 90);
   bool has_language = false;
   bool has_progress_ring = false;
   int wireguard_fields = 0;
@@ -2359,6 +2379,7 @@ int main() {
   test_wireguard_helpers();
   test_p4_jpeg_accelerator_helpers();
   test_immich_body_helpers();
+  test_shared_album_filter_requires_inclusion();
   test_smart_filter_helpers();
   test_immich_request_state();
   test_slideshow_slot_actions();

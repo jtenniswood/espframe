@@ -167,12 +167,13 @@ function importSource(photos, version) {
       invalid ? { chooseSource: true } : { photo_source: 'memories' }) }
   }
   const incomplete = Object.entries(groupFlags).some(([kind, flag]) =>
+    !(kind === 'album' && filters.shared_albums_only) &&
     filters[flag] && !filters[`${kind}_ids`] && !filters[`excluded_${kind}_ids`])
   if (invalid || incomplete || (legacy === 'Custom' && !supplied && !dateFilter && !pairedPortraits)) {
     return { ...saved, chooseSource: true }
   }
 
-  const other = filters.people_enabled || filters.tags_enabled || filters.rating_enabled || filters.location_enabled
+  const other = filters.shared_albums_only || filters.people_enabled || filters.tags_enabled || filters.rating_enabled || filters.location_enabled
   const album = normalizeAlbum(filters.album_ids)
   if (filters.albums_enabled && !other && !filters.favorites_enabled && album && !filters.excluded_album_ids) {
     delete saved.albums_enabled
@@ -220,6 +221,8 @@ export function readBackup(data) {
   for (const [key, [valid, field]] of Object.entries(metadataFields)) {
     if (valid(metadata[key])) settings[field] = metadata[key]
   }
+  const showAlbum = photos.show_album ?? metadata.show_album
+  if (typeof showAlbum === 'boolean') settings.photo_metadata_album_enabled = showAlbum
   if (own(connection, 'immich_url')) {
     const url = immichUrl(connection.immich_url)
     if (url) settings.immich_url = url
@@ -372,6 +375,7 @@ export function createBackup(settings, date = new Date()) {
         : 'All Photos',
       favorites_enabled: false,
       albums_enabled: false,
+      shared_albums_only: false,
       ...filters,
       ...(photoOrders.includes(settings.photo_order) ? { photo_order: settings.photo_order } : {}),
       ...(memoriesWindows.includes(settings.memories_window) ? { memories_window: settings.memories_window } : {}),
@@ -383,6 +387,7 @@ export function createBackup(settings, date = new Date()) {
       ...(displayModes.includes(settings.display_mode) ? { display_mode: settings.display_mode } : {}),
       ...(singlePortraitFramings.includes(settings.single_portrait_framing)
         ? { single_portrait_framing: settings.single_portrait_framing } : {}),
+      ...(typeof settings.photo_metadata_album_enabled === 'boolean' ? { show_album: settings.photo_metadata_album_enabled } : {}),
       ...(transitions.includes(settings.transition) ? { transition: settings.transition } : {}),
       ...(transitionSpeeds.includes(settings.transition_speed) ? { transition_speed: settings.transition_speed } : {}),
       ...(pairFramings.includes(settings.portrait_pair_framing) ? { portrait_pair_framing: settings.portrait_pair_framing }

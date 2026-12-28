@@ -738,6 +738,38 @@ int main(int argc, char **argv) {
   assert(!fs::exists(union_directory / OfflineUnionIndex::staging_name));
   union_catalog.close();
 
+  const auto shared_directory = directory / "shared-albums";
+  assert(fs::create_directory(shared_directory));
+  OfflineCatalog shared_catalog{shared_directory.string()};
+  OfflinePreviewFiles shared_files{shared_directory.string()};
+  OfflineAlbumSync shared_sync{shared_catalog, shared_files, cancelled};
+  shared_catalog.open(scope);
+  PhotoFilters shared_filters;
+  shared_filters.criteria.shared_albums_only = true;
+  shared_filters.criteria.album_ids = album.album_id;
+  const auto start_shared = [&] {
+    return shared_sync.start(scope, custom, std::string{expected_base}, expected_api_key, 3 * image.size(), shared_filters);
+  };
+  const auto shared_request = requests.size();
+  responses = {{R"([{"id":"db732fce-d46b-4c20-909e-393e75e340b4"}])"}, {version},
+               {R"({"total":1})"}, {second}, {image}};
+  assert(start_shared());
+  for (size_t request = 0; request < 5; ++request)
+    assert(shared_sync.step(work) == OfflineAlbumSync::Result::Progress);
+  assert(shared_sync.step(work) == OfflineAlbumSync::Result::Complete && responses.empty());
+  assert(shared_catalog.count() == 1);
+  assert(requests[shared_request].url.ends_with("/albums?isShared=true"));
+  for (size_t request : {shared_request + 2, shared_request + 3}) {
+    assert(requests[request].body.find("db732fce-d46b-4c20-909e-393e75e340b4") != std::string::npos);
+    assert(requests[request].body.find(album.album_id) == std::string::npos);
+  }
+  responses = {{R"([{"id":)"}};
+  assert(start_shared() && shared_sync.step(work) == OfflineAlbumSync::Result::Retry && responses.empty());
+  assert(shared_catalog.count() == 1);
+  responses = {{"[]"}};
+  assert(start_shared() && shared_sync.step(work) == OfflineAlbumSync::Result::Complete && responses.empty());
+  assert(shared_catalog.count() == 0);
+
   if (argc == 2 && std::string_view{argv[1]} == "--large-album") {
     constexpr uint32_t photos = 10'000;
     const OfflineScope large_scope{4};

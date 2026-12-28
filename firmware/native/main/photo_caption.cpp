@@ -210,7 +210,7 @@ std::string photo_caption_date(const PhotoMetadata &metadata, const PhotoMetadat
 }
 
 int PhotoCaption::band_rows() const {
-  const auto width = std::max(location.width, date.width);
+  const auto width = std::max({location.width, date.width, album.width});
   return width ? side_margin + width + shadow_padding : 0;
 }
 
@@ -239,14 +239,17 @@ PhotoCaption prepare_photo_caption(std::span<const uint8_t> locations, std::span
     else
       layout_line(caption.location, locations, line_width, {city.empty() ? country : city});
   }
+  if (settings.show_album && metadata.album_names)
+    layout_line(caption.album, locations, line_width, {*metadata.album_names});
   return caption;
 }
 
 void paint_photo_caption(uint16_t *frame, std::span<const uint8_t> locations, std::span<const uint8_t> dates,
                          const PhotoCaption &caption, ScreenRotation rotation, uint8_t opacity, uint8_t shadow_strength) {
-  if (!opacity || (!caption.date.width && !caption.location.width))
+  if (!opacity || (!caption.date.width && !caption.location.width && !caption.album.width))
     return;
-  const int date_top = Viewport{rotation}.height - 50 - line_height;
+  const int album_top = Viewport{rotation}.height - 50 - line_height;
+  const int date_top = caption.album.width ? album_top - line_height - line_gap : album_top;
   const int location_top = caption.date.width ? date_top - line_height - line_gap : date_top;
   for (const bool shadow : {true, false}) {
     const auto strength = shadow ? shadow_strength : uint8_t{default_text_shadow_level};
@@ -255,11 +258,12 @@ void paint_photo_caption(uint16_t *frame, std::span<const uint8_t> locations, st
     std::array<unsigned, 16> alphas;
     for (unsigned coverage = 0; coverage < alphas.size(); ++coverage)
       alphas[coverage] = text_alpha(coverage, opacity, PhotoCaptionFade::opaque, strength);
-    // If full coverage rounds to zero, neither line has visible pixels in this layer.
+    // If full coverage rounds to zero, no line has visible pixels in this layer.
     if (!alphas.back())
       continue;
     draw_line(frame, dates, caption.date, date_top, rotation, alphas, shadow);
     draw_line(frame, locations, caption.location, location_top, rotation, alphas, shadow);
+    draw_line(frame, locations, caption.album, album_top, rotation, alphas, shadow);
   }
 }
 

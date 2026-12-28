@@ -54,19 +54,9 @@ void OfflineAlbumCache::configure(const PhotoSource &source, const PhotoFilters 
     this->disable();
     return;
   }
-  std::string selector;
-  if (source.mode == PhotoSourceMode::Memories) {
-    selector = "memories:" + std::to_string(source.memory_window) + ":" + std::to_string(source.memory_fallback);
-  } else {
-    const auto request = make_offline_source_search(16, source, filters, ImmichSearchApi::Structured, 1, {});
-    if (request.path.empty()) {
-      this->disable();
-      return;
-    }
-    selector = source.mode == PhotoSourceMode::Album ? source.album_id : request.body;
-  }
+  const auto selector = offline_source_selector(source, filters);
   OfflineScope scope{};
-  if (!make_offline_scope(url, key, selector, reset_epoch, access_epoch, scope)) {
+  if (selector.empty() || !make_offline_scope(url, key, selector, reset_epoch, access_epoch, scope)) {
     this->disable();
     return;
   }

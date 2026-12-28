@@ -259,7 +259,7 @@ PhotoSearchRequest make_photo_search(size_t count, const PhotoSource &source, Im
 
   const bool structured = api == ImmichSearchApi::Structured;
   const bool paged = cycle || (album && !structured);
-  PhotoSearchRequest request{paged ? "/search/metadata" : "/search/random", "{", paged, dates};
+  PhotoSearchRequest request{paged ? "/search/metadata" : "/search/random", "{", paged, dates, album};
   if (!structured)
     request.body += "\"type\":\"IMAGE\",\"visibility\":\"timeline\",";
   request.body += "\"size\":" + std::to_string(count);
@@ -517,6 +517,44 @@ uint32_t parse_search_statistics(std::string_view json) {
   return total > 0 ? static_cast<uint32_t>(total) : 0;
 }
 
+std::optional<std::string> parse_shared_album_ids(std::string_view json) {
+  const auto albums = parse_json(json);
+  if (!cJSON_IsArray(albums.get()))
+    return std::nullopt;
+
+  std::string ids;
+  const cJSON *album;
+  cJSON_ArrayForEach(album, albums.get()) {
+    const auto *id = get_text(album, "id");
+    if (id && is_immich_id(id))
+      append_csv_value(ids, id);
+  }
+  return ids;
+}
+
+void apply_shared_album_ids(PhotoFilters &filters, std::string ids) {
+  filters.criteria.albums_enabled = true;
+  filters.criteria.album_ids = std::move(ids);
+  filters.criteria.album_matching = "Any selected album";
+}
+
+std::string offline_source_selector(const PhotoSource &source, const PhotoFilters &filters) {
+  if (source.mode == PhotoSourceMode::Memories)
+    return "memories:" + std::to_string(source.memory_window) + ":" + std::to_string(source.memory_fallback);
+  if (source.mode == PhotoSourceMode::Custom && filters.criteria.shared_albums_only) {
+    // Scope the snapshot to the saved selection, even when Immich is offline.
+    // This ID marks the shared predicate in the on-card scope and is never queried.
+    auto saved = filters;
+    apply_shared_album_ids(saved, "00000000-0000-0000-0000-000000000000");
+    auto request = make_offline_source_search(16, source, saved, ImmichSearchApi::Structured, 1, {});
+    return request.path.empty() ? std::string{} : "shared:" + request.body;
+  }
+  auto request = make_offline_source_search(16, source, filters, ImmichSearchApi::Structured, 1, {});
+  if (request.path.empty())
+    return {};
+  return source.mode == PhotoSourceMode::Album ? source.album_id : std::move(request.body);
+}
+
 PhotoFilterStatus photo_filter_status(const PhotoFilters &filters, ImmichSearchApi api) {
   if (!immich_filter_has_required_ids(filters.criteria))
     return PhotoFilterStatus::Incomplete;
@@ -559,10 +597,11 @@ PhotoSearchRequest make_filtered_photo_search(size_t count, const PhotoFilters &
   if (dates.through)
     criteria.taken_before = iso_day(*dates.through + std::chrono::days(1)) + "T23:59:59.999Z";
   const bool paged = cycle || photo_filter_uses_metadata(branch, api);
+  const bool albums = !branch.album_ids.empty() || (criteria.albums_enabled && !criteria.excluded_album_ids.empty());
   return {paged ? "/search/metadata" : "/search/random",
           build_immich_filter_search_body(criteria, branch, filter_generation(api), count, false, paged, page,
                                           std::string(cursor), local_day.has_value() || with_location),
-          paged, dates};
+          paged, dates, albums};
 }
 
 PhotoSearchResult parse_photo_search(std::string_view json, size_t limit, bool paged, bool favorites_only,
@@ -640,6 +679,19 @@ PhotoSearchResult parse_photo_search(std::string_view json, size_t limit, bool p
     return {};
   result.valid = true;
   return result;
+}
+
+std::optional<std::string> parse_photo_album_names(std::string_view json, const std::string &album_ids) {
+  const auto albums = parse_json(json);
+  if (!cJSON_IsArray(albums.get()))
+    return std::nullopt;
+  std::string names;
+  const cJSON *album;
+  cJSON_ArrayForEach(album, albums.get()) {
+    if (!append_immich_album_name(names, album_ids, get_text(album, "id"), get_text(album, "albumName")))
+      break;
+  }
+  return names;
 }
 
 std::optional<ImmichPhoto> parse_photo_asset(std::string_view json) {

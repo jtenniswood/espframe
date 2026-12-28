@@ -410,6 +410,27 @@ int main() {
   test_cycle_search();
   test_cycle_filters();
   test_search_batch();
+  const std::string album_filter = "11111111-1111-4111-8111-111111111111,22222222-2222-4222-8222-222222222222";
+  const auto album_list = R"([
+    {"id":"11111111-1111-4111-8111-111111111111","albumName":"Holiday"},
+    {"id":"33333333-3333-4333-8333-333333333333","albumName":"Outside filter"},
+    {"id":"22222222-2222-4222-8222-222222222222","albumName":"Family"}
+  ])";
+  assert(parse_photo_album_names(album_list, album_filter) == "Holiday, Family");
+  assert(parse_photo_album_names(album_list, "") == "");
+  assert(parse_photo_album_names(R"([
+    {"id":"bad","albumName":"Unselected"},
+    {"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","albumName":"  "},
+    {"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","albumName":"  Montréal  "}
+  ])", "bad, AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA") == "Montréal");
+  const std::string long_name(128, 'a');
+  const auto long_list = R"([{"id":"11111111-1111-4111-8111-111111111111","albumName":")" + long_name +
+                         R"(日"},{"id":"22222222-2222-4222-8222-222222222222","albumName":"Other"}])";
+  assert(parse_photo_album_names(long_list, album_filter) == long_name);
+  assert(parse_photo_album_names("[]", album_filter) == "");
+  assert(!parse_photo_album_names("{}", album_filter));
+  assert(!parse_photo_album_names("[{", album_filter));
+
   constexpr std::string_view response = R"([
     {"id":"c48e2980-18ac-4d7d-876a-a636759a1aec","localDateTime":"2024-03-01T00:12:00.000Z","width":700,"height":900,
      "exifInfo":{"city":" São Paulo ","country":"Brazil","dateTimeOriginal":"2024-02-29T23:12:00Z"}},
@@ -584,6 +605,19 @@ int main() {
   assert(legacy.body == R"({"type":"IMAGE","visibility":"timeline","size":16,"page":7,"albumIds":["c48e2980-18ac-4d7d-876a-a636759a1aec"]})");
   const auto modern = make_photo_search(16, album, Api::Structured);
   assert(modern.path == "/search/random" && !modern.paged);
+  RejectedAlbumSearches rejected;
+  assert(!rejected.remember(make_photo_search(16, favorites, Api::Structured), 400, 1));
+  assert(!rejected.remember(modern, 503, 1));
+  assert(!rejected.delayed(modern, 2));
+  assert(rejected.remember(modern, 400, 10));
+  const PhotoSource accessible{PhotoSourceMode::Album, "0406c468-dabf-4777-bb93-ac6fdac62857"};
+  assert(!rejected.delayed(make_photo_search(16, accessible, Api::Structured), 11));
+  assert(!rejected.delayed(legacy, 11));
+  assert(rejected.remember(legacy, 400, 12) && rejected.delayed(legacy, 13));
+  assert(rejected.delayed(modern, 30'000'009) && !rejected.delayed(modern, 30'000'010));
+  assert(rejected.delayed(legacy, 30'000'010));
+  rejected = {};
+  assert(!rejected.delayed(legacy, 30'000'011));
   assert(modern.body == R"({"size":16,"filter":{"type":{"eq":"IMAGE"},"visibility":{"eq":"timeline"},"albumIds":{"any":["c48e2980-18ac-4d7d-876a-a636759a1aec"]}}})");
   assert(make_photo_search(4, album, Api::Legacy).body ==
          R"({"type":"IMAGE","visibility":"timeline","size":4,"page":1,"albumIds":["c48e2980-18ac-4d7d-876a-a636759a1aec"]})");
@@ -658,6 +692,15 @@ int main() {
          flat_match.body.find(album.album_id) == std::string::npos);
   composed.criteria.excluded_tag_ids = "2ad732ad-daf1-44ba-932d-21cb08690744";
   assert(offline_legacy_branches(composed).empty());
+  auto shared_scope_filters = composed;
+  shared_scope_filters.criteria.shared_albums_only = true;
+  const auto shared_scope = offline_source_selector(custom, shared_scope_filters);
+  assert(!shared_scope.empty() && shared_scope != offline_source_selector(custom, composed));
+  shared_scope_filters.criteria.albums_enabled = false;
+  shared_scope_filters.criteria.album_ids.clear();
+  assert(offline_source_selector(custom, shared_scope_filters) == shared_scope);
+  shared_scope_filters.criteria.excluded_album_ids = album.album_id;
+  assert(offline_source_selector(custom, shared_scope_filters) != shared_scope);
   const auto page = parse_photo_search(R"({"assets":{"items":[{"id":"c48e2980-18ac-4d7d-876a-a636759a1aec"}],"nextPage":"8"}})",
                                        16, true, false);
   assert(page.valid && page.photos.size() == 1 && page.next_page == 8 && page.has_next_page(7));
@@ -682,6 +725,16 @@ int main() {
     {"id":"eb492926-9046-408b-be47-a959620753bb","isFavorite":true},
     {"id":"0406c468-dabf-4777-bb93-ac6fdac62857"}])", 16, false, false, {}, true);
   assert(not_favorites.valid && not_favorites.photos.size() == 1 && not_favorites.photos[0].id == photos[0].id);
+
+  const auto shared_ids = parse_shared_album_ids(R"([
+    {"id":"11111111-1111-4111-8111-111111111111","shared":false},
+    {"id":"invalid"},
+    {"id":"22222222-2222-4222-8222-222222222222"}])");
+  assert(shared_ids == "11111111-1111-4111-8111-111111111111,22222222-2222-4222-8222-222222222222");
+  assert(parse_shared_album_ids("[]") == "");
+  assert(!parse_shared_album_ids("{}"));
+  assert(!parse_shared_album_ids("[{"));
+  assert(!parse_shared_album_ids("[]garbage"));
 
   PhotoFilters filters;
   auto &criteria = filters.criteria;
@@ -709,6 +762,12 @@ int main() {
   assert(first.album_ids == album.album_id && second.album_ids == "0406c468-dabf-4777-bb93-ac6fdac62857");
   const auto filtered = make_filtered_photo_search(16, filters, first, Api::Structured, {}, 1, false, march, 0);
   assert(filtered.path == "/search/random" && !filtered.paged && filtered.dates == march);
+  assert(rejected.remember(filtered, 400, 1) && rejected.delayed(filtered, 2));
+  const auto alternate = make_filtered_photo_search(16, filters, second, Api::Structured, {}, 1, false, march, 0);
+  assert(!rejected.delayed(alternate, 2));
+  assert(rejected.remember(alternate, 400, 3));
+  assert(rejected.delayed(filtered, 4) && rejected.delayed(alternate, 5));
+  assert(!rejected.delayed(filtered, 30'000'001) && rejected.delayed(alternate, 30'000'001));
   for (const auto value : {
            R"("albumIds":{"any":["c48e2980-18ac-4d7d-876a-a636759a1aec"]})",
            R"("personIds":{"any":["eb492926-9046-408b-be47-a959620753bb"]})",

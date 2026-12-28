@@ -50,6 +50,7 @@ class OfflineAlbumSync {
   bool rolling_refresh() const { return this->retaining_; }
 
  private:
+  Result resolve_shared_albums_(std::span<uint8_t> work);
   Result check_api_(std::span<uint8_t> work);
   Result count_matches_(std::span<uint8_t> work);
   Result list_(std::span<uint8_t> work, uint64_t writable);
@@ -101,6 +102,7 @@ class OfflineAlbumSync {
   uint32_t matching_photos_{};
   uint64_t downloaded_bytes_{};
   bool estimate_pending_{};
+  bool shared_albums_pending_{};
   bool listing_started_{};
   bool running_{};
 };

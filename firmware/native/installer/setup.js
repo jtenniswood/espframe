@@ -43,7 +43,8 @@ const percentageFields = ['brightness_day', 'brightness_night', 'base_tone', 'wa
 const setupPreferences = new Set([
   'portrait_pairing', 'portrait_pairs_only', 'portrait_pairing_range', 'portrait_pair_framing',
   'portrait_pair_divider', 'photo_order', 'photo_orientation', 'display_mode', 'single_portrait_framing', 'transition', 'transition_speed',
-  'photo_metadata_date_enabled', 'photo_metadata_location_enabled', 'show_clock', 'clock_format', 'timezone',
+  'photo_metadata_date_enabled', 'photo_metadata_location_enabled', 'photo_metadata_album_enabled',
+  'show_clock', 'clock_format', 'timezone',
   'text_shadow_level',
   'brightness_day', 'brightness_night', 'brightness_morning_transition', 'brightness_evening_transition',
   'base_tone_enabled', 'base_tone', 'warm_tones_enabled',
@@ -383,6 +384,7 @@ if ('serial' in navigator) {
     data.photo_metadata_date_enabled = form.elements.photo_metadata_date_enabled.checked
     data.photo_metadata_location_enabled = form.elements.photo_metadata_location_enabled.checked
     if (!data.photo_metadata_location_format) delete data.photo_metadata_location_format
+    data.photo_metadata_album_enabled = form.elements.photo_metadata_album_enabled.checked
     data.schedule_enabled = form.elements.schedule_enabled.checked
     data.schedule_on_hour = Number(data.schedule_on_hour)
     data.schedule_off_hour = Number(data.schedule_off_hour)

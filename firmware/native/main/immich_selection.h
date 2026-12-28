@@ -50,6 +50,39 @@ struct PhotoSearchRequest {
   std::string body;
   bool paged{};
   CaptureDateRange dates;
+  bool filters_albums{};
+};
+
+// "Any selected album" can alternate between inaccessible albums. Delay
+// only rejected requests, never drop IDs or substitute the library.
+class RejectedAlbumSearches {
+ public:
+  bool delayed(const PhotoSearchRequest &request, int64_t now) {
+    std::erase_if(entries_, [now](const Entry &entry) { return now >= entry.retry_at; });
+    for (const auto &entry : entries_) {
+      if (request.filters_albums && request.path == entry.path && request.body == entry.body)
+        return true;
+    }
+    return false;
+  }
+
+  bool remember(const PhotoSearchRequest &request, int status, int64_t now) {
+    if (status != 400 || !request.filters_albums)
+      return false;
+    // Bound memory even if rapid swipes bypass the normal two-second retry.
+    if (entries_.size() == 16)
+      entries_.erase(entries_.begin());
+    entries_.push_back({std::string(request.path), request.body, now + 30'000'000});
+    return true;
+  }
+
+ private:
+  struct Entry {
+    std::string path;
+    std::string body;
+    int64_t retry_at;
+  };
+  std::vector<Entry> entries_;
 };
 
 struct PhotoSearchResult {
@@ -82,6 +115,9 @@ std::optional<std::array<OfflinePhotoMatch, photo_search_batch>> parse_offline_m
 std::string offline_source_statistics_body(const PhotoSource &source, const PhotoFilters &filters,
                                            ImmichSearchApi api, CaptureDateRange dates);
 uint32_t parse_search_statistics(std::string_view json);
+std::optional<std::string> parse_shared_album_ids(std::string_view json);
+void apply_shared_album_ids(PhotoFilters &filters, std::string ids);
+std::string offline_source_selector(const PhotoSource &source, const PhotoFilters &filters);
 PhotoFilterStatus photo_filter_status(const PhotoFilters &filters, ImmichSearchApi api);
 ImmichFilterBranch next_photo_filter_branch(const PhotoFilters &filters, ImmichSearchApi api,
                                            uint8_t &next_group, int &next_album);
@@ -97,6 +133,7 @@ PhotoSearchResult parse_photo_search(std::string_view json, size_t limit, bool p
                                      PhotoOrientation orientation = PhotoOrientation::Any,
                                      ImmichSearchApi pagination_api = ImmichSearchApi::Unknown);
 std::optional<ImmichPhoto> parse_photo_asset(std::string_view json);
+std::optional<std::string> parse_photo_album_names(std::string_view json, const std::string &album_ids);
 void order_random_photos(std::span<ImmichPhoto> photos, const PhotoHistory &history);
 std::string memory_request_path(std::chrono::sys_days date, unsigned index);
 bool is_portrait_companion(const ImmichPhoto &primary, const ImmichPhoto &candidate, int pairing_days = 0);

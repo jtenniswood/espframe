@@ -888,11 +888,37 @@
     ]
   },
   {
+    "key": "photo_metadata_album_enabled",
+    "entity": {
+      "domain": "switch",
+      "name": "Device: Metadata Album"
+    },
+    "default": false,
+    "docs_label": "Album",
+    "docs_default": "Off",
+    "docs_description": "Shows the name of the album (from your selected Album filter) that the current photo belongs to. Requires an extra Immich API request per photo, so it defaults off.",
+    "firmware_files": [
+      "common/addon/immich_slideshow.yaml"
+    ],
+    "docs_files": [
+      "docs/photo-sources.md"
+    ]
+  },
+  {
     "key": "albums_enabled",
     "entity": { "domain": "switch", "name": "Photos: Albums Enabled" },
     "default": false,
     "docs_label": "Filter by Albums",
     "docs_description": "Enable filtering by any selected album while preserving the list when disabled.",
+    "firmware_files": ["common/addon/immich_filter.yaml"],
+    "docs_files": ["docs/photo-sources.md"]
+  },
+  {
+    "key": "shared_albums_only",
+    "entity": { "domain": "switch", "name": "Photos: Shared Albums Only" },
+    "default": false,
+    "docs_label": "Shared Albums Only",
+    "docs_description": "Ignore the Album IDs list and show photos from every album shared with you on the Immich server, still honoring Excluded Album IDs. Avoids the 255-character Album IDs limit for servers with many shared albums.",
     "firmware_files": ["common/addon/immich_filter.yaml"],
     "docs_files": ["docs/photo-sources.md"]
   },

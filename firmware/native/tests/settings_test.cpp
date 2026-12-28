@@ -235,7 +235,7 @@ void assert_new_setup_preferences(const espframe::native::Settings &settings) {
   assert(settings.photo_orientation == PhotoOrientation::Any && settings.display_mode == DisplayMode::Fill);
   assert(!settings.cycle_photos);
   assert(settings.transition == "Cross Fade" && settings.transition_speed == "Fast");
-  assert(!settings.metadata.show_location && !settings.metadata.show_date && !settings.clock.show);
+  assert(!settings.metadata.show_location && !settings.metadata.show_date && !settings.metadata.show_album && !settings.clock.show);
   assert(settings.clock.format == "24 Hour" && settings.clock.timezone == "Europe/London (GMT+0)");
   assert(settings.brightness_day == 100 && settings.brightness_night == 70);
   assert(settings.tone.base_enabled && settings.tone.base_amount == 23);
@@ -260,7 +260,8 @@ void verify_setup_preferences() {
       "photo_order":"Cycle through all photos",
       "single_portrait_framing":"Fit",
       "portrait_pair_framing":"Fill","portrait_pairs_only":false,"portrait_pairing_range":"Same Day",
-      "brightness_day":80,"show_clock":true,"photo_metadata_date_enabled":true,"warm_tone_override":false})"));
+      "brightness_day":80,"show_clock":true,"photo_metadata_date_enabled":true,
+      "photo_metadata_album_enabled":true,"warm_tone_override":false})"));
   assert(Settings::save(reuse_wifi));
   assert(settings.read() && settings.display_mode == DisplayMode::Fit && settings.pair_display_mode() == DisplayMode::Fill);
   assert(settings.cycle_photos);
@@ -269,7 +270,7 @@ void verify_setup_preferences() {
   assert(settings.prepared_mode(true, PhotoOrientation::Portrait) == PreparedMode::Fill);
   assert(!settings.portrait_pairs_only && settings.portrait_pairing_days() == 0);
   assert(settings.brightness_day == 80 && settings.brightness_night == 70);
-  assert(settings.clock.show && settings.metadata.show_date && !settings.tone.night_override);
+  assert(settings.clock.show && settings.metadata.show_date && settings.metadata.show_album && !settings.tone.night_override);
 
   stored_blobs.clear();
   stored = {{"settings_v1", R"({"ssid":"Photo Lab","password":"","immich_url":"http://photos.test",
@@ -696,6 +697,7 @@ int main() {
   assert(!Settings::save_playback(R"({"immich_url":"https://photos.test","show_clock":12})"));
   assert(!Settings::save_playback(R"({"immich_url":"https://photos.test","clock_format":"Seconds"})"));
   assert(!Settings::save_playback(R"({"immich_url":"https://photos.test","photo_metadata_date_enabled":"false"})"));
+  assert(!Settings::save_playback(R"({"immich_url":"https://photos.test","photo_metadata_album_enabled":"false"})"));
   assert(!Settings::save_playback(R"({"immich_url":"https://photos.test","photo_metadata_date_format":"Unknown"})"));
   assert(!Settings::save_playback(R"({"immich_url":"https://photos.test","photo_metadata_date_taken_format":false})"));
   assert(!Settings::save_playback(R"({"immich_url":"https://photos.test","base_tone":101})"));
@@ -1637,6 +1639,18 @@ int main() {
   assert(composed_album.photo_filters.criteria.album_ids == "11111111-1111-4111-8111-111111111111");
   assert(composed_album.photo_filters.criteria.location_enabled && composed_album.photo_filters.criteria.city == "London");
 
+  save_filter_frame("all");
+  const auto shared_albums = apply_shared_filters(R"({"values":{"shared_albums_only":true}})");
+  assert(shared_albums.photo_source.mode == PhotoSourceMode::Custom &&
+         shared_albums.photo_filters.criteria.shared_albums_only &&
+         !shared_albums.photo_filters.criteria.albums_enabled);
+  const auto shared_memories = apply_shared_filters(R"({"values":{"photo_source":"Memories"}})");
+  assert(shared_memories.photo_source.mode == PhotoSourceMode::Memories &&
+         shared_memories.photo_filters.criteria.shared_albums_only);
+  const auto cleared_shared = apply_shared_filters(R"({"values":{"photo_source":"All Photos"}})");
+  assert(cleared_shared.photo_source.mode == PhotoSourceMode::Library &&
+         !cleared_shared.photo_filters.criteria.shared_albums_only);
+
   save_filter_frame("album");
   const auto cycling = apply_shared_filters(R"({"values":{"photo_order":"Cycle through all photos"}})");
   assert(cycling.cycle_photos && current.cycle_photos && cycling.photo_source.mode == PhotoSourceMode::Album);
@@ -1896,7 +1910,31 @@ int main() {
   assert(current.read() && current.web_password == "test-admin-password" && current.slide_seconds == 30);
   assert(Settings::save(R"({"immich_url":"https://photos.test","immich_key":"test-immich-key","web_password":"replacement-admin"})"));
   assert(current.read() && current.web_password == "replacement-admin");
+  const auto before_album = photo_source_revision.load();
+  const auto before_album_pixels = espframe::native::photo_pixel_revision.load();
+  assert(update_configuration(R"({"values":{"photo_metadata_album_enabled":true}})").error == nullptr);
+  Settings album_settings;
+  assert(album_settings.read() && album_settings.metadata.show_album);
+  assert(photo_source_revision.load() == before_album + 1);
+  assert(espframe::native::photo_pixel_revision.load() == before_album_pixels);
+  assert(update_configuration(R"({"values":{"photo_metadata_album_enabled":false}})").error == nullptr);
+  assert(album_settings.read() && !album_settings.metadata.show_album);
   assert(update_configuration(R"({"values":{"photo_metadata_date_enabled":false}})").error == nullptr);
+  assert(espframe::native::photo_pixel_revision.load() == before_album_pixels);
+
+  // A caption save can land before the player consumes a queued crop or feed.
+  assert(!update_configuration(R"({"values":{"display_mode":"Fit"}})").error);
+  const auto crop_revision = photo_source_revision.load();
+  assert(espframe::native::photo_pixel_revision.load() == crop_revision);
+  assert(!update_configuration(R"({"values":{"photo_metadata_album_enabled":true}})").error);
+  assert(espframe::native::photo_pixel_revision.load() == crop_revision);
+  assert(!update_configuration(R"({"values":{"photo_source":"Favorites"}})").error);
+  const auto feed_revision = photo_source_revision.load();
+  assert(photo_selection_revision.load() == feed_revision);
+  assert(!update_configuration(R"({"values":{"photo_metadata_album_enabled":false}})").error);
+  assert(photo_selection_revision.load() == feed_revision && espframe::native::photo_pixel_revision.load() == feed_revision);
+  const auto album_update = Settings::take_live_photo_feed(photo_source_revision.load());
+  assert(album_update && !album_update->metadata.show_album && album_update->display_mode == DisplayMode::Fit);
   assert(!Settings::save(R"({"web_password":""})", current.reset_epoch + 1));
   assert(Settings::save(R"({"web_password":""})", current.reset_epoch));
   assert(current.read() && current.web_password.empty() && current.ssid == "Test Wi-Fi" &&
