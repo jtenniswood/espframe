@@ -69,7 +69,8 @@ bool ClockOverlay::set_shown(bool shown) {
 
 void ClockOverlay::set_rotation(ScreenRotation rotation) {
   rotation_ = rotation;
-  latest_painted_ = pinned_painted_ = false;
+  latest_slot_.reset();
+  pinned_slot_.reset();
   const Viewport viewport{rotation};
   const int top = viewport.height - first_column - columns;
   const int first = viewport.offset(first_row + (viewport.x_stride < 0 ? rows - 1 : 0),
@@ -101,10 +102,13 @@ bool ClockOverlay::update(const std::optional<std::tm> &local) {
 void ClockOverlay::draw(uint16_t *frame, bool remember_underlay, uint8_t opacity) {
   const bool painted = visible() && opacity != 0;
   if (remember_underlay) {
-    latest_painted_ = painted && underlays_;
-    if (latest_painted_) {
+    latest_slot_.reset();
+    if (painted && underlays_) {
+      // Never overwrite the held frame's patch while a fade resumes.
+      latest_slot_ = pinned_slot_ == 0 ? 1 : 0;
+      auto *latest = underlays_->slots[*latest_slot_].data();
       for (int row = 0; row < physical_rows_; ++row)
-        std::memcpy(underlays_->latest.data() + row * physical_columns_,
+        std::memcpy(latest + row * physical_columns_,
                     frame + (physical_row_ + row) * panel_width + physical_column_, physical_columns_ * sizeof(*frame));
     }
   }
@@ -157,14 +161,13 @@ void ClockOverlay::draw(uint16_t *frame, bool remember_underlay, uint8_t opacity
 }
 
 void ClockOverlay::pin_underlay() {
-  pinned_painted_ = latest_painted_;
-  if (pinned_painted_)
-    underlays_->pinned = underlays_->latest;
+  pinned_slot_ = latest_slot_;
 }
 
 void ClockOverlay::restore_slide_slice(uint16_t *frame, int source, int target, int count) const {
-  if (!pinned_painted_)
+  if (!pinned_slot_)
     return;
+  const auto *pinned = underlays_->slots[*pinned_slot_].data();
   if (portrait_screen(rotation_)) {
     const int begin = std::max(source, physical_column_);
     const int end = std::min(source + count, physical_column_ + physical_columns_);
@@ -172,23 +175,24 @@ void ClockOverlay::restore_slide_slice(uint16_t *frame, int source, int target, 
       return;
     for (int row = 0; row < physical_rows_; ++row)
       std::memcpy(frame + (physical_row_ + row) * panel_width + target + begin - source,
-                  underlays_->pinned.data() + row * physical_columns_ + begin - physical_column_,
+                  pinned + row * physical_columns_ + begin - physical_column_,
                   (end - begin) * sizeof(*frame));
   } else {
     const int end = std::min(source + count, physical_row_ + physical_rows_);
     for (int row = std::max(source, physical_row_); row < end; ++row)
       std::memcpy(frame + (target + row - source) * panel_width + physical_column_,
-                  underlays_->pinned.data() + (row - physical_row_) * physical_columns_, physical_columns_ * sizeof(*frame));
+                  pinned + (row - physical_row_) * physical_columns_, physical_columns_ * sizeof(*frame));
   }
 }
 
 void ClockOverlay::restore_blend(uint16_t *frame, const uint16_t *target, uint8_t opacity) const {
-  if (!pinned_painted_)
+  if (!pinned_slot_)
     return;
+  const auto *pinned = underlays_->slots[*pinned_slot_].data();
   for (int row = 0; row < physical_rows_; ++row) {
     const auto offset = (physical_row_ + row) * panel_width + physical_column_;
     for (int column = 0; column < physical_columns_; ++column)
-      frame[offset + column] = mix_rgb565(underlays_->pinned[row * physical_columns_ + column], target[offset + column], opacity);
+      frame[offset + column] = mix_rgb565(pinned[row * physical_columns_ + column], target[offset + column], opacity);
   }
 }
 
