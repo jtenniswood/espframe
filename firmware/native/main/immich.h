@@ -6,6 +6,7 @@
 #include "immich_selection.h"
 #include "p4_jpeg_decoder.h"
 #include "photo_caption.h"
+#include "photo_cycle.h"
 #include "photo_history.h"
 #include "preparation_checkpoint.h"
 #include "preview_prefetch.h"
@@ -98,7 +99,7 @@ class ImmichSource {
   bool load_thumbnail_(const AssetId &id, DecodedPreview &preview, PreviewTarget target, PhotoOrientation orientation,
                        bool use_prefetch = false);
   PreparedPreview render_prepared_(const PhotoSlide &frame, uint16_t *panel, PhotoOrientation orientation);
-  std::string prepared_url_(const PhotoSlide &frame, PhotoOrientation orientation, bool frame_fill, DisplayMode framing) const;
+  std::string prepared_url_(const RecentPreviews::PreparedKey &key) const;
   void warm_next_prepared_(const PhotoSlide &current);
 
   const std::atomic<bool> &cancelled_;
@@ -112,6 +113,9 @@ class ImmichSource {
   ScreenRotation rotation_{};
   std::optional<PhotoFeedSettings> selection_;
   const PhotoFeedSettings &feed_() const { return selection_ ? *selection_ : settings_; }
+  bool cycling_() const {
+    return feed_().cycle_photos && feed_().photo_source.mode != PhotoSourceMode::Memories;
+  }
   bool uses_prepared_slides_() const {
     return !portrait_screen(rotation_) && connection_settings().has_prepared_slides();
   }
@@ -133,6 +137,7 @@ class ImmichSource {
     size_t count{photo_search_batch};
   };
   std::map<std::string, AlbumPage> album_pages_;
+  PhotoCycle cycle_;
   size_t random_search_count_{photo_search_batch};
   ImmichFilterBranch filter_branch_;
   uint8_t next_filter_group_{};

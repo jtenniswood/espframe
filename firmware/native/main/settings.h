@@ -64,13 +64,18 @@ struct PhotoConnectionSettings {
 };
 
 struct PhotoFeedSettings {
+  static constexpr const char *random_order = "Random";
+  static constexpr const char *cycle_order = "Cycle through all photos";
+
   bool portrait_pairing{true};
   bool portrait_pairs_only{};
   uint8_t portrait_pairing_range_index{};
   DisplayMode display_mode{DisplayMode::Fit};
+  SinglePortraitFraming single_portrait_framing{SinglePortraitFraming::FollowPhotos};
   PairFraming pair_framing{PairFraming::FollowPhotos};
   PairDivider pair_divider{PairDivider::Black};
   PhotoOrientation photo_orientation{PhotoOrientation::Any};
+  bool cycle_photos{};
   PhotoSource photo_source;
   PhotoFilters photo_filters;
   CaptureDateSettings capture_dates;
@@ -83,6 +88,7 @@ struct PhotoFeedSettings {
   bool needs_local_date() const {
     return metadata.needs_time() || capture_dates.needs_time() || photo_source.mode == PhotoSourceMode::Memories;
   }
+  const char *photo_order_name() const { return cycle_photos ? cycle_order : random_order; }
   int portrait_pairing_days() const { return portrait_pairing_range_days[portrait_pairing_range_index]; }
   bool pairs_portraits() const { return portrait_pairing && photo_orientation != PhotoOrientation::Landscape; }
   bool requires_portrait_pair() const { return pairs_portraits() && portrait_pairs_only; }
@@ -93,6 +99,16 @@ struct PhotoFeedSettings {
       case PairFraming::FollowPhotos: return display_mode;
     }
     return display_mode;
+  }
+  PreparedMode prepared_mode(bool paired, PhotoOrientation orientation) const {
+    if (paired)
+      return pair_display_mode() == DisplayMode::Fill ? PreparedMode::Fill : PreparedMode::Fit;
+    if (display_mode == DisplayMode::Fit)
+      return PreparedMode::Fit;
+    // The service's fill mode crops landscapes only. fill-frame also crops single portraits.
+    return orientation == PhotoOrientation::Landscape || single_portrait_framing == SinglePortraitFraming::Fit
+               ? PreparedMode::Fill
+               : PreparedMode::FillFrame;
   }
 };
 
@@ -140,6 +156,7 @@ struct Settings : PhotoFeedSettings, PhotoConnectionSettings {
   ScreenBrightness screen_brightness() const;
   ScreenRotation screen_rotation{ScreenRotation::Normal};
   bool developer_features_enabled{};
+  bool diagnostics_enabled{};
   ClockSettings clock;
   uint8_t text_shadow_level{default_text_shadow_level};
   ScreenScheduleSettings schedule;
@@ -152,6 +169,8 @@ struct Settings : PhotoFeedSettings, PhotoConnectionSettings {
   }
   static constexpr size_t max_json_size = 6144;
   static uint32_t storage_revision();
+  // For scheduler polls only. Re-read settings before an automatic install.
+  static std::optional<StockUpdatePreferences> scheduled_update_preferences();
   static bool wireguard_disable_requested();
   bool read();
   bool read_esphome_trial();

@@ -652,6 +652,7 @@
         }
       });
       if (filtersInfoBanner) filtersInfoBanner.style.display = memoriesActive ? "" : "none";
+      nativeAdminOnly: if (photoOrder) photoOrder.hidden = memoriesActive;
       if (filterCard) filterCard.classList.toggle("memory-filter-disabled", memoriesActive);
       updateFilterBadge();
     }
@@ -659,6 +660,19 @@
     var filtersInfoBanner = makeSettingInfoBanner("Using Memories disables any configured filters");
     filtersInfoBanner.style.display = memoriesActive ? "" : "none";
     body.appendChild(filtersInfoBanner);
+    nativeAdminOnly: if (nativeSettings.has("photo_order")) {
+      var photoOrder = field("Photo Order");
+      var photoOrderKey = "photo_order";
+      var photoOrderSelect = selectFromOptions(["Random", "Cycle through all photos"], S[photoOrderKey], function (value) {
+        saveSetting(photoOrderKey, value);
+        updateCompatibility();
+      });
+      photoOrder.appendChild(photoOrderSelect);
+      var photoOrderHint = el("div", "setting-hint");
+      photoOrderHint.textContent = "Photos play from newest to oldest. Restarting the frame or changing the source or filters starts a new cycle.";
+      photoOrder.appendChild(photoOrderHint);
+      body.appendChild(photoOrder);
+    }
     appendDateFilterControls(body, updateFilterBadge);
     function addSelect(label, key, disabled, reason, recoveryValue?) {
       var f = field(label);
@@ -788,6 +802,14 @@
       addExclusions(details, "Excluded " + label, options.excludedIdKey, options.excludedLabelKey, noun);
       if (options && options.order) {
         var order = productSelectSettingField("Album Order", "album_order");
+        nativeAdminOnly: if (photoOrder) {
+          var syncPhotoOrder = function () {
+            order.hidden = photoOrderSelect.value !== "Random";
+            photoOrderHint.hidden = !order.hidden;
+          };
+          compatibilityUpdates.push(syncPhotoOrder);
+          syncPhotoOrder();
+        }
         order.classList.add("filter-panel");
         details.appendChild(order);
       }
@@ -1377,6 +1399,14 @@
     );
     photoBody.appendChild(fDisplayMode);
 
+    nativeAdminOnly: if (nativeSettings.has("single_portrait_framing")) {
+      var fSinglePortrait = field("Single portrait framing");
+      fSinglePortrait.appendChild(singlePortraitFramingSelect(S.single_portrait_framing, function (v) {
+        saveSetting("single_portrait_framing", v);
+      }));
+      photoBody.appendChild(fSinglePortrait);
+    }
+
     var fTransition = field("Transition");
     fTransition.appendChild(
       selectFromOptions(productSettingOptions("transition"), S.transition, function (v) {
@@ -1408,12 +1438,16 @@
     var displayBody = el("div");
     var metadataDateDetails = el("div");
     var fMetadataDateTakenFormat = null;
+    var fMetadataLocationFormat = null;
 
     function refreshMetadataDetails() {
       metadataDateDetails.style.display = S.photo_metadata_date_enabled ? "" : "none";
       if (fMetadataDateTakenFormat) {
         fMetadataDateTakenFormat.style.display =
           S.photo_metadata_date_enabled && S.photo_metadata_date_format === "Date Taken" ? "" : "none";
+      }
+      if (fMetadataLocationFormat) {
+        fMetadataLocationFormat.style.display = S.photo_metadata_location_enabled ? "" : "none";
       }
       displayBadge.className = "on-badge" + (displayIsActive() ? " active" : "");
     }
@@ -1466,6 +1500,15 @@
       onChange: function () { saveSetting("show_clock", S.show_clock); }
     }).field);
     displayBody.appendChild(fMetadataLocation);
+    nativeAdminOnly: if (nativeSettings.has("photo_metadata_location_format")) {
+      fMetadataLocationFormat = field("Location Format");
+      fMetadataLocationFormat.appendChild(
+        selectFromOptions(["City, Country", "City", "Country"], S.photo_metadata_location_format, function (v) {
+          saveSetting("photo_metadata_location_format", v);
+        })
+      );
+      displayBody.appendChild(fMetadataLocationFormat);
+    }
     displayBody.appendChild(fMetadataDate);
     displayBody.appendChild(metadataDateDetails);
     nativeAdminOnly: if (nativeSettings.has("text_shadow_level")) {

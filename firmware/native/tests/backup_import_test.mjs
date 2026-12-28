@@ -122,9 +122,19 @@ for (const colour of ['Black', 'White']) {
   assert.equal(restored.settings.portrait_pair_divider, colour)
 }
 assert.equal(readBackup({ version: 3, photos: { portrait_pair_divider: 'Grey' } }).settings.portrait_pair_divider, undefined)
+for (const format of ['City, Country', 'City', 'Country']) {
+  const backup = createBackup({ photo_metadata_location_format: format })
+  assert.equal(backup.metadata.location_format, format)
+  assert.equal(readBackup(backup).settings.photo_metadata_location_format, format)
+}
+assert.equal(readBackup({ version: 3, metadata: { location_format: 'Region' } }).settings.photo_metadata_location_format,
+  undefined)
 
 const invalidPairFraming = readBackup({ ...stock, photos: { ...legacyPhotos, portrait_pair_framing: 'Stretch' } })
 assert.equal(invalidPairFraming.settings.portrait_pair_framing, undefined)
+const invalidSingleFraming = readBackup({ version: 3, photos: { display_mode: 'Fill', single_portrait_framing: 'Fill' } })
+assert.deepEqual(invalidSingleFraming.settings, { display_mode: 'Fill' })
+assert.match(invalidSingleFraming.notices[0], /frame single portraits/)
 const invalidUpdates = readBackup({
   version: 3, firmware_updates: { auto_update: false, update_frequency: 'Yearly', wifi_auto_update: 'false', unknown: true },
 })
@@ -266,6 +276,9 @@ assert.throws(() => readBackup({ version: 3, connection: 'invalid' }), /Espframe
 const invalidTransition = readBackup({ version: 3, photos: { transition: 'Dissolve', transition_speed: 500 } })
 assert.deepEqual(invalidTransition.settings, {})
 assert.equal(invalidTransition.notices.filter(message => message.includes('transition')).length, 2)
+const invalidOrder = readBackup({ version: 3, photos: { photo_order: 'Album list order' } })
+assert.deepEqual(invalidOrder.settings, {})
+assert.match(invalidOrder.notices[0], /photo order/)
 for (const source of ['all', 'favorites', 'album', 'memories']) {
   for (const duration of [2, 15, 60, 120, 3600, 86400]) {
     const settings = {
@@ -273,6 +286,7 @@ for (const source of ['all', 'favorites', 'album', 'memories']) {
       portrait_pairs_only: duration !== 2,
       portrait_pairing_range: duration % 60 ? 'Within 1 Day' : 'Within 2 Days',
       portrait_pair_framing: duration % 60 ? 'Fill' : 'Follow photo framing',
+      single_portrait_framing: duration % 60 ? 'Follow photo framing' : 'Fit',
       slide_seconds: duration, display_mode: duration % 60 ? 'Fit' : 'Fill',
       transition: duration % 60 ? 'Slide Up' : 'None', transition_speed: 'Normal',
       brightness_day: duration % 60 ? 10 : 100,
@@ -286,6 +300,7 @@ for (const source of ['all', 'favorites', 'album', 'memories']) {
       photo_metadata_date_taken_format: duration % 60 ? 'January 2026' : 'January 1, 2026',
       memories_window: 'Within 7 Days', memories_fallback: false,
       photo_orientation: duration % 60 ? 'Portrait Only' : 'Landscape Only',
+      photo_order: duration % 60 ? 'Random' : 'Cycle through all photos',
       date_filter_enabled: true, date_filter_mode: 'Relative Range', date_from: '', date_to: '2024-02-29',
       relative_amount: 2, relative_unit: 'Months',
       ...(['album', 'memories'].includes(source) ? { album_id: album } : {}),

@@ -5,11 +5,13 @@ const compoundPresets = ['Album', 'Person', 'Tag']
 const groupFlags = { album: 'albums_enabled', person: 'people_enabled', tag: 'tags_enabled' }
 const placeFields = { filter_country: 'country', filter_state: 'state', filter_city: 'city' }
 const displayModes = ['Fill', 'Fit']
+const singlePortraitFramings = ['Follow photo framing', 'Fit']
 const transitions = ['None', 'Cross Fade', 'Fade to Black', 'Fade to White',
   'Slide Left', 'Slide Right', 'Slide Up', 'Slide Down', 'Random']
 const transitionSpeeds = ['Fast', 'Normal', 'Slow']
 const pairFramings = ['Follow photo framing', ...displayModes]
 const pairDividers = ['Black', 'White']
+const photoOrders = ['Random', 'Cycle through all photos']
 const photoOrientations = ['Any', 'Portrait Only', 'Landscape Only']
 const clockFormats = ['24 Hour', '12 Hour']
 const firmwareUpdateFrequencies = ['Hourly', 'Daily', 'Weekly', 'Monthly']
@@ -83,6 +85,7 @@ const metadataFields = {
   show_location: [value => typeof value === 'boolean', 'photo_metadata_location_enabled'],
   date_format: [value => ['Date Taken', 'Relative Date'].includes(value), 'photo_metadata_date_format'],
   date_taken_format: [value => ['1 January, 2026', 'January 1, 2026', 'January 2026'].includes(value), 'photo_metadata_date_taken_format'],
+  location_format: [value => ['City, Country', 'City', 'Country'].includes(value), 'photo_metadata_location_format'],
 }
 const brightnessTransition = value => ["Immediately", "10 minutes", "30 minutes", "60 minutes", "120 minutes"].includes(value)
 const screenFields = {
@@ -231,7 +234,7 @@ export function readBackup(data) {
     if (connectionTimeouts.includes(frequency.conn_timeout)) settings.conn_timeout = frequency.conn_timeout
     else notices.push('Review the connection timeout in the original backup.')
   }
-  for (const [key, options] of [['transition', transitions], ['transition_speed', transitionSpeeds]]) {
+  for (const [key, options] of [['photo_order', photoOrders], ['transition', transitions], ['transition_speed', transitionSpeeds]]) {
     if (!own(photos, key)) continue
     if (options.includes(photos[key])) settings[key] = photos[key]
     else notices.push(`Review the ${key.replace('_', ' ')} in the original backup.`)
@@ -248,6 +251,11 @@ export function readBackup(data) {
   if (own(photos, 'display_mode')) {
     if (displayModes.includes(photos.display_mode)) settings.display_mode = photos.display_mode
     else notices.push('Choose a display mode.')
+  }
+  if (own(photos, 'single_portrait_framing')) {
+    if (singlePortraitFramings.includes(photos.single_portrait_framing))
+      settings.single_portrait_framing = photos.single_portrait_framing
+    else notices.push('Choose how to frame single portraits.')
   }
   if (own(photos, 'portrait_pair_framing')) {
     if (pairFramings.includes(photos.portrait_pair_framing)) settings.portrait_pair_framing = photos.portrait_pair_framing
@@ -365,6 +373,7 @@ export function createBackup(settings, date = new Date()) {
       favorites_enabled: false,
       albums_enabled: false,
       ...filters,
+      ...(photoOrders.includes(settings.photo_order) ? { photo_order: settings.photo_order } : {}),
       ...(memoriesWindows.includes(settings.memories_window) ? { memories_window: settings.memories_window } : {}),
       ...(typeof settings.memories_fallback === 'boolean' ? { memories_fallback: settings.memories_fallback } : {}),
       ...captureDateFieldsFrom(settings),
@@ -372,6 +381,8 @@ export function createBackup(settings, date = new Date()) {
       ...(typeof settings.portrait_pairs_only === 'boolean' ? { portrait_pairs_only: settings.portrait_pairs_only } : {}),
       ...(pairingRanges.includes(settings.portrait_pairing_range) ? { portrait_pairing_range: settings.portrait_pairing_range } : {}),
       ...(displayModes.includes(settings.display_mode) ? { display_mode: settings.display_mode } : {}),
+      ...(singlePortraitFramings.includes(settings.single_portrait_framing)
+        ? { single_portrait_framing: settings.single_portrait_framing } : {}),
       ...(transitions.includes(settings.transition) ? { transition: settings.transition } : {}),
       ...(transitionSpeeds.includes(settings.transition_speed) ? { transition_speed: settings.transition_speed } : {}),
       ...(pairFramings.includes(settings.portrait_pair_framing) ? { portrait_pair_framing: settings.portrait_pair_framing }

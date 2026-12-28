@@ -85,6 +85,33 @@ int main(int argc, char **argv) {
   assert(unsupported_city == country_only);
   photo.city = city;
 
+  using LocationFormat = PhotoMetadataSettings::LocationFormat;
+  auto city_only = blank;
+  auto city_photo = photo;
+  city_photo.country = {};
+  paint(city_only.data(), city_photo, settings, ScreenRotation::Normal, true, local);
+  assert(city_only != normal && city_only != country_only);
+  settings.location_style = LocationFormat::City;
+  auto city_format = blank;
+  paint(city_format.data(), photo, settings, ScreenRotation::Normal, true, local);
+  assert(city_format == city_only);
+  auto city_format_without_city = blank;
+  auto country_photo = photo;
+  country_photo.city = {};
+  paint(city_format_without_city.data(), country_photo, settings, ScreenRotation::Normal, true, local);
+  assert(city_format_without_city == country_only);
+  settings.location_style = LocationFormat::Country;
+  auto country_format = blank;
+  paint(country_format.data(), photo, settings, ScreenRotation::Normal, true, local);
+  assert(country_format == country_only);
+  auto country_format_without_country = blank;
+  paint(country_format_without_country.data(), city_photo, settings, ScreenRotation::Normal, true, local);
+  assert(country_format_without_country == city_only);
+  settings.location_style = LocationFormat::CityAndCountry;
+  auto both_format = blank;
+  paint(both_format.data(), photo, settings, ScreenRotation::Normal, true, local);
+  assert(both_format == normal);
+
   auto capture_date_only = blank;
   settings.show_location = false;
   paint(capture_date_only.data(), photo, settings, ScreenRotation::Normal, false);
