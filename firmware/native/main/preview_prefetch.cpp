@@ -70,7 +70,8 @@ bool PreviewPrefetch::start(const AssetId &id, uint32_t connection, const std::s
   connection_ = connection;
   size_ = size;
   constexpr std::string_view assets = "/assets/";
-  const std::string_view suffix = thumbnail ? "/thumbnail?size=thumbnail" : "/thumbnail?size=preview";
+  const std::string_view suffix = thumbnail ? "/thumbnail?size=thumbnail&edited=true"
+                                            : "/thumbnail?size=preview&edited=true";
   url_.reserve(base_url.size() + assets.size() + id.size() + suffix.size());
   url_.assign(base_url).append(assets).append(id.data()).append(suffix);
   key_ = key;
