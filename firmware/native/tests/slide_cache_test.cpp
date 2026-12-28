@@ -54,11 +54,17 @@ int main() {
     auto lease = cache.reserve(slide, 0, 5);
     assert(lease && cache.complete(*lease, true));
   }
+  assert(cache.window_ready({0, 5}));
+  assert(cache.window_ready({1, 4}));
+  assert(!cache.window_ready({1, 6}));
+  assert(cache.prefetch_action(2) == SlideCache::Prefetch::Skip);
+  assert(cache.prefetch_action(6) == SlideCache::Prefetch::Load);
   assert(!cache.reserve(6, 0, 5));
 
   auto shifted = cache.reserve(6, 1, 6);
   assert(shifted && cache.find(0) == nullptr && cache.find(1) != nullptr);
   assert(cache.find(6) == nullptr);
+  assert(!cache.window_ready({1, 6}));
 
   // Moving the retention window cannot evict a buffer the worker is still
   // writing. Failed preparation returns that buffer to the empty pool.
@@ -71,6 +77,7 @@ int main() {
   assert(cache.find(6) == nullptr);
   assert(cache.complete(*retry, true));
   assert(cache.find(6) == retry->pixels);
+  assert(cache.window_ready({1, 6}));
 
   auto pending = cache.reserve(7, 2, 7);
   assert(pending);
@@ -91,6 +98,8 @@ int main() {
   const auto *previous_photo = cache.find(3);
   const auto *next_photo = cache.find(5);
   assert(cache.needs_refresh(3) && cache.needs_refresh(4) && cache.needs_refresh(5));
+  assert(cache.prefetch_action(4) == SlideCache::Prefetch::Refresh);
+  assert(!cache.window_ready({3, 5}));
   auto redraw = cache.reserve(4, 3, 5, true);
   assert(redraw && redraw->replacement && redraw->pixels != old_crop);
   assert(cache.find(4) == old_crop && cache.find(3) && cache.find(5));
@@ -109,8 +118,10 @@ int main() {
   SlideCache staged{buffers};
   const auto thumbnail = staged.reserve(8, 7, 9);
   assert(thumbnail && staged.complete(*thumbnail, true, false, false, true));
+  assert(staged.window_ready({8, 8}));
   const auto failed_detail = staged.reserve(8, 7, 9, true);
   assert(failed_detail && staged.has_thumbnail(8) && staged.find(8) == thumbnail->pixels);
+  assert(staged.window_ready({8, 8}) && !staged.window_ready({8, 9}));
   assert(staged.complete(*failed_detail, false) && staged.has_thumbnail(8));
   const auto full_detail = staged.reserve(8, 7, 9, true);
   assert(full_detail && !staged.complete(*failed_detail, true));
@@ -123,12 +134,14 @@ int main() {
   assert(cache.find(5) == next_crop->pixels && !cache.needs_refresh(5));
   cache.stop_refresh(3);
   assert(cache.find(3) == previous_photo && !cache.needs_refresh(3));
+  assert(cache.window_ready({3, 5}));
 
   // After retiring a feed, the current photo remains readable while its new
   // neighbor can reuse any released slot at the same logical index.
   const auto *anchor = cache.find(4);
   cache.mark_ready_for_refresh();
   cache.discard_other_ready_slides(4);
+  assert(!cache.window_ready({3, 5}));
   assert(cache.find(4) == anchor && !cache.find(3) && !cache.find(5));
   assert(!cache.needs_refresh(4) && !cache.needs_refresh(5));
   const auto replacement = cache.reserve(5, 4, 9);
@@ -144,6 +157,7 @@ int main() {
     const auto lease = roomy.reserve(slide, 0, 8);
     assert(lease && roomy.complete(*lease, true));
   }
+  assert(roomy.window_ready({0, 8}));
   assert(!roomy.reserve(9, 0, 8));
   roomy.mark_ready_for_refresh();
   const auto near_redraw = roomy.reserve(2, 1, 3, true);
@@ -162,6 +176,7 @@ int main() {
   assert(!captions.needs_refresh(10) && !captions.needs_refresh(11));
   assert(captions.complete(*waiting, true, true));
   captions.mark_waiting_captions_for_refresh();
+  assert(captions.window_ready({10, 11}));
   assert(!captions.needs_refresh(10) && !captions.needs_refresh(11));
   const auto time_layout = captions.caption_request(10);
   assert(time_layout && time_layout->layout_caption && !captions.caption_request(11));
@@ -226,11 +241,15 @@ int main() {
   SlideCache fallback{buffers};
   // Missing asset details do not prevent the uncaptioned slide from being
   // read. Failed and cancelled lookups leave the visible pixels untouched.
+  const auto preceding = fallback.reserve(12, 12, 13);
+  assert(preceding && fallback.complete(*preceding, true));
   const auto without_details = fallback.reserve(13, 12, 13);
   assert(without_details && fallback.complete(*without_details, true, false, true));
+  assert(fallback.window_ready({12, 13}));
   assert(fallback.find(13) == without_details->pixels && fallback.needs_caption_details(13));
   const auto cancelled_details = fallback.reserve(13, 12, 13, true);
   assert(cancelled_details && fallback.complete(*cancelled_details, false));
+  assert(fallback.window_ready({12, 13}));
   assert(fallback.find(13) == without_details->pixels && fallback.needs_caption_details(13));
 
   // A late response cannot update a replacement at the same slide index.
@@ -274,4 +293,51 @@ int main() {
   const auto next_zoom = cache.pin_ready(9);
   assert(next_zoom && !cache.release(*zoom) && cache.is_current(9, *next_zoom));
   assert(cache.release(*next_zoom));
+
+  // Compare every partial window with a direct walk. Unfinished leases
+  // must stop the range, even with more ready photos on the other side.
+  uint16_t frames[SlideCache::capacity]{};
+  SlideCache::Buffers full{};
+  for (size_t i = 0; i < full.size(); ++i)
+    full[i] = &frames[i];
+
+  // Far-away slides must not alias neighbors when the distance is wider
+  // than a 32-bit word. Eviction distances can span the full 64-bit range.
+  {
+    SlideCache wide{full};
+    for (const int64_t slide : std::array<int64_t, 9>{
+             INT64_MIN, INT64_MIN + 1, -(1LL << 32) - 1, -2, 0, 2, (1LL << 32) + 1, INT64_MAX - 1, INT64_MAX}) {
+      const auto lease = wide.reserve(slide, INT64_MIN, INT64_MAX);
+      assert(lease && wide.complete(*lease, true));
+    }
+    const auto middle = wide.ready_range(0, {INT64_MIN, INT64_MAX});
+    assert(middle.first == 0 && middle.last == 0);
+    const auto low = wide.ready_range(INT64_MIN, {INT64_MIN, INT64_MAX});
+    const auto high = wide.ready_range(INT64_MAX, {INT64_MIN, INT64_MAX});
+    assert(low.first == INT64_MIN && low.last == INT64_MIN + 1);
+    assert(high.first == INT64_MAX - 1 && high.last == INT64_MAX);
+    const auto farthest = wide.reserve(INT64_MAX - 2, INT64_MAX - 2, INT64_MAX);
+    assert(farthest && !wide.find(INT64_MIN) && wide.find(INT64_MIN + 1));
+  }
+
+  for (unsigned mask = 0; mask < (1u << full.size()); ++mask) {
+    SlideCache window{full};
+    for (int i = 0; i < static_cast<int>(full.size()); ++i) {
+      const auto lease = window.reserve(i - 4, -4, 4);
+      assert(lease);
+      if (mask & (1u << i))
+        assert(window.complete(*lease, true));
+    }
+    for (int center = -5; center <= 5; ++center) {
+      const auto ready = window.ready_range(center, {-6, 6});
+      int low = center, high = center;
+      while (window.find(low - 1))
+        --low;
+      while (window.find(high + 1))
+        ++high;
+      assert(ready.first == low && ready.last == high);
+      const auto clipped = window.ready_range(center, {center - 1, center + 1});
+      assert(clipped.first == std::max(low, center - 1) && clipped.last == std::min(high, center + 1));
+    }
+  }
 }

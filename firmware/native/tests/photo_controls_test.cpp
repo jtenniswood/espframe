@@ -2,6 +2,7 @@
 #include "photo_zoom_packets.h"
 
 #include <cassert>
+#include <utility>
 #include <vector>
 
 using namespace espframe::native;
@@ -160,11 +161,46 @@ void zoom_packets_are_aligned_and_only_exposed_when_complete() {
     assert(clip.append(packet, PhotoZoomPackets::alignment));
   }
   assert(clip.ready() && clip.used_bytes() == PhotoZoomPackets::alignment * PhotoZoomPackets::frame_count);
+  // Publication moves the clip into the ready cache, then resets the worker.
+  const auto *first = clip.frame(0).data();
+  auto published = std::move(clip);
+  clip = {};
+  assert(!clip.ready() && !clip.used_bytes());
+  assert(published.frame(0).data() == first);
+  assert(published.frame(PhotoZoomPackets::frame_count).empty());
+  assert(!published.append(published.frame(0), PhotoZoomPackets::alignment));
   for (size_t step = PhotoZoomPackets::frame_count; step > 0; --step) {
-    const auto packet = clip.frame(step - 1);
+    const auto packet = published.frame(step - 1);
     assert(reinterpret_cast<uintptr_t>(packet.data()) % PhotoZoomPackets::alignment == 0);
-    assert(packet[2] == step - 1);
+    assert(packet.size() == 5 && packet[2] == step - 1);
   }
+}
+
+void zoom_packet_limits_include_alignment_padding() {
+  const auto jpeg = [](size_t size) {
+    std::vector<uint8_t> packet(size);
+    packet[0] = packet[size - 2] = 0xff;
+    packet[1] = 0xd8;
+    packet.back() = 0xd9;
+    return packet;
+  };
+  constexpr auto limit = PhotoZoomPackets::packet_limit;
+  constexpr auto budget = PhotoZoomPackets::byte_limit;
+  PhotoZoomPackets clip;
+  assert(!clip.append(jpeg(limit + 1), budget));
+  const auto packet = jpeg(limit);
+  for (size_t i = 0; i < budget / limit; ++i)
+    assert(clip.append(packet, limit));
+
+  constexpr auto remaining = budget % limit;
+  const auto last = jpeg(remaining - 1);
+  // A payload can fit the worker's budget before padding but not after.
+  assert(!clip.append(last, last.size()));
+  assert(!clip.append(jpeg(remaining + 1), budget));
+  assert(clip.used_bytes() == budget - remaining && clip.prepared_frames() == budget / limit);
+  assert(clip.append(last, remaining));
+  assert(clip.used_bytes() == budget && !clip.append(jpeg(4), budget));
+  assert(!clip.ready() && clip.frame(0).empty());
 }
 
 void keeps_both_halves_and_the_toolbar_in_the_same_place_when_rotated() {
@@ -265,6 +301,7 @@ int main() {
   catches_up_after_a_slow_render();
   cached_steps_play_in_both_directions();
   zoom_packets_are_aligned_and_only_exposed_when_complete();
+  zoom_packet_limits_include_alignment_padding();
   keeps_both_halves_and_the_toolbar_in_the_same_place_when_rotated();
   scales_portrait_photos_through_the_swipe_seam();
   matches_pixel_center_sampling_in_each_orientation();
