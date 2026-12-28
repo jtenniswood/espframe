@@ -1220,6 +1220,13 @@ inline std::string immich_source_setup_message(const std::string &photo_source) 
   return espframe_i18n_key("source_setup_message");
 }
 
+inline bool immich_use_exif_dimensions(bool edited, int width, int height,
+                                       int exif_width, int exif_height) {
+  // Edits change the display dimensions, while EXIF describes the original.
+  // Keep the existing EXIF fallback when the display size is incomplete.
+  return exif_width > 0 && exif_height > 0 && !(edited && width > 0 && height > 0);
+}
+
 inline bool immich_dimensions_are_portrait(int width, int height,
                                            const std::string &orientation,
                                            bool dimensions_are_raw_exif) {
@@ -1501,8 +1508,10 @@ inline std::string parse_immich_asset_object(JsonObject asset,
   std::string asset_id = asset["id"].as<std::string>();
   std::string photo_date, photo_location, photo_person;
   int photo_year = 0, photo_month = 0, photo_day = 0;
-  bool is_portrait = false;
-  bool orientation_known = false;
+  const int width = asset["width"].is<int>() ? asset["width"].as<int>() : 0;
+  const int height = asset["height"].is<int>() ? asset["height"].as<int>() : 0;
+  bool orientation_known = width > 0 && height > 0;
+  bool is_portrait = orientation_known && height > width;
   auto read_date = [](const std::string &raw, int &year, int &month, int &day) {
     if (raw.size() < 10) return false;
     year = atoi(raw.substr(0, 4).c_str());
@@ -1542,20 +1551,9 @@ inline std::string parse_immich_asset_object(JsonObject asset,
     if (exif["exifImageHeight"].is<int>()) exif_h = exif["exifImageHeight"].as<int>();
     std::string orientation;
     if (exif["orientation"].is<const char *>()) orientation = exif["orientation"].as<std::string>();
-    if (exif_w > 0 && exif_h > 0) {
+    if (immich_use_exif_dimensions(asset["isEdited"] | false, width, height, exif_w, exif_h)) {
       is_portrait = immich_dimensions_are_portrait(
         exif_w, exif_h, orientation, true);
-      orientation_known = true;
-    }
-  }
-
-  // Immich 3 exposes normalized display dimensions on the asset itself. They
-  // remain available when EXIF extraction did not produce dimensions.
-  if (!orientation_known) {
-    int width = asset["width"].is<int>() ? asset["width"].as<int>() : 0;
-    int height = asset["height"].is<int>() ? asset["height"].as<int>() : 0;
-    if (width > 0 && height > 0) {
-      is_portrait = height > width;
       orientation_known = true;
     }
   }
@@ -1569,7 +1567,7 @@ inline std::string parse_immich_asset_object(JsonObject asset,
     }
   }
 
-  std::string img_url = base_url + "/api/assets/" + asset_id + "/thumbnail?size=preview";
+  std::string img_url = base_url + "/api/assets/" + asset_id + "/thumbnail?size=preview&edited=true";
   out_meta->asset_id = asset_id;
   out_meta->image_url = img_url;
   out_meta->date = photo_date;
@@ -1936,7 +1934,8 @@ inline std::string find_immich_portrait_companion_url(const std::string &body,
       ? exif["exifImageWidth"].as<int>() : 0;
     int exif_height = !exif.isNull() && exif["exifImageHeight"].is<int>()
       ? exif["exifImageHeight"].as<int>() : 0;
-    const bool dimensions_are_raw_exif = exif_width > 0 && exif_height > 0;
+    const bool dimensions_are_raw_exif = immich_use_exif_dimensions(
+        asset["isEdited"] | false, width, height, exif_width, exif_height);
     if (dimensions_are_raw_exif) {
       width = exif_width;
       height = exif_height;
@@ -1959,7 +1958,7 @@ inline std::string find_immich_portrait_companion_url(const std::string &body,
 
   const std::string &asset_id = selector.asset_id();
   if (asset_id.empty()) return "";
-  return base_url + "/api/assets/" + asset_id + "/thumbnail?size=preview";
+  return base_url + "/api/assets/" + asset_id + "/thumbnail?size=preview&edited=true";
 }
 
 #endif  // USE_JSON

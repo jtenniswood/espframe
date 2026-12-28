@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../components/espframe/automation_controller.h"
+#include "../components/espframe/firmware_version.h"
 #include <cstdio>
 #include <cstdlib>
 
@@ -21,6 +22,24 @@ struct AutomationTestState {
   int target_slot = 0, active_slot = 0;
   struct { bool workflow_busy = false; } portrait;
   struct { bool fetch_in_flight[3]{}; } slot_flags;
+};
+// The HTTP OTA platform is unavailable on the host. Model the two ways
+// ESPHome publishes AVAILABLE for the same release.
+struct AutomationTestUpdate {
+  struct {
+    const char *current_version = "v2.1.0";
+    const char *latest_version = "v2.1.1";
+  } update_info;
+  int installs = 0;
+  bool error = false;
+  void (*callback)() = nullptr;
+
+  void add_on_state_callback(void (*fn)()) { callback = fn; }
+  bool status_has_error() const { return error; }
+  void publish_available(bool failed) {
+    error = failed;
+    callback();
+  }
 };
 inline void automation_require(bool passed, const char *message) {
   if (passed) return;
