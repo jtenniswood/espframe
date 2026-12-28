@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -30,6 +31,26 @@ struct WebLogPage {
 class WebLogBuffer {
  public:
   static constexpr size_t capacity = 64;
+  static constexpr size_t export_capacity = capacity * WebLogLine::message_capacity;
+
+  uint32_t position() const { return sequence_; }
+
+  // Snapshot only the public entries from this diagnostics session. The live
+  // Logs tab has its own cursor and can still show earlier startup messages.
+  size_t export_text(uint32_t after, std::span<char, export_capacity> output) const {
+    const auto count = std::min<size_t>(capacity, sequence_ - std::min(after, sequence_));
+    size_t used = 0;
+    for (size_t i = 0; i < count; ++i) {
+      const auto &entry = entries_[(sequence_ - count + i) % capacity];
+      auto line = strip_color_prefix(entry.message.data());
+      if (line.ends_with("\x1b[0m"))
+        line.remove_suffix(4);
+      std::copy(line.begin(), line.end(), output.begin() + used);
+      used += line.size();
+      output[used++] = '\n';
+    }
+    return used;
+  }
 
   void append(std::string_view line) {
     const auto plain = strip_color_prefix(line);
@@ -94,5 +115,7 @@ class WebLogBuffer {
 
 void start_web_logs();
 WebLogPage read_web_logs(uint32_t after, std::span<WebLogLine> output);
+uint32_t web_log_position();
+std::optional<size_t> export_web_logs(uint32_t after, std::span<char, WebLogBuffer::export_capacity> output);
 
 }  // namespace espframe::native

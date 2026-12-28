@@ -10,12 +10,14 @@
 #include "native_configuration.h"
 #include "native_network.h"
 #include "native_release_updates.h"
+#include "screen_capture.h"
 #include "screen_control.h"
 #include "web_logs.h"
 #include "native_wireguard.h"
 #include "native_tailscale.h"
 
 #include "cJSON.h"
+#include "esp_heap_caps.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
 #include "esp_netif.h"
@@ -33,10 +35,12 @@
 #include <charconv>
 #include <cinttypes>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <iterator>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string_view>
 
 namespace espframe::native {
@@ -49,6 +53,9 @@ httpd_handle_t server{};
 esp_timer_handle_t restart_timer{};
 std::atomic<bool> guarded_restart{};
 std::optional<ResetMode> resetting;
+// Only the HTTP server task changes this cursor, after a successful settings write.
+// No cursor means neither diagnostic endpoint is available.
+std::optional<uint32_t> diagnostics_start;
 std::string authorization;
 
 extern const char admin_preview_start[] asm("_binary_admin_preview_html_start");
@@ -655,6 +662,77 @@ esp_err_t status(httpd_req_t *request) {
   return send_configuration(request, document.get());
 }
 
+esp_err_t diagnostic_error(httpd_req_t *request, const char *status, const char *message) {
+  httpd_resp_set_status(request, status);
+  httpd_resp_set_type(request, "text/plain; charset=utf-8");
+  return httpd_resp_sendstr(request, message);
+}
+
+bool authorize_diagnostics(httpd_req_t *request) {
+  if (!authorize(request))
+    return false;
+  if (!diagnostics_start) {
+    diagnostic_error(request, "403 Forbidden", "Enable Diagnostics on the frame first.");
+    return false;
+  }
+  if (esp_timer_is_active(restart_timer)) {
+    diagnostic_error(request, "409 Conflict", "Wait for the frame to restart and try again.");
+    return false;
+  }
+  return true;
+}
+
+esp_err_t diagnostic_frame(httpd_req_t *request) {
+  if (!authorize_diagnostics(request))
+    return ESP_OK;
+  ScreenCapture capture;
+  switch (capture_screen(capture)) {
+    case CaptureResult::Asleep:
+      return diagnostic_error(request, "409 Conflict", "Wake the frame to capture the screen.");
+    case CaptureResult::Busy:
+      return diagnostic_error(request, "409 Conflict", "Wait for a photo to appear, then capture again.");
+    case CaptureResult::NoMemory:
+      return diagnostic_error(request, "503 Service Unavailable", "Not enough free memory to capture. Try again shortly.");
+    case CaptureResult::Ready:
+      break;
+  }
+  // The browser converts the little-endian RGB565 snapshot to PNG. The
+  // player is free to draw the next frame throughout the network transfer.
+  char geometry[24]{};
+  std::snprintf(geometry, sizeof(geometry), "%d,%d", capture.width, capture.height);
+  httpd_resp_set_hdr(request, "X-Frame-Geometry", geometry);
+  httpd_resp_set_type(request, "application/octet-stream");
+  // A slow reader must not keep the single settings server busy indefinitely.
+  const auto deadline = esp_timer_get_time() + 15'000'000;
+  const auto *bytes = reinterpret_cast<const char *>(capture.pixels.get());
+  constexpr size_t size = pixel_count * sizeof(uint16_t);
+  constexpr size_t chunk = 16 * 1024;
+  for (size_t offset = 0; offset < size; offset += chunk) {
+    if (esp_timer_get_time() >= deadline ||
+        httpd_resp_send_chunk(request, bytes + offset, std::min(chunk, size - offset)) != ESP_OK)
+      return ESP_FAIL;
+  }
+  return httpd_resp_send_chunk(request, nullptr, 0);
+}
+
+esp_err_t diagnostic_logs(httpd_req_t *request) {
+  if (!authorize_diagnostics(request))
+    return ESP_OK;
+  constexpr size_t capacity = WebLogBuffer::export_capacity;
+  std::unique_ptr<char[], decltype(&std::free)> buffer(
+      static_cast<char *>(heap_caps_malloc(capacity, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)), std::free);
+  if (!buffer)
+    return diagnostic_error(request, "503 Service Unavailable", "Not enough free memory to export logs. Try again shortly.");
+  const auto size = export_web_logs(*diagnostics_start, std::span<char, capacity>(buffer.get(), capacity));
+  if (!size)
+    return diagnostic_error(request, "503 Service Unavailable", "The log buffer is unavailable. Restart the frame and try again.");
+  if (*size == 0)
+    return diagnostic_error(request, "409 Conflict", "No new log entries yet. Reproduce the issue and try again.");
+  httpd_resp_set_type(request, "text/plain; charset=utf-8");
+  httpd_resp_set_hdr(request, "Content-Disposition", "attachment; filename=espframe-device-logs.txt");
+  return httpd_resp_send(request, buffer.get(), *size);
+}
+
 esp_err_t logs(httpd_req_t *request) {
   if (!authorize(request))
     return ESP_OK;
@@ -918,6 +996,12 @@ esp_err_t save_configuration(httpd_req_t *request) {
     return configuration_reply(request, {"400 Bad Request", "invalid_configuration", {}});
   const auto previous_ntp_revision = ntp_settings_revision.load(std::memory_order_relaxed);
   const auto result = update_configuration(json->c_str());
+  if (!result.error && result.diagnostics_enabled) {
+    if (!*result.diagnostics_enabled)
+      diagnostics_start.reset();
+    else if (!diagnostics_start)
+      diagnostics_start = web_log_position();
+  }
   if (!result.error)
     apply_wireguard_disable();
   if (!result.error && result.restart_required && esp_timer_start_once(restart_timer, 800'000) != ESP_OK)
@@ -964,6 +1048,7 @@ esp_err_t reset_settings(httpd_req_t *request) {
     return configuration_reply(request, {"400 Bad Request", "invalid_mode", {}});
   const auto result = reset_configuration(*mode);
   if (!result.error) {
+    diagnostics_start.reset();
     if (esp_timer_start_once(restart_timer, 800'000) != ESP_OK)
       return configuration_reply(request, {"500 Internal Server Error", "restart_required", {}});
     resetting = mode;
@@ -1106,6 +1191,7 @@ void restart(void *) {
 bool start_web_settings(const Settings &settings, NativeNetwork &network) {
   if (server)
     return true;
+  diagnostics_start = settings.diagnostics_enabled ? std::optional<uint32_t>{0} : std::nullopt;
   if (!settings.web_password.empty()) {
     const std::string credentials = "espframe:" + settings.web_password;
     std::array<unsigned char, auth_capacity> base64{};
@@ -1151,6 +1237,8 @@ bool start_web_settings(const Settings &settings, NativeNetwork &network) {
       {.uri = offline_photo_path, .method = HTTP_POST, .handler = offline_photos, .user_ctx = &network},
 #endif
       {.uri = "/espframe/api/v1/logs", .method = HTTP_GET, .handler = logs, .user_ctx = &network},
+      {.uri = "/espframe/api/v1/diagnostics/frame", .method = HTTP_GET, .handler = diagnostic_frame, .user_ctx = &network},
+      {.uri = "/espframe/api/v1/diagnostics/logs", .method = HTTP_GET, .handler = diagnostic_logs, .user_ctx = &network},
       {.uri = "/espframe/api/v1/wireguard", .method = HTTP_GET, .handler = wireguard_state, .user_ctx = &network},
 #if NATIVE_TAILSCALE
       {.uri = "/espframe/api/v1/tailscale", .method = HTTP_GET, .handler = tailscale_configuration, .user_ctx = &network},

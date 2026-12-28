@@ -157,6 +157,7 @@ struct Settings : PhotoFeedSettings, PhotoConnectionSettings {
   ScreenBrightness screen_brightness() const;
   ScreenRotation screen_rotation{ScreenRotation::Normal};
   bool developer_features_enabled{};
+  bool diagnostics_enabled{};
 #if NATIVE_OFFLINE_PHOTOS
   OfflineCachePreferences offline_cache;
 #endif

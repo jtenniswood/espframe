@@ -11,6 +11,7 @@ class FrameSlots {
   explicit FrameSlots(unsigned count = 2) : count_(count) {}
   bool can_pin() const { return count_ == 3; }
   bool queued() const { return pending_ != none; }
+  unsigned presented() const { return queued() ? none : front_; }
 
   unsigned preparation_slot() const {
     for (unsigned index = 0; index < count_; ++index)
