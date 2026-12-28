@@ -18,7 +18,7 @@ class SlideCache {
   using Buffers = std::array<uint16_t *, capacity>;
 
   struct Lease {
-    uint16_t *pixels;
+    uint16_t *pixels;  // Null for a caption request, which only identifies a ready revision.
     SlideIndex slide;
     size_t slot;
     uint32_t ticket;
@@ -127,18 +127,33 @@ class SlideCache {
   }
 
   bool needs_caption_details(SlideIndex slide) const {
-    for (const auto &entry : this->entries_) {
-      if (entry.state == State::Ready && entry.slide == slide)
-        return entry.caption_waiting_for_details;
-    }
-    return false;
+    const auto slot = ready_slot(slide);
+    return slot && entries_[*slot].caption_waiting_for_details;
   }
 
-  void stop_caption_details(SlideIndex slide) {
-    for (auto &entry : this->entries_) {
-      if (entry.state == State::Ready && entry.slide == slide)
-        entry.caption_waiting_for_details = false;
-    }
+  // A caption fetch must not consume a spare slot or invalidate a zoom reader.
+  std::optional<Lease> caption_request(SlideIndex slide) const {
+    const auto slot = ready_slot(slide);
+    if (!slot)
+      return {};
+    const auto &entry = entries_[*slot];
+    if (entry.thumbnail || entry.needs_refresh || !entry.caption_waiting_for_details)
+      return {};
+    return Lease{nullptr, slide, *slot, entry.ticket, true};
+  }
+
+  bool complete_caption(const Lease &request, bool updated, bool waiting_for_time) {
+    if (request.pixels || request.slot >= capacity)
+      return false;
+    auto &entry = entries_[request.slot];
+    // A retired source can leave its last photo on screen with the same ticket.
+    if (entry.state != State::Ready || entry.slide != request.slide || entry.ticket != request.ticket ||
+        !entry.caption_waiting_for_details)
+      return false;
+    entry.caption_waiting_for_details = false;
+    if (updated)
+      entry.caption_waiting_for_time = waiting_for_time;
+    return true;
   }
 
   std::optional<Lease> reserve(SlideIndex slide, SlideIndex keep_first, SlideIndex keep_last, bool replacement = false) {
