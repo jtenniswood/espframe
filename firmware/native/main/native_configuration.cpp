@@ -194,6 +194,7 @@ cJSON *configuration_snapshot(const Settings &settings, std::optional<SolarTimes
       !cJSON_AddStringToObject(values, "single_portrait_framing", single_portrait_framing_name(settings.single_portrait_framing)) ||
       !cJSON_AddStringToObject(values, "portrait_pair_framing", pair_framing_name(settings.pair_framing)) ||
       !cJSON_AddStringToObject(values, "portrait_pair_divider", pair_divider_name(settings.pair_divider)) ||
+      !cJSON_AddStringToObject(values, "photo_order", settings.photo_order_name()) ||
       !cJSON_AddStringToObject(values, "photo_metadata_location_format", settings.metadata.location_format()) ||
       !cJSON_AddNumberToObject(values, "text_shadow_level", settings.text_shadow_level) ||
       !cJSON_AddNumberToObject(values, "text_shadow_strength", settings.legacy_text_shadow_strength()) ||
@@ -377,7 +378,8 @@ ConfigurationUpdate update_configuration(const char *json) {
     }
     if (requested_key == "prepared_slide_url" || requested_key == "prepared_slide_token" ||
         requested_key == "single_portrait_framing" || requested_key == "portrait_pair_framing" ||
-        requested_key == "portrait_pair_divider" || requested_key == "photo_metadata_location_format") {
+        requested_key == "portrait_pair_divider" || requested_key == "photo_order" ||
+        requested_key == "photo_metadata_location_format") {
       if (!cJSON_IsString(value) || cJSON_HasObjectItem(update.get(), value->string))
         return {"422 Unprocessable Entity", "invalid_value", value->string};
       if (!add_copy(update.get(), value->string, value))

@@ -89,6 +89,13 @@
             <label><input name="memories_fallback" type="checkbox" class="inline-option" checked> Fall back to all photos</label>
             <small>The Immich key needs memory.read permission.</small>
           </div>
+          <label>Photo order
+            <select name="photo_order">
+              <option value="">Use saved order (random on new setup)</option>
+              <option>Random</option>
+              <option>Cycle through all photos</option>
+            </select>
+          </label>
           <details id="filter-controls" open hidden>
             <summary>Custom photo filters</summary>
             <p>Separate Immich IDs with commas. Exclusions and ratings require Immich 3.2 or newer.</p>

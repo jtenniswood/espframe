@@ -26,6 +26,7 @@ const backup = {
   connection: { immich_url: 'https://photos.test', api_key: 'old-api-key', home_assistant_key: 'backup-key' },
   firmware_updates: JSON.parse(oldBackup).firmware_updates,
   photos: { source: 'Memories', album_ids: album, show_album: true, portrait_pairing: false, portrait_pairs_only: true,
+    photo_order: 'Cycle through all photos',
     portrait_pairing_range: 'Any Time', display_mode: 'Fill', single_portrait_framing: 'Fit', orientation: 'Landscape Only',
     transition: 'Slide Down', transition_speed: 'Slow',
     memories_window: 'Within 7 Days', memories_fallback: false, date_filter_enabled: true,
@@ -167,6 +168,8 @@ const verify = `
       || form.elements.memories_fallback.checked) throw new Error('On This Day settings were not prefilled')
     if (!document.querySelector('#capture-dates').hidden || form.elements.date_from.value !== '2024-02-29')
       throw new Error('Inactive capture date options were not preserved')
+    if (form.elements.photo_order.getClientRects().length || form.elements.photo_order.value !== 'Cycle through all photos')
+      throw new Error('On This Day should hide and preserve photo order')
     if (form.querySelector('output[for="brightness_day"]').textContent !== '75%'
       || form.querySelector('output[for="brightness_night"]').textContent !== '35%')
       throw new Error('Imported brightness was not shown')
@@ -208,6 +211,7 @@ const verify = `
     if (attempts !== 1 || received.immich_key !== 'entered-api-key' || received.ssid !== 'Test Wi-Fi'
       || received.web_password !== 'test-admin-password'
       || received.photo_source !== 'memories' || received.album_id !== '${album}' || received.slide_seconds !== 86400
+      || received.photo_order !== 'Cycle through all photos'
       || received.memories_window !== 'Within 7 Days' || received.memories_fallback !== false
       || received.portrait_pairing !== false || received.portrait_pairs_only !== true
       || received.portrait_pairing_range !== 'Any Time' || received.portrait_pair_framing !== 'Fill'
@@ -265,6 +269,7 @@ const verify = `
     if (attempts !== 4 || received.immich_key !== 'after-improv'
       || Object.hasOwn(received, 'ssid') || Object.hasOwn(received, 'password') || Object.hasOwn(received, 'frame_name')
       || Object.hasOwn(received, 'home_assistant_key') || Object.hasOwn(received, 'display_mode')
+      || Object.hasOwn(received, 'photo_order')
       || Object.hasOwn(received, 'web_password') || Object.hasOwn(received, 'single_portrait_framing')
       || Object.hasOwn(received, 'photo_metadata_album_enabled')
       || Object.hasOwn(received, 'portrait_pair_framing') || Object.hasOwn(received, 'portrait_pairs_only')
@@ -282,6 +287,11 @@ const verify = `
     if (form.elements.photo_source.value !== 'custom' || document.querySelector('#filter-controls').hidden
       || !form.elements.people_enabled.checked || form.elements.minimum_rating.value !== '4+')
       throw new Error('Compound photo filters did not appear in the source editor')
+    if (form.elements.photo_order.value || !form.elements.album_order.getClientRects().length)
+      throw new Error('The older backup replaced the saved photo order')
+    form.elements.photo_order.value = 'Cycle through all photos'
+    form.elements.photo_order.dispatchEvent(new Event('change', { bubbles: true }))
+    if (form.elements.album_order.getClientRects().length) throw new Error('Album order stayed visible while cycling')
     form.elements.portrait_pair_framing.value = 'Follow photo framing'
     form.elements.portrait_pair_framing.dispatchEvent(new Event('change', { bubbles: true }))
     form.elements.display_mode.value = 'Fit'
@@ -301,6 +311,7 @@ const verify = `
     if (Object.hasOwn(received, 'photo_metadata_location_format') || Object.hasOwn(received, 'photo_metadata_location_enabled'))
       throw new Error('An older backup replaced the saved location settings')
     if (attempts !== 5 || received.photo_source !== 'custom' || !received.albums_enabled || !received.people_enabled
+      || received.photo_order !== 'Cycle through all photos'
       || !received.tags_enabled || received.album_order !== 'Album list order' || received.filter_country !== 'New Zealand'
       || received.excluded_tag_ids !== '66666666-6666-4666-8666-666666666666' || received.minimum_rating !== '4+'
       || received.favorite_mode !== 'Exclude favorites' || received.immich_key !== 'filtered-key'

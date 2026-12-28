@@ -1,8 +1,10 @@
 #include "immich_selection.h"
+#include "photo_cycle.h"
 #include "unavailable_previews.h"
 
 #include <algorithm>
 #include <cassert>
+#include <cstdio>
 
 using namespace espframe::native;
 using namespace std::chrono;
@@ -106,7 +108,224 @@ void test_unavailable_previews(const AssetId &first, const AssetId &second) {
   assert(!unavailable.contains(second, 30'000'005));
 }
 
+ImmichPhoto cycle_photo(unsigned number, unsigned day = 1) {
+  ImmichPhoto photo;
+  std::snprintf(photo.id.data(), photo.id.size(), "%08u-18ac-4d7d-876a-a636759a1aec", number);
+  std::snprintf(photo.file_created_at.data(), photo.file_created_at.size(), "2024-03-%02uT12:00:00.000Z", day);
+  return photo;
+}
+
+void test_photo_cycle() {
+  PhotoCycle cycle;
+  // Play past both the batch and the 128-slide navigation history. A
+  // new pass should start only after every page has been consumed.
+  for (unsigned size : {1u, 4u, 16u, 150u, 150u}) {
+    unsigned left = size;
+    std::string cursor;
+    do {
+      cycle.begin(1);
+      assert(cycle.refill() == 0 && cycle.page(0).cursor == cursor);
+      PhotoSearchResult page;
+      page.valid = true;
+      for (unsigned i = 0; i < photo_search_batch && i < left; ++i)
+        page.photos.push_back(cycle_photo(left - i));
+      cursor = left > photo_search_batch ? std::to_string(left - photo_search_batch) : "";
+      page.next_cursor = cursor;
+      cycle.accept(0, std::move(page));
+      const auto batch = cycle.take();
+      assert(!batch.empty());
+      for (const auto &photo : batch) {
+        assert(photo.id == cycle_photo(left).id);
+        --left;
+      }
+      assert(cycle.more() == (left > 0));
+    } while (left);
+  }
+
+  // Interleaved, overlapping groups with equal timestamps, an empty
+  // locally filtered page and a transport retry on the other branch.
+  const auto a = cycle_photo(1, 3), b = cycle_photo(4, 2), c = cycle_photo(3, 2), d = cycle_photo(5);
+  cycle.begin(2);
+  cycle.accept(0, {{a, c}, 2, {}, true});
+  assert(cycle.take().empty() && cycle.refill() == 1);
+  cycle.accept(1, {{}, 0, "page2", true});
+  assert(cycle.take().empty() && cycle.refill() == 1);
+  cycle.accept(1, {});
+  assert(cycle.refill() == 1 && cycle.page(1).cursor == "page2");
+  cycle.page(1).shrink();
+  assert(cycle.page(1).count == 4 && cycle.page(1).cursor == "page2");
+  cycle.accept(1, {{a, b, c, d}, 0, {}, true});
+  const auto first = cycle.take();
+  assert(first.size() == 3 && first[0].id == a.id && first[1].id == b.id && first[2].id == c.id);
+  assert(cycle.refill() == 0 && cycle.page(0).number == 2);
+  cycle.page(0).shrink();
+  assert(cycle.page(0).number == 5 && cycle.page(0).count == 4);
+  cycle.accept(0, {{c, d}, 0, {}, true});  // A new upload pushed c onto this page too.
+  const auto last = cycle.take();
+  assert(last.size() == 1 && last[0].id == d.id && !cycle.more());
+
+  // An unmatched portrait can pair across pages, even after an empty page.
+  cycle.begin(1);
+  cycle.accept(0, {{a}, 0, "more", true});
+  auto portrait = cycle.take().front();
+  portrait.portrait = true;
+  cycle.defer_portrait(portrait);
+  cycle.accept(0, {{}, 0, "last", true});
+  assert(cycle.take().empty() && cycle.more());
+  cycle.accept(0, {{b}, 0, {}, true});
+  const auto pair = cycle.take();
+  assert(pair.size() == 2 && pair.front().id == a.id && pair.back().id == b.id && !cycle.more());
+
+  // With three compatible portraits, the last one needs the first partner
+  // from the next pass. Two passes should yield AB, CA, BC.
+  auto portraits = std::vector{a, b, c};
+  for (auto &photo : portraits)
+    photo.portrait = photo.orientation_known = true;
+  cycle.begin(1);
+  cycle.accept(0, {portraits, 0, {}, true});
+  const auto odd = cycle.take();
+  assert(odd.size() == 3 && !cycle.more());
+  cycle.defer_portrait(odd.back());
+  cycle.begin(1);
+  cycle.accept(0, {portraits, 0, {}, true});
+  const auto wrapped = cycle.take();
+  assert(wrapped.size() == 3 && wrapped[0].id == c.id && wrapped[1].id == a.id && wrapped[2].id == b.id);
+  assert(cycle.more() && !cycle.refill());
+  cycle.defer_portrait(wrapped.back());
+  const auto final_pair = cycle.take();
+  assert(final_pair.size() == 2 && final_pair[0].id == b.id && final_pair[1].id == c.id && !cycle.more());
+
+  // Filtering out just the last page still leaves a portrait waiting,
+  // whereas a completely empty pass clears it.
+  cycle.begin(1);
+  cycle.accept(0, {{portrait}, 0, "filtered", true});
+  cycle.defer_portrait(cycle.take().front());
+  cycle.accept(0, {{}, 0, {}, true});
+  assert(cycle.take().empty() && !cycle.more());
+  cycle.begin(1);
+  cycle.accept(0, {{b}, 0, {}, true});
+  assert(cycle.take().size() == 2);
+  cycle.defer_portrait(portrait);
+  cycle.begin(1);
+  cycle.accept(0, {{}, 0, {}, true});
+  assert(cycle.take().empty() && !cycle.more());
+  cycle.begin(1);
+  cycle.accept(0, {{b}, 0, {}, true});
+  assert(cycle.take().size() == 1);
+
+  // A lone portrait must never pair with itself or leak into a changed selection.
+  cycle.defer_portrait(portrait);
+  cycle.begin(1);
+  cycle.accept(0, {{portrait}, 0, {}, true});
+  assert(cycle.take().size() == 1);
+  cycle.begin(1);
+  cycle.accept(0, {{a}, 0, "another", true});
+  cycle.defer_portrait(cycle.take().front());
+  cycle.reset();
+  cycle.begin(1);
+  assert(cycle.page(0).cursor.empty());
+  cycle.accept(0, {{c}, 0, {}, true});
+  assert(cycle.take().size() == 1 && !cycle.more());
+}
+
+void test_cycle_search() {
+  using Api = ImmichSearchApi;
+  const PhotoSource album{PhotoSourceMode::Album, "c48e2980-18ac-4d7d-876a-a636759a1aec"};
+  const PhotoSource favorites{PhotoSourceMode::Favorites, {}};
+  assert(make_photo_search(16, {}, Api::Unknown, {}, 1, false, {}, 0, true).path.empty());
+  const auto photos = parse_photo_search(R"({"assets":{"items":[
+    {"id":"c48e2980-18ac-4d7d-876a-a636759a1aec","localDateTime":"2024-03-01T00:12:00.000Z",
+     "fileCreatedAt":"2024-02-29T23:12:00.123Z"},
+    {"id":"0406c468-dabf-4777-bb93-ac6fdac62857"}
+  ]}})", 16, true, false).photos;
+  assert(photos.size() == 2 && photos[0].metadata.capture_day == parse_calendar_day("2024-03-01"));
+  assert(std::string_view(photos[0].file_created_at.data()) == "2024-02-29T23:12:00.123Z");
+  assert(photos[1].file_created_at.front() == '\0');
+  const auto page = parse_photo_search(
+      R"({"assets":{"items":[{"id":"c48e2980-18ac-4d7d-876a-a636759a1aec","width":9,"height":7}],"nextCursor":"a\"b\\c"}})",
+      16, true, false, {}, false, PhotoOrientation::Portrait);
+  assert(page.valid && page.photos.empty() && !page.next_page && page.next_cursor == R"(a"b\c)");
+  const auto next = make_photo_search(4, album, Api::Structured, {}, 2, true, {}, 0, true, page.next_cursor);
+  assert(next.body.find(R"("cursor":"a\"b\\c","withExif":true)") != std::string::npos);
+  assert(next.body.find("page") == std::string::npos);
+  assert(parse_photo_search(R"({"assets":{"items":[],"nextCursor":null}})", 4, true, false).next_cursor.empty());
+  assert(parse_photo_search(R"({"assets":{"items":[],"nextCursor":3}})", 4, true, false).next_cursor.empty());
+  assert(!parse_photo_search(R"({"assets":{"items":null,"nextCursor":"abc"}})", 4, true, false).valid);
+
+  for (const auto &source : {PhotoSource{}, favorites, album}) {
+    const auto legacy = make_photo_search(4, source, Api::Legacy, {}, 7, false, {}, 0, true, "unused");
+    assert(legacy.path == "/search/metadata" && legacy.paged && legacy.body.find(R"("page":7)") != std::string::npos);
+    assert(legacy.body.find("cursor") == std::string::npos);
+    const auto modern = make_photo_search(4, source, Api::Structured, {}, 1, false, {}, 0, true);
+    assert(modern.path == "/search/metadata" && modern.paged);
+    assert(modern.body == make_photo_search(4, source, Api::Structured).body);
+  }
+}
+
+void test_cycle_filters() {
+  using Api = ImmichSearchApi;
+  const std::string a = "c48e2980-18ac-4d7d-876a-a636759a1aec";
+  const std::string b = "0406c468-dabf-4777-bb93-ac6fdac62857";
+  PhotoFilters filters;
+  auto &criteria = filters.criteria;
+  assert(cycle_photo_filter_count(filters, Api::Structured) == 1);
+  criteria.albums_enabled = true;
+  assert(cycle_photo_filter_count(filters, Api::Structured) == 0);
+  criteria.album_ids = a + "," + b;
+  criteria.people_enabled = true;
+  criteria.person_ids = b + "," + a;
+  criteria.person_matching = "All selected people";
+  criteria.tags_enabled = true;
+  criteria.excluded_tag_ids = b;
+  assert(cycle_photo_filter_count(filters, Api::Legacy) == 0);
+  assert(cycle_photo_filter_count(filters, Api::Structured) == 1);
+  const auto combined = cycle_photo_filter_branch(filters, Api::Structured, 0);
+  assert(combined.group == "All" && combined.album_ids == criteria.album_ids && combined.person_ids == criteria.person_ids);
+  const auto request = make_filtered_photo_search(16, filters, combined, Api::Structured, {}, 8, false, {}, 0, true, "a\"b");
+  assert(request.paged && request.path == "/search/metadata");
+  assert(request.body.find(R"("cursor":"a\"b")") != std::string::npos && request.body.find("page") == std::string::npos);
+  assert(request.body.find(R"("albumIds":{"any":["c48e2980-18ac-4d7d-876a-a636759a1aec","0406c468-dabf-4777-bb93-ac6fdac62857"]})") != std::string::npos);
+  assert(request.body.find(R"("personIds":{"all":)") != std::string::npos);
+
+  criteria.inclusion_matching = "Match any enabled group";
+  assert(cycle_photo_filter_count(filters, Api::Structured) == 2);
+  const auto albums = cycle_photo_filter_branch(filters, Api::Structured, 0);
+  const auto people = cycle_photo_filter_branch(filters, Api::Structured, 1);
+  assert(albums.group == "Album" && albums.album_ids == criteria.album_ids && albums.person_ids.empty());
+  assert(people.group == "Person" && people.person_ids == criteria.person_ids && people.album_ids.empty());
+  for (const auto &branch : {albums, people}) {
+    const auto query = make_filtered_photo_search(16, filters, branch, Api::Structured, {}, 1, false, {}, 0, true);
+    assert(query.body.find(R"("tagIds":{"none":["0406c468-dabf-4777-bb93-ac6fdac62857"]})") != std::string::npos);
+  }
+  criteria.albums_enabled = criteria.people_enabled = false;
+  assert(cycle_photo_filter_count(filters, Api::Structured) == 1);
+  assert(cycle_photo_filter_branch(filters, Api::Structured, 0).group.empty());
+
+  criteria.albums_enabled = criteria.people_enabled = true;
+  criteria.excluded_tag_ids.clear();
+  criteria.tag_ids = a + "," + b;
+  assert(cycle_photo_filter_count(filters, Api::Legacy) == 5);
+  assert(cycle_photo_filter_branch(filters, Api::Legacy, 0).album_ids == a);
+  assert(cycle_photo_filter_branch(filters, Api::Legacy, 1).album_ids == b);
+  assert(cycle_photo_filter_branch(filters, Api::Legacy, 2).person_ids == criteria.person_ids);
+  assert(cycle_photo_filter_branch(filters, Api::Legacy, 3).tag_ids == a);
+  const auto last = cycle_photo_filter_branch(filters, Api::Legacy, 4);
+  assert(last.group == "Tag" && last.tag_ids == b && last.album_ids.empty() && last.person_ids.empty());
+  const auto flat = make_filtered_photo_search(4, filters, last, Api::Legacy, {}, 7, false, {}, 0, true);
+  assert(flat.paged && flat.path == "/search/metadata" && flat.body.find(R"("page":7)") != std::string::npos);
+
+  criteria.inclusion_matching = "Match all enabled groups";
+  assert(cycle_photo_filter_count(filters, Api::Legacy) == 0);  // Compound any-tag requires structured search.
+  criteria.tags_enabled = false;
+  assert(cycle_photo_filter_count(filters, Api::Legacy) == 2);
+  const auto second = cycle_photo_filter_branch(filters, Api::Legacy, 1);
+  assert(second.group == "All" && second.album_ids == b && second.person_ids == criteria.person_ids && second.tag_ids.empty());
+}
+
 int main() {
+  test_photo_cycle();
+  test_cycle_search();
+  test_cycle_filters();
   const std::string album_filter = "11111111-1111-4111-8111-111111111111,22222222-2222-4222-8222-222222222222";
   const auto album_list = R"([
     {"id":"11111111-1111-4111-8111-111111111111","albumName":"Holiday"},
