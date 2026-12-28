@@ -440,13 +440,8 @@ esp_err_t current(httpd_req_t *request) {
       !cJSON_AddBoolToObject(document.get(), "firmware_update", can_update_firmware()) ||
       !cJSON_AddStringToObject(document.get(), "board_revision", NATIVE_BOARD))
     return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "Unable to load settings.");
-  auto *zones = cJSON_AddObjectToObject(document.get(), "clock_timezones");
-  if (!zones)
+  if (!add_clock_timezones(document.get()))
     return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "Unable to load timezones.");
-  for (const auto &zone : clock_zones()) {
-    if (!cJSON_AddStringToObject(zones, zone.option, zone.label))
-      return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "Unable to load timezones.");
-  }
   std::unique_ptr<char, decltype(&cJSON_free)> body(cJSON_PrintUnformatted(document.get()), cJSON_free);
   if (!body)
     return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "Unable to load settings.");
