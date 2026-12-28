@@ -309,6 +309,22 @@
       details: panel,
       onChange: function () {
         updateWireguardStatus(tunnelStatus, header?.wireguard);
+        nativeAdminOnly: if (viaWireguard && !S.wireguard_enabled) {
+          // A lost reply is inconclusive when this write removes our own route.
+          saveSettingValues({ wireguard_enabled: false }).then(function () {
+            saved();
+            showBanner("WireGuard is off. Reconnect to Settings over Wi-Fi.", "info", 0);
+          }, function (error) {
+            if (error instanceof EspframeApiError && (error.kind === "offline" || error.kind === "timeout" ||
+                (error.status === 200 && error.message === "invalid_server_response"))) {
+              showBanner("No confirmation received. Check WireGuard in Settings over Wi-Fi.", "info", 0);
+              renderSettingsAfterEditing();
+              return;
+            }
+            reportSettingSaveFailure();
+          });
+          return;
+        }
         saveSetting("wireguard_enabled", !!S.wireguard_enabled).then(function () {
           saved();
           nativeAdminOnly: if (refreshWireguardStatus) refreshWireguardStatus();
@@ -391,6 +407,14 @@
       "Enter up to 4 networks such as 192.168.88.0/24.",
       normalizeWireguardAllowedIps
     ));
+    if (S.wireguard_dns_servers !== undefined) {
+      detailsBody.appendChild(textField(
+        "DNS Servers", "wireguard_dns_servers", "192.168.88.2, 192.168.88.3",
+        "Overrides Wi-Fi DNS for the whole frame while connected. Include the DNS and Immich addresses in Allowed IPs. Leave blank to use Wi-Fi DNS.",
+        64, normalizeWireguardDnsServers, "Enter one or two different IPv4 addresses separated by a comma.",
+        normalizeWireguardDnsServers
+      ));
+    }
     detailsBody.appendChild(textField(
       "Server Public Key", "wireguard_peer_public_key", "",
       "The public key of the WireGuard interface on your server.",
@@ -460,7 +484,15 @@
 
     body.append(panel, status, restartNotice);
     nativeAdminOnly: if (nativeAdmin) {
+      // The saved address can differ from the active tunnel until restart.
+      var viaWireguard = location.hostname === S.wireguard_address;
+      enabled.toggle.addEventListener("click", function (event) {
+        if (viaWireguard && S.wireguard_enabled &&
+            !window.confirm("Turn off WireGuard? This will disconnect you from Settings. You’ll need access to the frame’s local Wi-Fi network to reconnect."))
+          event.stopImmediatePropagation();
+      }, true);
       refreshWireguardStatus = window["espframeWatchWireguard"](header?.card || body, function (state) {
+        if (typeof state.via_wireguard === "boolean") viaWireguard = state.via_wireguard;
         restartRequired = state.restart_required;
         if (restartRequired !== undefined) showRestart(restartRequired);
         var runningChanged = S.wireguard_tunnel_enabled !== state.running;
@@ -652,6 +684,7 @@
         }
       });
       if (filtersInfoBanner) filtersInfoBanner.style.display = memoriesActive ? "" : "none";
+      nativeAdminOnly: if (photoOrder) photoOrder.hidden = memoriesActive;
       if (filterCard) filterCard.classList.toggle("memory-filter-disabled", memoriesActive);
       updateFilterBadge();
     }
@@ -659,6 +692,19 @@
     var filtersInfoBanner = makeSettingInfoBanner("Using Memories disables any configured filters");
     filtersInfoBanner.style.display = memoriesActive ? "" : "none";
     body.appendChild(filtersInfoBanner);
+    nativeAdminOnly: if (nativeSettings.has("photo_order")) {
+      var photoOrder = field("Photo Order");
+      var photoOrderKey = "photo_order";
+      var photoOrderSelect = selectFromOptions(["Random", "Cycle through all photos"], S[photoOrderKey], function (value) {
+        saveSetting(photoOrderKey, value);
+        updateCompatibility();
+      });
+      photoOrder.appendChild(photoOrderSelect);
+      var photoOrderHint = el("div", "setting-hint");
+      photoOrderHint.textContent = "Photos play from newest to oldest. Restarting the frame or changing the source or filters starts a new cycle.";
+      photoOrder.appendChild(photoOrderHint);
+      body.appendChild(photoOrder);
+    }
     appendDateFilterControls(body, updateFilterBadge);
     function addSelect(label, key, disabled, reason, recoveryValue?) {
       var f = field(label);
@@ -788,6 +834,14 @@
       addExclusions(details, "Excluded " + label, options.excludedIdKey, options.excludedLabelKey, noun);
       if (options && options.order) {
         var order = productSelectSettingField("Album Order", "album_order");
+        nativeAdminOnly: if (photoOrder) {
+          var syncPhotoOrder = function () {
+            order.hidden = photoOrderSelect.value !== "Random";
+            photoOrderHint.hidden = !order.hidden;
+          };
+          compatibilityUpdates.push(syncPhotoOrder);
+          syncPhotoOrder();
+        }
         order.classList.add("filter-panel");
         details.appendChild(order);
       }

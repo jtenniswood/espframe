@@ -55,8 +55,14 @@ class PhotoZoomPackets {
   }
 
  private:
+  // Every frame uses the same allocator. A stateless deleter keeps the
+  // release function out of the eleven packet records in each clip.
+  struct FreePacket {
+    void operator()(uint8_t *data) const noexcept { heap_caps_free(data); }
+  };
+
   struct Packet {
-    std::unique_ptr<uint8_t, decltype(&heap_caps_free)> data{nullptr, heap_caps_free};
+    std::unique_ptr<uint8_t, FreePacket> data;
     size_t size{};
   };
   std::array<Packet, frame_count> packets_{};

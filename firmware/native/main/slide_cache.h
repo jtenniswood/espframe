@@ -18,7 +18,7 @@ class SlideCache {
   using Buffers = std::array<uint16_t *, capacity>;
 
   struct Lease {
-    uint16_t *pixels;
+    uint16_t *pixels;  // Null for a caption request, which only identifies a ready revision.
     SlideIndex slide;
     size_t slot;
     uint32_t ticket;
@@ -79,12 +79,35 @@ class SlideCache {
   }
 
   SlideRange ready_range(SlideIndex center, SlideRange available) const {
+    // Even if the center is missing, at most capacity consecutive neighbors
+    // can be ready on either side. Put the center at bit capacity.
+    static_assert(2 * capacity < 32);
+    uint32_t occupied = 0;
+    for (const auto &entry : entries_) {
+      if (entry.state != State::Ready)
+        continue;
+      // Unsigned subtraction also rejects distant slides across the sign boundary.
+      const auto bit = static_cast<uint64_t>(entry.slide) - static_cast<uint64_t>(center) + capacity;
+      if (bit <= 2 * capacity)
+        occupied |= uint32_t{1} << bit;
+    }
     SlideRange ready{center, center};
-    while (ready.first > available.first && this->find(ready.first - 1))
+    for (uint32_t bit = 1u << (capacity - 1); ready.first > available.first && (occupied & bit); bit >>= 1)
       --ready.first;
-    while (ready.last < available.last && this->find(ready.last + 1))
+    for (uint32_t bit = 1u << (capacity + 1); ready.last < available.last && (occupied & bit); bit <<= 1)
       ++ready.last;
     return ready;
+  }
+
+  // Each slide has at most one ready slot, even during a replacement.
+  // Count the whole window once instead of trying to reserve each hit.
+  bool window_ready(SlideRange window) const {
+    SlideIndex ready = 0;
+    for (const auto &entry : entries_) {
+      if (entry.state == State::Ready && !entry.needs_refresh && window.contains(entry.slide))
+        ++ready;
+    }
+    return ready == window.last - window.first + 1;
   }
 
   bool has_thumbnail(SlideIndex slide) const {
@@ -95,12 +118,17 @@ class SlideCache {
     return false;
   }
 
+  enum class Prefetch { Load, Skip, Refresh };
+
+  Prefetch prefetch_action(SlideIndex slide) const {
+    const auto slot = ready_slot(slide);
+    if (!slot)
+      return Prefetch::Load;
+    return entries_[*slot].needs_refresh ? Prefetch::Refresh : Prefetch::Skip;
+  }
+
   bool needs_refresh(SlideIndex slide) const {
-    for (const auto &entry : this->entries_) {
-      if (entry.state == State::Ready && entry.slide == slide)
-        return entry.needs_refresh;
-    }
-    return false;
+    return prefetch_action(slide) == Prefetch::Refresh;
   }
 
   void mark_ready_for_refresh() {
@@ -127,18 +155,33 @@ class SlideCache {
   }
 
   bool needs_caption_details(SlideIndex slide) const {
-    for (const auto &entry : this->entries_) {
-      if (entry.state == State::Ready && entry.slide == slide)
-        return entry.caption_waiting_for_details;
-    }
-    return false;
+    const auto slot = ready_slot(slide);
+    return slot && entries_[*slot].caption_waiting_for_details;
   }
 
-  void stop_caption_details(SlideIndex slide) {
-    for (auto &entry : this->entries_) {
-      if (entry.state == State::Ready && entry.slide == slide)
-        entry.caption_waiting_for_details = false;
-    }
+  // A caption fetch must not consume a spare slot or invalidate a zoom reader.
+  std::optional<Lease> caption_request(SlideIndex slide) const {
+    const auto slot = ready_slot(slide);
+    if (!slot)
+      return {};
+    const auto &entry = entries_[*slot];
+    if (entry.thumbnail || entry.needs_refresh || !entry.caption_waiting_for_details)
+      return {};
+    return Lease{nullptr, slide, *slot, entry.ticket, true};
+  }
+
+  bool complete_caption(const Lease &request, bool updated, bool waiting_for_time) {
+    if (request.pixels || request.slot >= capacity)
+      return false;
+    auto &entry = entries_[request.slot];
+    // A retired source can leave its last photo on screen with the same ticket.
+    if (entry.state != State::Ready || entry.slide != request.slide || entry.ticket != request.ticket ||
+        !entry.caption_waiting_for_details)
+      return false;
+    entry.caption_waiting_for_details = false;
+    if (updated)
+      entry.caption_waiting_for_time = waiting_for_time;
+    return true;
   }
 
   std::optional<Lease> reserve(SlideIndex slide, SlideIndex keep_first, SlideIndex keep_last, bool replacement = false) {
@@ -146,7 +189,7 @@ class SlideCache {
       return std::nullopt;
     size_t empty = capacity;
     size_t evict = capacity;
-    SlideIndex evict_distance{};
+    uint64_t evict_distance{};
     for (size_t index = 0; index < capacity; ++index) {
       if (!this->buffers_[index])
         continue;
@@ -158,9 +201,13 @@ class SlideCache {
         continue;
       if (entry.state == State::Empty) {
         empty = index;
-      } else if (entry.state == State::Ready && !replaces_ready &&
+      } else if (empty == capacity && entry.state == State::Ready && !replaces_ready &&
                  (entry.slide < keep_first || entry.slide > keep_last)) {
-        const auto distance = entry.slide < keep_first ? keep_first - entry.slide : entry.slide - keep_last;
+        // Subtract in unsigned space. The distance between two valid
+        // indices can be greater than INT64_MAX.
+        const auto distance = entry.slide < keep_first
+                                  ? static_cast<uint64_t>(keep_first) - static_cast<uint64_t>(entry.slide)
+                                  : static_cast<uint64_t>(entry.slide) - static_cast<uint64_t>(keep_last);
         if (evict == capacity || distance > evict_distance) {
           evict = index;
           evict_distance = distance;

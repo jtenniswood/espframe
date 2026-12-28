@@ -2,6 +2,7 @@
 
 #include "clock_settings.h"
 #include "settings.h"
+#include "wireguard_admin.h"
 #include "wireguard_runtime.h"
 
 #include "esp_log.h"
@@ -9,6 +10,7 @@
 #include "esp_wireguard.h"
 #include "lwip/dns.h"
 #include "lwip/ip4.h"
+#include "lwip/sockets.h"
 #include "lwip/tcpip.h"
 
 #include <algorithm>
@@ -21,7 +23,8 @@
 namespace espframe::native {
 namespace {
 
-constexpr char tag[] = "wireguard";
+// Keep application diagnostics separate from the library's private "wireguard" logs.
+constexpr char tag[] = "wireguard-route";
 constexpr int64_t diagnostics_interval = 30'000'000;
 EspframeWireguardConfig settings;
 std::string photo_host;
@@ -31,6 +34,8 @@ wireguard_ctx_t context = ESP_WIREGUARD_CONTEXT_DEFAULT();
 std::atomic<uint32_t> desired_lease{};
 std::atomic<bool> callback_pending{};
 std::atomic<bool> stopped_live{};
+std::atomic<uint32_t> dns_revision{};
+std::atomic<bool> reply_pending{};
 uint32_t active_lease{};
 bool connected_interface{};
 int64_t next_diagnostic{};
@@ -43,7 +48,15 @@ void publish(WireguardStatus next) {
   status = next;
 }
 
+void update_dns(bool connected) {
+  if (espframe_update_wireguard_dns(settings, connected)) {
+    dns_revision.fetch_add(1, std::memory_order_release);
+    next_diagnostic = 0;
+  }
+}
+
 void reset_interface(bool running = true) {
+  update_dns(false);
   espframe_set_wireguard_routes(nullptr, nullptr);
   if (context.netif)
     esp_wireguard_disconnect(&context);
@@ -122,7 +135,8 @@ bool start_interface() {
 
 void poll_on_core(void *) {
   if (Settings::wireguard_disable_requested()) {
-    stop_on_core(nullptr);
+    if (!reply_pending.load(std::memory_order_acquire))
+      stop_on_core(nullptr);
     callback_pending.store(false, std::memory_order_release);
     return;
   }
@@ -140,6 +154,7 @@ void poll_on_core(void *) {
   }
   if (connected_interface) {
     const bool connected = esp_wireguard_peer_is_up(&context) == ESP_OK;
+    update_dns(connected);
     WireguardStatus next{.running = true, .connected = connected, .handshake_age = {}};
     time_t handshake{};
     if (esp_wireguard_latest_handshake(&context, &handshake) == ESP_OK) {
@@ -159,7 +174,7 @@ bool configure_wireguard(const WireguardSettings &saved, const std::string &immi
     return false;
   std::string error;
   if (!espframe_build_wireguard_config(saved.endpoint, saved.port, saved.address, saved.netmask, saved.allowed_ips,
-                                       saved.peer_public_key, saved.private_key, settings, error)) {
+                                       saved.peer_public_key, saved.private_key, settings, error, saved.dns_servers)) {
     ESP_LOGW(tag, "Enabled, but %s is missing or invalid; tunnel stays off", error.c_str());
     return false;
   }
@@ -187,7 +202,18 @@ void poll_wireguard(uint32_t station_lease) {
     callback_pending.store(false, std::memory_order_release);
 }
 
-void apply_wireguard_disable() {
+WireguardSettingsReply::WireguardSettingsReply(int tunnel_socket) {
+  if (tunnel_socket < 0)
+    return;
+  reply_pending.store(true, std::memory_order_release);
+  // HTTPD sends the headers and body separately. Don't leave the small
+  // response body waiting for an ACK when we take the route down.
+  const int enabled = 1;
+  setsockopt(tunnel_socket, IPPROTO_TCP, TCP_NODELAY, &enabled, sizeof(enabled));
+}
+
+WireguardSettingsReply::~WireguardSettingsReply() {
+  reply_pending.store(false, std::memory_order_release);
   // The regular Wi-Fi poll retries if the lwIP callback queue is full.
   if (Settings::wireguard_disable_requested() && wireguard_status().running)
     tcpip_try_callback(stop_on_core, nullptr);
@@ -195,6 +221,34 @@ void apply_wireguard_disable() {
 
 bool wireguard_stopped_live() {
   return stopped_live.load(std::memory_order_acquire);
+}
+
+uint32_t wireguard_dns_revision() {
+  return dns_revision.load(std::memory_order_acquire);
+}
+
+bool wireguard_allows_admin(uint32_t station_lease, uint32_t local, uint32_t peer, std::string_view host) {
+  if (!station_lease || station_lease != desired_lease.load(std::memory_order_acquire))
+    return false;
+
+  // Inspect the live interface on the lwIP thread, serialized with reconnects.
+  // Wi-Fi wins overlapping routes, so also verify the return path to the client.
+  struct Check {
+    uint32_t lease, local, peer;
+    std::string_view host;
+    bool allowed{};
+  } check{station_lease, local, peer, host};
+  const auto on_core = [](void *arg) {
+    auto &request = *static_cast<Check *>(arg);
+    if (!connected_interface || request.lease != active_lease || Settings::wireguard_disable_requested() ||
+        esp_wireguard_peer_is_up(&context) != ESP_OK)
+      return;
+    const auto frame = lwip_ntohl(netif_ip4_addr(context.netif)->addr);
+    const ip4_addr_t client{lwip_htonl(request.peer)};
+    request.allowed = matches_wireguard_admin(request.local, request.peer, frame, request.host, settings) &&
+                      ip4_route(&client) == context.netif;
+  };
+  return tcpip_callback_wait(on_core, &check) == ERR_OK && check.allowed;
 }
 
 WireguardStatus wireguard_status() {

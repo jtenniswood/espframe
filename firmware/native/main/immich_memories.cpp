@@ -18,31 +18,31 @@ bool take(std::string_view &input, char token) {
   return true;
 }
 
+// The outer memory object already occupies one of the 32 nesting levels.
 std::string_view value(std::string_view &input) {
   skip_space(input);
-  std::array<char, 32> closures{};
+  std::array<char, 31> closures{};
   size_t depth = 0;
-  bool in_string = false;
   size_t end = 0;
   for (; end < input.size(); ++end) {
     const char c = input[end];
-    if (in_string) {
-      if (c == '\\') {
-        if (++end == input.size())
-          return {};
-      } else if (c == '"') {
-        in_string = false;
-        if (!depth) {
-          ++end;
-          break;
-        }
-      } else if (static_cast<unsigned char>(c) < 0x20) {
-        return {};
-      }
-    } else if (c == '"') {
+    if (c == '"') {
       if (end && !depth)
         return {};
-      in_string = true;
+      // Long descriptions need only an escape and control-byte check until
+      // the closing quote. Brackets inside the string do not affect depth.
+      while (++end < input.size() && input[end] != '"') {
+        if (input[end] == '\\' && ++end == input.size())
+          return {};
+        if (static_cast<unsigned char>(input[end]) < 0x20)
+          return {};
+      }
+      if (end == input.size())
+        return {};
+      if (!depth) {
+        ++end;
+        break;
+      }
     } else if (c == '[' || c == '{') {
       if ((!depth && end) || depth == closures.size())
         return {};
@@ -60,14 +60,30 @@ std::string_view value(std::string_view &input) {
       break;
     }
   }
-  if (depth || in_string)
+  if (depth)
     return {};
   const auto result = input.substr(0, end);
   input.remove_prefix(end);
   return result;
 }
 
-std::optional<std::string_view> memory_assets(std::string_view group) {
+template <typename Consume>
+bool visit_array(std::string_view input, Consume consume) {
+  if (!take(input, '['))
+    return false;
+  if (!take(input, ']')) {
+    do {
+      if (!consume(input))
+        return false;
+    } while (take(input, ','));
+    if (!take(input, ']'))
+      return false;
+  }
+  skip_space(input);
+  return input.empty();
+}
+
+std::optional<std::string_view> memory_assets(std::string_view &group) {
   if (!take(group, '{'))
     return std::nullopt;
   std::string_view assets;
@@ -88,11 +104,34 @@ std::optional<std::string_view> memory_assets(std::string_view group) {
     if (!take(group, '}'))
       return std::nullopt;
   }
-  if (!group.empty())
-    return std::nullopt;
   if (!on_this_day)
     return std::string_view{};
   return assets.empty() ? std::nullopt : std::optional{assets};
+}
+
+
+// Parse online groups in place while offline sync can resume at the next asset.
+bool visit_memory(std::string_view &group, std::vector<ImmichPhoto> &photos, size_t limit, PhotoOrientation orientation) {
+  const auto assets = memory_assets(group);
+  if (!assets)
+    return false;
+  if (assets->empty())
+    return true;
+  return visit_array(*assets, [&](std::string_view &remaining) {
+    const auto asset = value(remaining);
+    if (asset.empty())
+      return false;
+    if (photos.size() < limit) {
+      const auto photo = parse_memory_asset(asset);
+      if (photo && photo->may_match_orientation(orientation) &&
+          std::none_of(photos.begin(), photos.end(), [&](const ImmichPhoto &other) { return other.id == photo->id; })) {
+        if (photos.empty())
+          photos.reserve(std::min(limit, photo_search_batch));
+        photos.push_back(*photo);
+      }
+    }
+    return true;
+  });
 }
 
 }  // namespace
@@ -134,9 +173,9 @@ std::optional<std::string_view> ImmichMemoryReader::next() {
     }
     if (this->groups_.done)
       break;
-    const auto group = this->next_(this->groups_);
+    auto group = this->next_(this->groups_);
     const auto assets = memory_assets(group);
-    this->valid_ = assets && (assets->empty() || this->open_(this->assets_, *assets));
+    this->valid_ = assets && group.empty() && (assets->empty() || this->open_(this->assets_, *assets));
   }
   return {};
 }
@@ -148,17 +187,7 @@ std::optional<ImmichPhoto> parse_memory_asset(std::string_view asset) {
 
 std::optional<std::vector<ImmichPhoto>> parse_memories(std::string_view json, size_t limit, PhotoOrientation orientation) {
   std::vector<ImmichPhoto> photos;
-  photos.reserve(limit);
-  ImmichMemoryReader reader{json};
-  while (const auto asset = reader.next()) {
-    if (photos.size() >= limit)
-      continue;
-    const auto photo = parse_memory_asset(*asset);
-    if (photo && photo->may_match_orientation(orientation) &&
-        std::none_of(photos.begin(), photos.end(), [&](const ImmichPhoto &other) { return other.id == photo->id; }))
-      photos.push_back(*photo);
-  }
-  if (!reader.valid())
+  if (!visit_array(json, [&](std::string_view &group) { return visit_memory(group, photos, limit, orientation); }))
     return {};
   return photos;
 }

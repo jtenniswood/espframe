@@ -11,6 +11,7 @@ const transitions = ['None', 'Cross Fade', 'Fade to Black', 'Fade to White',
 const transitionSpeeds = ['Fast', 'Normal', 'Slow']
 const pairFramings = ['Follow photo framing', ...displayModes]
 const pairDividers = ['Black', 'White']
+const photoOrders = ['Random', 'Cycle through all photos']
 const photoOrientations = ['Any', 'Portrait Only', 'Landscape Only']
 const clockFormats = ['24 Hour', '12 Hour']
 const firmwareUpdateFrequencies = ['Hourly', 'Daily', 'Weekly', 'Monthly']
@@ -233,7 +234,7 @@ export function readBackup(data) {
     if (connectionTimeouts.includes(frequency.conn_timeout)) settings.conn_timeout = frequency.conn_timeout
     else notices.push('Review the connection timeout in the original backup.')
   }
-  for (const [key, options] of [['transition', transitions], ['transition_speed', transitionSpeeds]]) {
+  for (const [key, options] of [['photo_order', photoOrders], ['transition', transitions], ['transition_speed', transitionSpeeds]]) {
     if (!own(photos, key)) continue
     if (options.includes(photos[key])) settings[key] = photos[key]
     else notices.push(`Review the ${key.replace('_', ' ')} in the original backup.`)
@@ -372,6 +373,7 @@ export function createBackup(settings, date = new Date()) {
       favorites_enabled: false,
       albums_enabled: false,
       ...filters,
+      ...(photoOrders.includes(settings.photo_order) ? { photo_order: settings.photo_order } : {}),
       ...(memoriesWindows.includes(settings.memories_window) ? { memories_window: settings.memories_window } : {}),
       ...(typeof settings.memories_fallback === 'boolean' ? { memories_fallback: settings.memories_fallback } : {}),
       ...captureDateFieldsFrom(settings),

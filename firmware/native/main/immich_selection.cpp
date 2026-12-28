@@ -14,13 +14,67 @@ namespace {
 
 using Json = std::unique_ptr<cJSON, decltype(&cJSON_Delete)>;
 
-Json parse_json(std::string_view json) {
+Json take_json_value(std::string_view &json) {
   const char *end{};
   Json result(cJSON_ParseWithLengthOpts(json.data(), json.size(), &end, false), cJSON_Delete);
-  if (result && std::string_view(end, json.data() + json.size() - end).find_first_not_of(" \t\r\n") !=
-                    std::string_view::npos)
+  if (result)
+    json.remove_prefix(end - json.data());
+  return result;
+}
+
+Json parse_json(std::string_view json) {
+  auto result = take_json_value(json);
+  if (result && json.find_first_not_of(" \t\r\n") != json.npos)
     result.reset();
   return result;
+}
+
+constexpr std::string_view bom = "\xef\xbb\xbf";
+
+bool take(std::string_view &json, char token) {
+  const auto pos = json.find_first_not_of(" \t\r\n");
+  if (pos == json.npos || json[pos] != token)
+    return false;
+  json.remove_prefix(pos + 1);
+  return true;
+}
+
+Json take_field(std::string_view &json) {
+  // cJSON would accept a byte order mark at the start of each value.
+  if (json.starts_with(bom))
+    return Json(nullptr, cJSON_Delete);
+  return take_json_value(json);
+}
+
+// Both /search/random and the items in /search/metadata can include full
+// EXIF. Keep only one asset tree live alongside the HTTP buffer.
+template <typename Visit>
+bool visit_items(std::string_view &json, Visit visit) {
+  if (!take(json, '['))
+    return false;
+  if (take(json, ']'))
+    return true;
+  do {
+    const auto record = take_field(json);
+    if (!record)
+      return false;
+    visit(record.get());
+  } while (take(json, ','));
+  return take(json, ']');
+}
+
+template <typename Visit>
+bool visit_fields(std::string_view &json, Visit visit) {
+  if (!take(json, '{'))
+    return false;
+  if (take(json, '}'))
+    return true;
+  do {
+    const auto key = take_field(json);
+    if (!cJSON_IsString(key.get()) || !take(json, ':') || !visit(std::string_view(key->valuestring)))
+      return false;
+  } while (take(json, ','));
+  return take(json, '}');
 }
 
 std::optional<std::chrono::sys_days> read_day(const char *date) {
@@ -56,16 +110,15 @@ int get_integer(const cJSON *object, const char *key, int fallback) {
   return cJSON_IsNumber(value) && value->valueint == value->valuedouble ? value->valueint : fallback;
 }
 
-uint32_t next_metadata_page(const cJSON *assets) {
-  const auto *field = cJSON_GetObjectItemCaseSensitive(assets, "nextPage");
+uint32_t next_metadata_page(const cJSON *field) {
   if (const auto *value = cJSON_GetStringValue(field)) {
     uint32_t page{};
     const auto *end = value + std::strlen(value);
     const auto parsed = std::from_chars(value, end, page);
     return parsed.ec == std::errc{} && parsed.ptr == end ? page : 0;
   }
-  const int page = get_integer(assets, "nextPage", 0);
-  return page > 0 ? static_cast<uint32_t>(page) : 0;
+  return cJSON_IsNumber(field) && field->valueint > 0 && field->valueint == field->valuedouble
+             ? static_cast<uint32_t>(field->valueint) : 0;
 }
 
 std::optional<std::chrono::sys_days> read_capture_day(const cJSON *record, const cJSON *exif) {
@@ -86,6 +139,13 @@ std::optional<ImmichPhoto> read_asset(const cJSON *record) {
     return {};
   ImmichPhoto photo;
   std::memcpy(photo.id.data(), id, photo.id.size());
+  // Metadata searches sort by the UTC instant, which can fall on a
+  // different day from the local date used for captions and filtering.
+  if (const auto *created = get_text(record, "fileCreatedAt")) {
+    const auto length = strnlen(created, photo.file_created_at.size());
+    if (length < photo.file_created_at.size())
+      std::memcpy(photo.file_created_at.data(), created, length);
+  }
   const auto *exif = cJSON_GetObjectItemCaseSensitive(record, "exifInfo");
   photo.metadata.location_known = cJSON_IsObject(exif);
   photo.metadata.capture_day = read_capture_day(record, exif);
@@ -138,6 +198,39 @@ ImmichApiGeneration filter_generation(ImmichSearchApi api) {
   return api == ImmichSearchApi::Structured ? ImmichApiGeneration::V32_STRUCTURED : ImmichApiGeneration::V31_FLAT;
 }
 
+// Count the queries in a complete pass, materializing only the requested
+// branch. Structured queries accept whole any/all sets. Flat any-of lists
+// need a separate query per ID, in the order saved on the frame.
+size_t cycle_filter_branches(const PhotoFilters &filters, ImmichSearchApi api, size_t index,
+                             ImmichFilterBranch *selected) {
+  if (photo_filter_status(filters, api) != PhotoFilterStatus::Ready)
+    return 0;
+  const auto &criteria = filters.criteria;
+  const bool separate = criteria.inclusion_matching == "Match any enabled group";
+  size_t count = separate ? 0 : 1;
+  const auto add = [&](const char *name, bool enabled, const std::string &ids, const std::string &matching,
+                       std::string ImmichFilterBranch::*field) {
+    const bool split = api == ImmichSearchApi::Legacy && !immich_matching_is_all(matching);
+    const size_t choices = enabled ? count_valid_uuids_up_to(ids, split ? ids.size() : 1) : 0;
+    if (!choices)
+      return;
+    const size_t offset = count;
+    count = separate ? count + choices : count * choices;
+    if (!selected || (separate && (index < offset || index >= count)))
+      return;
+    const size_t choice = separate ? index - offset : index % choices;
+    selected->group = separate ? name : "All";
+    selected->*field = split ? split_valid_uuid_csv(ids)[choice] : valid_uuid_csv(ids);
+    if (!separate)
+      index /= choices;
+  };
+  add("Album", criteria.albums_enabled, criteria.album_ids, criteria.album_matching, &ImmichFilterBranch::album_ids);
+  add("Person", criteria.people_enabled, criteria.person_ids, criteria.person_matching, &ImmichFilterBranch::person_ids);
+  add("Tag", criteria.tags_enabled, criteria.tag_ids, criteria.tag_matching, &ImmichFilterBranch::tag_ids);
+  // Favorites, exclusions and other non-inclusion filters still need one query.
+  return std::max<size_t>(count, 1);
+}
+
 }  // namespace
 
 ImmichSearchApi parse_search_api(std::string_view json) {
@@ -151,12 +244,13 @@ ImmichSearchApi parse_search_api(std::string_view json) {
 
 PhotoSearchRequest make_photo_search(size_t count, const PhotoSource &source, ImmichSearchApi api,
                                      std::optional<std::chrono::sys_days> local_day, uint32_t page,
-                                     bool with_location, CaptureDateRange dates, int pairing_days) {
+                                     bool with_location, CaptureDateRange dates, int pairing_days,
+                                     bool cycle, std::string_view cursor) {
   if (source.mode == PhotoSourceMode::Memories || source.mode == PhotoSourceMode::Custom)
     return {};
   const bool album = source.mode == PhotoSourceMode::Album;
   const bool favorites = source.mode == PhotoSourceMode::Favorites;
-  if ((album || favorites) && api == ImmichSearchApi::Unknown)
+  if ((cycle || album || favorites) && api == ImmichSearchApi::Unknown)
     return {};
   if (album && !is_immich_id(source.album_id))
     return {};
@@ -164,13 +258,15 @@ PhotoSearchRequest make_photo_search(size_t count, const PhotoSource &source, Im
     return {};
 
   const bool structured = api == ImmichSearchApi::Structured;
-  const bool paged = album && !structured;
+  const bool paged = cycle || (album && !structured);
   PhotoSearchRequest request{paged ? "/search/metadata" : "/search/random", "{", paged, dates};
   if (!structured)
     request.body += "\"type\":\"IMAGE\",\"visibility\":\"timeline\",";
   request.body += "\"size\":" + std::to_string(count);
-  if (paged)
+  if (paged && !structured)
     request.body += ",\"page\":" + std::to_string(page);
+  if (paged && structured && !cursor.empty())
+    request.body += ",\"cursor\":\"" + immich_json_escape(std::string(cursor)) + "\"";
   if (local_day || with_location)
     request.body += ",\"withExif\":true";
   if (structured) {
@@ -435,6 +531,17 @@ ImmichFilterBranch next_photo_filter_branch(const PhotoFilters &filters, ImmichS
   return select_immich_filter_branch(filters.criteria, next_group, next_album, filters.album_order, filter_generation(api));
 }
 
+size_t cycle_photo_filter_count(const PhotoFilters &filters, ImmichSearchApi api) {
+  return cycle_filter_branches(filters, api, 0, nullptr);
+}
+
+ImmichFilterBranch cycle_photo_filter_branch(const PhotoFilters &filters, ImmichSearchApi api, size_t index) {
+  ImmichFilterBranch branch;
+  if (index >= cycle_filter_branches(filters, api, index, &branch))
+    return {};
+  return branch;
+}
+
 bool photo_filter_uses_metadata(const ImmichFilterBranch &branch, ImmichSearchApi api) {
   return immich_filter_branch_uses_metadata_search(branch, filter_generation(api));
 }
@@ -442,7 +549,7 @@ bool photo_filter_uses_metadata(const ImmichFilterBranch &branch, ImmichSearchAp
 PhotoSearchRequest make_filtered_photo_search(size_t count, const PhotoFilters &filters, const ImmichFilterBranch &branch,
                                               ImmichSearchApi api, std::optional<std::chrono::sys_days> local_day,
                                               uint32_t page, bool with_location, CaptureDateRange dates,
-                                              int pairing_days) {
+                                              int pairing_days, bool cycle, std::string_view cursor) {
   if (photo_filter_status(filters, api) != PhotoFilterStatus::Ready || !restrict_pairing_dates(dates, local_day, pairing_days))
     return {};
   auto criteria = filters.criteria;
@@ -451,10 +558,10 @@ PhotoSearchRequest make_filtered_photo_search(size_t count, const PhotoFilters &
     criteria.taken_after = iso_day(*dates.from - std::chrono::days(1)) + "T00:00:00.000Z";
   if (dates.through)
     criteria.taken_before = iso_day(*dates.through + std::chrono::days(1)) + "T23:59:59.999Z";
-  const bool paged = photo_filter_uses_metadata(branch, api);
+  const bool paged = cycle || photo_filter_uses_metadata(branch, api);
   return {paged ? "/search/metadata" : "/search/random",
-          build_immich_filter_search_body(criteria, branch, filter_generation(api), count, false, paged, page, {},
-                                          local_day.has_value() || with_location),
+          build_immich_filter_search_body(criteria, branch, filter_generation(api), count, false, paged, page,
+                                          std::string(cursor), local_day.has_value() || with_location),
           paged, dates};
 }
 
@@ -462,49 +569,76 @@ PhotoSearchResult parse_photo_search(std::string_view json, size_t limit, bool p
                                      CaptureDateRange dates, bool exclude_favorites, PhotoOrientation orientation,
                                      ImmichSearchApi pagination_api) {
   PhotoSearchResult result;
-  const auto document = parse_json(json);
-  const auto *assets = paged ? cJSON_GetObjectItemCaseSensitive(document.get(), "assets") : nullptr;
-  const auto *items = paged ? cJSON_GetObjectItemCaseSensitive(assets, "items") : document.get();
-  if (!cJSON_IsArray(items))
-    return result;
-
-  result.next_page = paged ? next_metadata_page(assets) : 0;
-  if (pagination_api != ImmichSearchApi::Unknown) {
-    // A missing or malformed continuation field must never turn a truncated
-    // album listing into a successfully completed replacement.
-    const bool structured = pagination_api == ImmichSearchApi::Structured;
-    const auto *continuation = cJSON_GetObjectItemCaseSensitive(assets, structured ? "nextCursor" : "nextPage");
-    if (!cJSON_IsNull(continuation)) {
-      if (structured) {
-        const auto *cursor = cJSON_GetStringValue(continuation);
-        if (!cursor || !*cursor || strnlen(cursor, 1025) > 1024)
-          return {};
-        result.next_cursor = cursor;
-      } else if (!result.next_page) {
-        return {};
-      }
-    }
-    if (static_cast<size_t>(cJSON_GetArraySize(items)) > limit)
-      return {};
-  }
-  result.valid = true;
   auto &photos = result.photos;
-  photos.reserve(limit);
-  const cJSON *record;
-  cJSON_ArrayForEach(record, items) {
+  size_t items_seen = 0;
+  const auto consider = [&](const cJSON *record) {
+    ++items_seen;
     if (photos.size() == limit)
-      break;
+      return;
     if (favorites_only && !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(record, "isFavorite")))
-      continue;
+      return;
     if (exclude_favorites && !cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(record, "isFavorite")))
-      continue;
+      return;
     if (!is_timeline_photo(record))
-      continue;
+      return;
     const auto photo = read_asset(record);
     if (photo && photo->may_match_orientation(orientation) && dates.includes(photo->metadata.capture_day) &&
-        std::none_of(photos.begin(), photos.end(), [&](const ImmichPhoto &prev) { return prev.id == photo->id; }))
+        std::none_of(photos.begin(), photos.end(), [&](const ImmichPhoto &prev) { return prev.id == photo->id; })) {
+      if (photos.empty())
+        photos.reserve(std::min(limit, photo_search_batch));
       photos.push_back(*photo);
+    }
+  };
+
+  if (json.starts_with(bom))
+    json.remove_prefix(bom.size());
+  if (paged) {
+    // Match cJSON's first-key lookup, independent of field order. Consume
+    // unknown fields as JSON values so malformed tails still reject the page.
+    bool found_items = false;
+    bool found_page = false;
+    bool found_cursor = false;
+    const auto asset_field = [&](std::string_view key) {
+      if (key == "items" && !found_items) {
+        found_items = true;
+        return visit_items(json, consider);
+      }
+      const auto value = take_field(json);
+      if (!value)
+        return false;
+      if (key == "nextPage" && !found_page) {
+        found_page = true;
+        result.next_page = next_metadata_page(value.get());
+        if (pagination_api == ImmichSearchApi::Legacy && !cJSON_IsNull(value.get()) && !result.next_page)
+          return false;
+      } else if (key == "nextCursor" && !found_cursor) {
+        found_cursor = true;
+        const auto *cursor = cJSON_GetStringValue(value.get());
+        if (pagination_api == ImmichSearchApi::Structured && !cJSON_IsNull(value.get()) &&
+            (!cursor || !*cursor || strnlen(cursor, 1025) > 1024))
+          return false;
+        if (cursor && pagination_api != ImmichSearchApi::Legacy)
+          result.next_cursor = cursor;
+      }
+      return true;
+    };
+    const auto field = [&](std::string_view key) {
+      if (key == "assets" && !found_items)
+        return visit_fields(json, asset_field) && found_items;
+      return take_field(json) != nullptr;
+    };
+    if (!visit_fields(json, field) || !found_items)
+      return {};
+    // Offline sync must distinguish a complete page from a partial replacement.
+    if (pagination_api != ImmichSearchApi::Unknown &&
+        (items_seen > limit || (pagination_api == ImmichSearchApi::Structured ? !found_cursor : !found_page)))
+      return {};
+  } else if (pagination_api != ImmichSearchApi::Unknown || !visit_items(json, consider)) {
+    return {};
   }
+  if (json.find_first_not_of(" \t\r\n") != json.npos)
+    return {};
+  result.valid = true;
   return result;
 }
 
@@ -514,6 +648,29 @@ std::optional<ImmichPhoto> parse_photo_asset(std::string_view json) {
   if (!type || std::string_view(type) != "IMAGE")
     return {};
   return read_asset(record.get());
+}
+
+void order_random_photos(std::span<ImmichPhoto> photos, const PhotoHistory &history) {
+  // Immich already shuffles and the parser removes duplicates. The player
+  // takes from the back, so keep fresh results there in their random order.
+  auto next = std::stable_partition(photos.rbegin(), photos.rend(), [&](const ImmichPhoto &photo) {
+    return !history.recently_seen(photo.id, photo_search_batch);
+  });
+
+  // In a small album every ID can be recent. Space repeats across the
+  // boundary by half a batch, leaving room for a different order each round.
+  // A pair can use two IDs per slide, so shorten the gap if none qualify.
+  const SlideIndex spacing = std::min(photo_search_batch, photos.size() / 2);
+  const auto fresh = next - photos.rbegin();
+  for (auto gap = spacing - fresh; gap > 0; --gap) {
+    const auto available = std::find_if_not(next, photos.rend(), [&](const ImmichPhoto &photo) {
+      return history.recently_seen(photo.id, gap);
+    });
+    if (available != photos.rend()) {
+      std::iter_swap(next, available);
+      ++next;
+    }
+  }
 }
 
 std::string memory_request_path(std::chrono::sys_days date, unsigned index) {
@@ -527,6 +684,17 @@ bool is_portrait_companion(const ImmichPhoto &primary, const ImmichPhoto &candid
          (pairing_days == portrait_pairing_any_time ||
           (primary.metadata.capture_day && candidate.metadata.capture_day &&
            std::chrono::abs(*candidate.metadata.capture_day - *primary.metadata.capture_day) <= std::chrono::days{pairing_days}));
+}
+
+PortraitCompanionRank portrait_companion_rank(const ImmichPhoto &primary, const ImmichPhoto &candidate,
+                                             const PhotoHistory &history, bool paged) {
+  // A previously paired photo can repeat on either side of the next slide.
+  // Keep it eligible when it is the only match, especially in pairs-only mode.
+  return {!paged && history.recently_seen(candidate.id, 1),
+          history.recently_seen(candidate.id, photo_search_batch),
+          candidate.metadata.capture_day && primary.metadata.capture_day
+              ? std::chrono::abs(*candidate.metadata.capture_day - *primary.metadata.capture_day)
+              : std::chrono::days::max()};
 }
 
 bool can_start_portrait_pair(const ImmichPhoto &photo, int pairing_days) {
