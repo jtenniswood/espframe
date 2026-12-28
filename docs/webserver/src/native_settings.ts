@@ -158,6 +158,7 @@ const nativeSettingGroups: [string, [string, string][]][] = [
   ["Photo captions", [
     ["photo_metadata_date_enabled", "Show date"], ["photo_metadata_location_enabled", "Show location"],
     ["photo_metadata_location_format", "Location format"],
+    ["photo_metadata_album_enabled", "Show album"],
     ["photo_metadata_date_format", "Date format"], ["photo_metadata_date_taken_format", "Date taken format"],
   ]],
   ["Display", [

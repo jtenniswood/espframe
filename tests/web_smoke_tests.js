@@ -432,6 +432,7 @@ function browserScriptForScenario(scenario) {
       "Device: Language": "en",
       "Device: Metadata Date": true,
       "Device: Metadata Location": true,
+      "Device: Metadata Album": false,
       "Device: Metadata Date Format": "Date Taken",
       "Device: Metadata Date Taken Format": "1 January, 2026",
       "Screen: Connection Timeout": "10 minutes",
@@ -463,6 +464,9 @@ function browserScriptForScenario(scenario) {
       "Screen: Rotation": "0",
       "Developer: Features": false
     };
+    if (${JSON.stringify(!!scenario.legacyConfigurationSnapshot)}) {
+      delete endpointValues["Device: Metadata Album"];
+    }
     if (${JSON.stringify(!!scenario.wireguardAvailable)}) {
       Object.assign(endpointValues, {
         "WireGuard: Enabled": false,
@@ -1423,6 +1427,11 @@ function smokeAssertionsForScenario(scenario) {
         expandCard("Filters");
         expandCard("Photo Display");
         expandCard("Display");
+        const metadataAlbum = toggleByText("Album");
+        if (metadataAlbum.getAttribute("aria-checked") !== "false") {
+          throw new Error("Album overlay should default to off");
+        }
+        metadataAlbum.click();
 
         const immichCardTitles = Array.from(document.querySelectorAll("#sp-immich .card .card-header h3"))
           .map((item) => item.textContent.trim());
@@ -1667,6 +1676,7 @@ function smokeAssertionsForScenario(scenario) {
             requireLatestPostParam("Metadata date format", "Device: Metadata Date Format", "option", "Relative Date");
             requirePostContains("Metadata location toggle", "Device: Metadata Location", "turn_off");
             requirePostContains("Metadata date toggle", "Device: Metadata Date", "turn_off");
+            requirePostContains("Metadata album toggle", "Device: Metadata Album", "turn_on");
             requirePostContains("Show clock toggle", "Clock: Show", "turn_off");
             requireLatestPostParam("Clock format", "Clock: Format", "option", "12 Hour");
             requireLatestPostParam("Timezone", "Clock: Timezone", "option", "UTC (GMT+0)");
@@ -1720,6 +1730,13 @@ function smokeAssertionsForScenario(scenario) {
           await new Promise(resolve => setTimeout(resolve, 500));
           if (document.querySelector("#sp-immich .card")) throw new Error("Settings appeared before snapshot completed");
           await waitFor(() => pageText().includes("Filters"), 8000, "hydrated settings");
+          if (${JSON.stringify(!!scenario.legacyConfigurationSnapshot)}) {
+            const display = expandCard("Display");
+            const labels = Array.from(display.querySelectorAll(".toggle-row span"), label => label.textContent.trim());
+            if (!labels.includes("Date") || labels.includes("Album")) {
+              throw new Error("Older firmware must keep Date without showing the unsupported Album toggle");
+            }
+          }
           const wrap = document.querySelector("#sp-immich .sp-settings-wrap").firstElementChild;
           if (getComputedStyle(wrap).animationName !== "none") throw new Error("Settings replay a fade animation");
           const source = window.__smoke.eventSource;

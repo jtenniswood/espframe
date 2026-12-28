@@ -195,6 +195,9 @@ inline void fill_slot_from_immich_meta(const ImmichAssetMeta &tmp,
   meta->date = tmp.date;
   meta->location = tmp.location;
   meta->person = tmp.person;
+  meta->album.clear();
+  meta->filter_display_album_ids.clear();
+  meta->album_lookup_complete = false;
   meta->year = tmp.year;
   meta->month = tmp.month;
   meta->day = tmp.day;

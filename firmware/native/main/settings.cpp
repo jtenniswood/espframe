@@ -57,6 +57,7 @@ constexpr char new_setup_preferences[] = R"json({
   "transition_speed": "Fast",
   "photo_metadata_date_enabled": false,
   "photo_metadata_location_enabled": false,
+  "photo_metadata_album_enabled": false,
   "show_clock": false,
   "clock_format": "24 Hour",
   "timezone": "Europe/London (GMT+0)",
@@ -304,6 +305,7 @@ bool read_metadata(const cJSON *root, PhotoMetadataSettings &settings) {
   std::string location = settings.location_format();
   if (!read_flag(root, "photo_metadata_date_enabled", settings.show_date) ||
       !read_flag(root, "photo_metadata_location_enabled", settings.show_location) ||
+      !read_flag(root, "photo_metadata_album_enabled", settings.show_album) ||
       !read_field(root, "photo_metadata_date_format", date, true) ||
       !read_field(root, "photo_metadata_date_taken_format", taken, true) ||
       !read_field(root, "photo_metadata_location_format", location, true) ||
@@ -904,6 +906,7 @@ bool changes_photo_presentation(std::string_view key) {
   constexpr std::string_view options[]{
       "display_mode", "single_portrait_framing", "portrait_pair_framing", "portrait_pair_divider",
       "photo_metadata_date_enabled", "photo_metadata_location_enabled", "photo_metadata_location_format",
+      "photo_metadata_album_enabled",
       "photo_metadata_date_format", "photo_metadata_date_taken_format", "device_language", "base_tone_enabled", "base_tone",
       "warm_tones_enabled", "warm_tone_intensity", "warm_tone_override", "show_clock", "timezone"};
   return std::ranges::find(options, key) != std::end(options);
@@ -919,7 +922,7 @@ bool changes_live_presentation(std::string_view key) {
          std::ranges::find(ntp_fields, key) != std::end(ntp_fields);
 }
 
-void publish_photo_feed(PhotoFeedSettings &&feed, bool selection_changed) {
+void publish_photo_feed(PhotoFeedSettings &&feed, bool selection_changed, bool pixels_changed = true) {
   active_photo_preset.store(feed.photo_source.preset(), std::memory_order_relaxed);
   active_warm_tone_override.store(feed.tone.night_override, std::memory_order_relaxed);
   active_device_language.store(feed.metadata.language, std::memory_order_relaxed);
@@ -927,10 +930,11 @@ void publish_photo_feed(PhotoFeedSettings &&feed, bool selection_changed) {
     feed.pending_connection = std::move(published_feed->pending_connection);
   published_feed = std::move(feed);
   const auto revision = photo_source_revision.load(std::memory_order_relaxed) + 1;
-  // The last selection revision survives if another save publishes a
-  // framing change before the player has picked up the new selection.
+  // A later caption edit must not mask a pending selection or framing change.
   if (selection_changed)
     photo_selection_revision.store(revision, std::memory_order_relaxed);
+  if (pixels_changed)
+    photo_pixel_revision.store(revision, std::memory_order_relaxed);
   photo_source_revision.store(revision, std::memory_order_release);
 }
 
@@ -1414,6 +1418,7 @@ bool Settings::add_playback_fields(cJSON *object, PhotoFilterUpdate filter_updat
          cJSON_AddBoolToObject(object, "photo_metadata_date_enabled", metadata.show_date) &&
          cJSON_AddBoolToObject(object, "photo_metadata_location_enabled", metadata.show_location) &&
          cJSON_AddStringToObject(object, "photo_metadata_location_format", metadata.location_format()) &&
+         cJSON_AddBoolToObject(object, "photo_metadata_album_enabled", metadata.show_album) &&
          cJSON_AddStringToObject(object, "photo_metadata_date_format", metadata.date_format()) &&
          cJSON_AddStringToObject(object, "photo_metadata_date_taken_format", metadata.taken_format()) &&
          cJSON_AddStringToObject(object, "device_language", espframe_i18n_catalogue::LANGUAGES[metadata.language]) &&
@@ -1556,6 +1561,7 @@ Settings::UpdateResult Settings::update_playback(const cJSON *update, std::optio
                  settings.stock_update_preferences != previous_updates;
   bool selection_changed = connection_changed;
   bool photo_changed = connection_changed;
+  bool pixels_changed = connection_changed;
   bool live_presentation_changed = false;
   bool filters_changed = false;
   const cJSON *field;
@@ -1580,6 +1586,7 @@ Settings::UpdateResult Settings::update_playback(const cJSON *update, std::optio
                                           key == "portrait_pairing";
     selection_changed |= selects_photos && !rotation_disables_pairing;
     photo_changed |= selects_photos || presents_photos;
+    pixels_changed |= selects_photos || (presents_photos && !key.starts_with("photo_metadata_"));
     live_presentation_changed |= presents_playback;
     restart |= !selects_photos && !presents_photos && !presents_playback && key != "developer_features_enabled";
   }
@@ -1622,7 +1629,7 @@ Settings::UpdateResult Settings::update_playback(const cJSON *update, std::optio
     if (connection_changed)
       settings.pending_connection = std::move(static_cast<PhotoConnectionSettings &>(settings));
     if (photo_changed || change_preset)
-      publish_photo_feed(std::move(settings), selection_changed || change_preset);
+      publish_photo_feed(std::move(settings), selection_changed || change_preset, pixels_changed || change_preset);
     return UpdateResult::SavedLive;
   }
   return result;

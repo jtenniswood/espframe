@@ -49,6 +49,39 @@ struct PhotoSearchRequest {
   std::string body;
   bool paged{};
   CaptureDateRange dates;
+  bool filters_albums{};
+};
+
+// "Any selected album" can alternate between inaccessible albums. Delay
+// only rejected requests, never drop IDs or substitute the library.
+class RejectedAlbumSearches {
+ public:
+  bool delayed(const PhotoSearchRequest &request, int64_t now) {
+    std::erase_if(entries_, [now](const Entry &entry) { return now >= entry.retry_at; });
+    for (const auto &entry : entries_) {
+      if (request.filters_albums && request.path == entry.path && request.body == entry.body)
+        return true;
+    }
+    return false;
+  }
+
+  bool remember(const PhotoSearchRequest &request, int status, int64_t now) {
+    if (status != 400 || !request.filters_albums)
+      return false;
+    // Bound memory even if rapid swipes bypass the normal two-second retry.
+    if (entries_.size() == 16)
+      entries_.erase(entries_.begin());
+    entries_.push_back({std::string(request.path), request.body, now + 30'000'000});
+    return true;
+  }
+
+ private:
+  struct Entry {
+    std::string path;
+    std::string body;
+    int64_t retry_at;
+  };
+  std::vector<Entry> entries_;
 };
 
 struct PhotoSearchResult {
@@ -79,6 +112,7 @@ PhotoSearchResult parse_photo_search(std::string_view json, size_t limit, bool p
                                      CaptureDateRange dates = {}, bool exclude_favorites = false,
                                      PhotoOrientation orientation = PhotoOrientation::Any);
 std::optional<ImmichPhoto> parse_photo_asset(std::string_view json);
+std::optional<std::string> parse_photo_album_names(std::string_view json, const std::string &album_ids);
 void order_random_photos(std::span<ImmichPhoto> photos, const PhotoHistory &history);
 std::string memory_request_path(std::chrono::sys_days date, unsigned index);
 bool is_portrait_companion(const ImmichPhoto &primary, const ImmichPhoto &candidate, int pairing_days = 0);

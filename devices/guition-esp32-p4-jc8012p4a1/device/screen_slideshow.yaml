@@ -128,11 +128,24 @@ lvgl:
                   text: ""
                   text_color: 0xFFFFFF
                   text_font: noto_325_150_font
+        - obj:
+            id: portrait_metadata_overlay
+            align: BOTTOM_LEFT
+            x: 45
+            y: -20
+            hidden: true
+            width: SIZE_CONTENT
+            height: SIZE_CONTENT
+            bg_opa: 0%
+            border_width: 0
+            pad_all: 0
+            scrollable: false
+            clickable: false
+            widgets:
               - label:
                   id: portrait_metadata_location_label_shadow
                   hidden: true
                   x: 2
-                  y: 197
                   width: ${portrait_metadata_width}
                   text: ""
                   long_mode: DOT
@@ -144,7 +157,6 @@ lvgl:
                   id: portrait_metadata_location_label
                   hidden: true
                   x: 0
-                  y: 195
                   width: ${portrait_metadata_width}
                   text: ""
                   long_mode: DOT
@@ -155,7 +167,6 @@ lvgl:
                   id: portrait_metadata_date_label_shadow
                   hidden: true
                   x: 2
-                  y: 250
                   width: ${portrait_metadata_width}
                   text: ""
                   text_align: left
@@ -166,9 +177,29 @@ lvgl:
                   id: portrait_metadata_date_label
                   hidden: true
                   x: 0
-                  y: 248
                   width: ${portrait_metadata_width}
                   text: ""
+                  text_align: left
+                  text_color: 0xFFFFFF
+                  text_font: noto_location_400_36_font
+              - label:
+                  id: portrait_metadata_album_label_shadow
+                  hidden: true
+                  x: 2
+                  width: ${portrait_metadata_width}
+                  text: ""
+                  long_mode: DOT
+                  text_align: left
+                  text_color: 0x000000
+                  text_opa: 20%
+                  text_font: noto_location_400_36_font
+              - label:
+                  id: portrait_metadata_album_label
+                  hidden: true
+                  x: 0
+                  width: ${portrait_metadata_width}
+                  text: ""
+                  long_mode: DOT
                   text_align: left
                   text_color: 0xFFFFFF
                   text_font: noto_location_400_36_font
@@ -240,6 +271,16 @@ lvgl:
                               text_color: 0x000000
                               text_opa: 20%
                               text_font: noto_400_28_font
+                          - label:
+                              id: photo_metadata_album_label_shadow
+                              hidden: true
+                              width: 1190
+                              text: ""
+                              long_mode: DOT
+                              text_align: right
+                              text_color: 0x000000
+                              text_opa: 20%
+                              text_font: noto_400_28_font
                     - obj:
                         id: photo_metadata_row
                         x: 0
@@ -272,6 +313,15 @@ lvgl:
                               hidden: true
                               width: 1190
                               text: ""
+                              text_align: right
+                              text_color: 0xFFFFFF
+                              text_font: noto_400_28_font
+                          - label:
+                              id: photo_metadata_album_label
+                              hidden: true
+                              width: 1190
+                              text: ""
+                              long_mode: DOT
                               text_align: right
                               text_color: 0xFFFFFF
                               text_font: noto_400_28_font

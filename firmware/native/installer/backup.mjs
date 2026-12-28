@@ -220,6 +220,8 @@ export function readBackup(data) {
   for (const [key, [valid, field]] of Object.entries(metadataFields)) {
     if (valid(metadata[key])) settings[field] = metadata[key]
   }
+  const showAlbum = photos.show_album ?? metadata.show_album
+  if (typeof showAlbum === 'boolean') settings.photo_metadata_album_enabled = showAlbum
   if (own(connection, 'immich_url')) {
     const url = immichUrl(connection.immich_url)
     if (url) settings.immich_url = url
@@ -383,6 +385,7 @@ export function createBackup(settings, date = new Date()) {
       ...(displayModes.includes(settings.display_mode) ? { display_mode: settings.display_mode } : {}),
       ...(singlePortraitFramings.includes(settings.single_portrait_framing)
         ? { single_portrait_framing: settings.single_portrait_framing } : {}),
+      ...(typeof settings.photo_metadata_album_enabled === 'boolean' ? { show_album: settings.photo_metadata_album_enabled } : {}),
       ...(transitions.includes(settings.transition) ? { transition: settings.transition } : {}),
       ...(transitionSpeeds.includes(settings.transition_speed) ? { transition_speed: settings.transition_speed } : {}),
       ...(pairFramings.includes(settings.portrait_pair_framing) ? { portrait_pair_framing: settings.portrait_pair_framing }

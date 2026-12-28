@@ -213,5 +213,39 @@ int main() {
   const std::string second = "55555555-5555-4555-8555-555555555555";
   assert(immich_asset_filter_scope(scoped_asset, "asset-1", second + ", bad, " + first + "," + second,
                                    "people") == second + "," + first + "," + second);
+  // Album names for an asset (GET /api/albums?assetId=): only albums in the
+  // active filter are named, in the order Immich returned them.
+  const std::string album_a = "11111111-1111-4111-8111-111111111111";
+  const std::string album_b = "22222222-2222-4222-8222-222222222222";
+  const std::string album_c = "33333333-3333-4333-8333-333333333333";
+  const std::string albums_body =
+      "[{\"id\":\"" + album_a + "\",\"albumName\":\"Holiday\"},"
+      "{\"id\":\"" + album_b + "\",\"albumName\":\"Family\"},"
+      "{\"id\":\"" + album_c + "\",\"albumName\":\"Other\"}]";
+  assert(parse_immich_albums_response(albums_body, album_a + "," + album_c) == "Holiday, Other");
+  assert(parse_immich_albums_response(albums_body, album_b) == "Family");
+  assert(parse_immich_albums_response(
+             albums_body, "44444444-4444-4444-8444-444444444444").empty());
+  assert(parse_immich_albums_response(albums_body, "").empty());
+  assert(parse_immich_albums_response("not json", album_a).empty());
+  assert(parse_immich_albums_response("{}", album_a).empty());
+  assert(parse_immich_albums_response("[{\"id\":\"" + album_a + "\"}]", album_a).empty());
+  const std::string family_then_empty =
+      "[{\"id\":\"" + album_b + "\",\"albumName\":\"Family\"},"
+      "{\"id\":\"" + album_a + "\",\"albumName\":\"\"}]";
+  assert(parse_immich_albums_response(family_then_empty, album_a + "," + album_b) == "Family");
+  assert(parse_immich_albums_response(R"([
+    {"id":"bad","albumName":"Unselected"},
+    {"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","albumName":"  "},
+    {"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","albumName":"  Montréal  "}
+  ])", "bad, AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA") == "Montréal");
+  const auto long_albums = [&](size_t count) {
+    return "[{\"id\":\"" + album_a + "\",\"albumName\":\"" + std::string(count, 'a') + "\"},"
+           "{\"id\":\"" + album_b + "\",\"albumName\":\"Été\"}]";
+  };
+  // The second name must fit a complete UTF-8 character after the comma.
+  assert(parse_immich_albums_response(long_albums(127), album_a + "," + album_b) == std::string(127, 'a'));
+  assert(parse_immich_albums_response(long_albums(126), album_a + "," + album_b) == std::string(126, 'a') + ", É");
+  assert(parse_immich_albums_response(long_albums(500), album_a) == std::string(130, 'a'));
   std::cout << "Immich production parser tests passed\n";
 }
