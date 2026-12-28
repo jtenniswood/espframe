@@ -16,6 +16,20 @@ struct PhotoSlide {
   AssetId companion{};
   PhotoMetadata metadata{};
   PhotoOrientation thumbnail_orientation{PhotoOrientation::Any};
+
+  // Remember a completed lookup even if the asset has no EXIF. The search
+  // date takes precedence. Only changes to visible fields need a redraw.
+  bool apply_caption_details(const PhotoMetadata &details, const PhotoMetadataSettings &captions) {
+    const bool changed_location = captions.show_location &&
+                                  (metadata.city != details.city || metadata.country != details.country);
+    const bool changed_date = captions.show_date && !metadata.capture_day && details.capture_day;
+    metadata.city = details.city;
+    metadata.country = details.country;
+    metadata.location_known = true;
+    if (!metadata.capture_day)
+      metadata.capture_day = details.capture_day;
+    return changed_location || changed_date;
+  }
 };
 
 // Keep recent Immich IDs, while the slide cache separately owns decoded pixels.

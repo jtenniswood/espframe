@@ -18,7 +18,7 @@ class SlideCache {
   using Buffers = std::array<uint16_t *, capacity>;
 
   struct Lease {
-    uint16_t *pixels;
+    uint16_t *pixels;  // Null for a caption request, which only identifies a ready revision.
     SlideIndex slide;
     size_t slot;
     uint32_t ticket;
@@ -134,27 +134,35 @@ class SlideCache {
     }
   }
 
-  // A caption lookup identifies a ready slide without reserving a pixel
-  // buffer or evicting one of its neighbours.
+  bool needs_caption_details(SlideIndex slide) const {
+    const auto slot = ready_slot(slide);
+    return slot && entries_[*slot].caption_waiting_for_details;
+  }
+
+  // A caption fetch does not reserve a pixel buffer or invalidate a zoom reader.
   std::optional<Lease> caption_request(SlideIndex slide) const {
     const auto slot = ready_slot(slide);
     if (!slot)
-      return std::nullopt;
+      return {};
     const auto &entry = entries_[*slot];
-    if (!entry.caption_needs_layout && (entry.thumbnail || !entry.caption_waiting_for_details))
-      return std::nullopt;
+    if (!entry.caption_needs_layout && (entry.thumbnail || entry.needs_refresh || !entry.caption_waiting_for_details))
+      return {};
     return Lease{nullptr, slide, *slot, entry.ticket, true, entry.caption_needs_layout};
   }
 
-  bool complete_caption(const Lease &request, bool waiting_for_time, bool waiting_for_details = false) {
-    const auto current = caption_request(request.slide);
-    if (!current || current->slot != request.slot || current->ticket != request.ticket ||
-        current->layout_caption != request.layout_caption || request.pixels)
+  bool complete_caption(const Lease &request, bool waiting_for_time, bool waiting_for_details = false,
+                        bool updated = true) {
+    if (request.pixels || request.slot >= capacity)
       return false;
     auto &entry = entries_[request.slot];
+    if (entry.state != State::Ready || entry.slide != request.slide || entry.ticket != request.ticket ||
+        entry.caption_needs_layout != request.layout_caption ||
+        (!request.layout_caption && !entry.caption_waiting_for_details))
+      return false;
     entry.caption_needs_layout = false;
-    entry.caption_waiting_for_time = waiting_for_time;
-    // Only the local layout pass can queue a lookup. A failed request must not spin.
+    if (updated)
+      entry.caption_waiting_for_time = waiting_for_time;
+    // Only a local layout can schedule a detail lookup. A failed lookup stops here.
     entry.caption_waiting_for_details = request.layout_caption && waiting_for_details;
     return true;
   }

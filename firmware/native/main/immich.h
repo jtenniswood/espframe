@@ -92,8 +92,10 @@ class ImmichSource {
   void discard_candidate_(const AssetId &id);
   bool needs_caption_exif_(const PhotoMetadata &metadata) const;
   const std::string &caption_album_ids_() const;
-  void complete_caption_album_(PhotoSlide &frame);
-  void complete_caption_details_(PhotoSlide &frame);
+  bool complete_caption_album_(PhotoSlide &frame);
+  bool complete_caption_details_(PhotoSlide &frame);
+  void describe_cached_caption_(PendingPresentation &presentation, const PhotoMetadata &metadata,
+                                ScreenRotation rotation) const;
   void describe_slide_(PendingPresentation &presentation, const PhotoMetadata &metadata,
                        ScreenRotation rotation, const std::optional<std::tm> &local) const;
   PreviewStatus load_preview_(const AssetId &id, DecodedPreview &preview, PreviewTarget target, int64_t deadline_us,

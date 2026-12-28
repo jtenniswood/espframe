@@ -593,35 +593,36 @@ const std::string &ImmichSource::caption_album_ids_() const {
   return empty;
 }
 
-void ImmichSource::complete_caption_album_(PhotoSlide &frame) {
+bool ImmichSource::complete_caption_album_(PhotoSlide &frame) {
   const auto &album_ids = this->caption_album_ids_();
   if (frame.metadata.album_names || album_ids.empty() || cancelled_ || !allocate_download_())
-    return;
+    return false;
   size_t length = 0;
   const auto path = std::string("/albums?assetId=") + frame.primary.data();
-  if (this->fetch_(path, {}, 32 * 1024, length, esp_timer_get_time() + 900'000, false) != 200)
-    return;
-  frame.metadata.album_names = parse_photo_album_names(
-      {reinterpret_cast<const char *>(this->encoded_), length}, album_ids);
+  if (this->fetch_(path, {}, 32 * 1024, length, esp_timer_get_time() + 900'000, false) != 200 || cancelled_)
+    return false;
+  auto names = parse_photo_album_names({reinterpret_cast<const char *>(this->encoded_), length}, album_ids);
+  if (!names || cancelled_)
+    return false;
+  frame.metadata.album_names = std::move(names);
+  return true;
 }
 
-void ImmichSource::complete_caption_details_(PhotoSlide &frame) {
-  if (!this->needs_caption_exif_(frame.metadata) || !online_() || !allocate_download_())
-    return;
+bool ImmichSource::complete_caption_details_(PhotoSlide &frame) {
+  if (!online_() || !allocate_download_())
+    return false;
   // Search responses can omit EXIF. Keep detail requests bounded so the
   // displayed photo and its available caption can remain on screen.
   size_t length = 0;
   const auto path = std::string("/assets/") + frame.primary.data();
-  if (this->fetch_(path, {}, search_capacity, length, esp_timer_get_time() + 350'000, false) != 200)
-    return;
+  if (this->fetch_(path, {}, search_capacity, length, esp_timer_get_time() + 350'000, false) != 200 || cancelled_)
+    return false;
   const auto photo = parse_photo_asset({reinterpret_cast<const char *>(this->encoded_), length});
-  if (!photo || photo->id != frame.primary)
-    return;
-  frame.metadata.city = photo->metadata.city;
-  frame.metadata.country = photo->metadata.country;
-  frame.metadata.location_known = true;
-  if (!frame.metadata.capture_day)
-    frame.metadata.capture_day = photo->metadata.capture_day;
+  // A caption request may be updating history in place. Commit only a
+  // matching result that was not cancelled during parsing.
+  if (!photo || photo->id != frame.primary || cancelled_)
+    return false;
+  return frame.apply_caption_details(photo->metadata, feed_().metadata);
 }
 
 ImmichSource::PreviewStatus ImmichSource::load_preview_(const AssetId &id, DecodedPreview &preview,
@@ -931,12 +932,19 @@ void ImmichSource::describe_slide_(PendingPresentation &presentation, const Phot
                                  (!metadata.album_names && !caption_album_ids_().empty());
 }
 
+void ImmichSource::describe_cached_caption_(PendingPresentation &presentation, const PhotoMetadata &metadata,
+                                            ScreenRotation rotation) const {
+  presentation.thumbnail = false;
+  presentation.thumbnail_pair = false;
+  presentation.paired = false;
+  const auto local = feed_().metadata.needs_time() ? local_clock_time(std::time(nullptr)) : std::nullopt;
+  describe_slide_(presentation, metadata, rotation, local);
+}
+
 ImmichSource::PendingPresentation ImmichSource::describe_cached_slide(SlideIndex slide, ScreenRotation rotation) {
   PendingPresentation presentation;
-  if (const auto *frame = history_.find(slide)) {
-    const auto local = feed_().metadata.needs_time() ? local_clock_time(std::time(nullptr)) : std::nullopt;
-    describe_slide_(presentation, frame->metadata, rotation, local);
-  }
+  if (const auto *frame = history_.find(slide))
+    describe_cached_caption_(presentation, frame->metadata, rotation);
   return presentation;
 }
 
@@ -956,15 +964,18 @@ ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *pa
   auto *existing = this->history_.find(slide);
   const bool remembered = existing != nullptr && existing->primary[0] != '\0';
   if (preparation == Preparation::CaptionOnly) {
-    // The displayed slide owns its pixels. Only enrich its history entry, so
-    // a cancelled handoff can publish the cached caption on the next attempt.
+    // Enrich the history entry while the displayed slide keeps its pixel buffer.
     if (!remembered)
       return PrepareResult::NextCandidate;
-    complete_caption_details_(*existing);
-    complete_caption_album_(*existing);
+    const bool needs_exif = needs_caption_exif_(existing->metadata);
+    const bool needs_album = !existing->metadata.album_names && !caption_album_ids_().empty();
+    const bool updated_exif = needs_exif && complete_caption_details_(*existing);
+    const bool updated_album = needs_album && complete_caption_album_(*existing);
     if (cancelled_)
       return PrepareResult::Retry;
-    presentation = describe_cached_slide(slide, rotation);
+    if ((needs_exif || needs_album) && !updated_exif && !updated_album)
+      return PrepareResult::NextCandidate;
+    describe_cached_caption_(presentation, existing->metadata, rotation);
     return PrepareResult::Ready;
   }
   if (replacement && !remembered)
@@ -1193,7 +1204,7 @@ ImmichSource::PrepareResult ImmichSource::prepare(SlideIndex slide, uint16_t *pa
   const bool paired = frame.companion[0] != '\0';
   const bool fill_edges_match = !trial_replay_pair_fill || !new_position || !paired ||
                                 replay_pair_fills_panes(panel, this->rotation_);
-  if (replacement && !refining && !rotating)
+  if (replacement && !refining && !rotating && needs_caption_exif_(frame.metadata))
     this->complete_caption_details_(frame);
   const auto &captions = this->feed_().metadata;
   const auto &tone = this->feed_().tone;
