@@ -151,6 +151,7 @@ struct Settings : PhotoFeedSettings, PhotoConnectionSettings {
   ScreenBrightness screen_brightness() const;
   ScreenRotation screen_rotation{ScreenRotation::Normal};
   bool developer_features_enabled{};
+  bool diagnostics_enabled{};
   ClockSettings clock;
   uint8_t text_shadow_level{default_text_shadow_level};
   ScreenScheduleSettings schedule;

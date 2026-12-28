@@ -56,4 +56,16 @@ WebLogPage read_web_logs(uint32_t after, std::span<WebLogLine> output) {
   return logs ? logs->read(boot_id, after, output) : WebLogPage{};
 }
 
+uint32_t web_log_position() {
+  const std::lock_guard lock(logs_mutex);
+  return logs ? logs->position() : 0;
+}
+
+std::optional<size_t> export_web_logs(uint32_t after, std::span<char, WebLogBuffer::export_capacity> output) {
+  const std::lock_guard lock(logs_mutex);
+  if (!logs)
+    return std::nullopt;
+  return logs->export_text(after, output);
+}
+
 }  // namespace espframe::native
