@@ -72,6 +72,7 @@ std::mutex storage_mutex;
 std::atomic<uint32_t> revision{};
 std::atomic<bool> wireguard_disable_saved{};
 std::optional<PhotoFeedSettings> published_feed;
+std::optional<StockUpdatePreferences> cached_update_preferences;
 
 bool load_string(nvs_handle_t storage, const char *key, std::string &value, size_t maximum) {
   size_t size = 0;
@@ -773,6 +774,9 @@ bool write(const char *json, bool clear_legacy) {
 }
 
 bool write_document(const cJSON *document, bool clear_legacy = false) {
+  // Every settings write passes through here under storage_mutex. Invalidate
+  // even on a failed write so the next poll checks the stored document.
+  cached_update_preferences.reset();
   const std::unique_ptr<char, decltype(&cJSON_free)> serialized(cJSON_PrintUnformatted(document), cJSON_free);
   if (!serialized || !write(serialized.get(), clear_legacy))
     return false;
@@ -957,6 +961,9 @@ Settings::UpdateResult store_settings(Settings &settings, bool clear_legacy = fa
   active_offline_developer_features.store(settings.developer_features_enabled);
   active_offline_preferences.store(settings.offline_cache.packed());
 #endif
+  // The complete document was validated above and is now committed. Other
+  // write paths leave the cache empty until the next validated read.
+  cached_update_preferences = settings.stock_update_preferences;
   return Result::Saved;
 }
 
@@ -1057,14 +1064,30 @@ std::optional<Settings> Settings::convert_esphome_migration(const std::string &s
 bool Settings::read() {
   Settings candidate;
   const std::lock_guard lock(storage_mutex);
-  if (!load(candidate))
+  if (!load(candidate)) {
+    cached_update_preferences.reset();
     return false;
+  }
+  // Share the boot or pre-install read with both schedulers. A failed
+  // validation must never leave an older automatic-update choice in use.
+  cached_update_preferences = candidate.stock_update_preferences;
   *this = std::move(candidate);
   return true;
 }
 
 uint32_t Settings::storage_revision() {
   return revision.load(std::memory_order_acquire);
+}
+
+std::optional<StockUpdatePreferences> Settings::scheduled_update_preferences() {
+  const std::lock_guard lock(storage_mutex);
+  if (!cached_update_preferences) {
+    Settings settings;
+    if (!load(settings))
+      return {};
+    cached_update_preferences = std::move(settings.stock_update_preferences);
+  }
+  return cached_update_preferences;
 }
 
 bool Settings::wireguard_disable_requested() {
