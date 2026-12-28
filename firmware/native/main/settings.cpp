@@ -50,6 +50,7 @@ constexpr char new_setup_preferences[] = R"json({
   "single_portrait_framing": "Follow photo framing",
   "portrait_pair_framing": "Follow photo framing",
   "portrait_pair_divider": "Black",
+  "photo_order": "Random",
   "photo_orientation": "Any",
   "display_mode": "Fill",
   "transition": "Cross Fade",
@@ -72,6 +73,7 @@ std::mutex storage_mutex;
 std::atomic<uint32_t> revision{};
 std::atomic<bool> wireguard_disable_saved{};
 std::optional<PhotoFeedSettings> published_feed;
+std::optional<StockUpdatePreferences> cached_update_preferences;
 
 bool load_string(nvs_handle_t storage, const char *key, std::string &value, size_t maximum) {
   size_t size = 0;
@@ -629,6 +631,10 @@ bool read_text_shadow_level(const cJSON *root, uint8_t &level) {
 }
 
 bool read_playback(const cJSON *root, Settings &settings) {
+  std::string order = settings.photo_order_name();
+  if (!read_choice(root, "photo_order", order, {Settings::random_order, Settings::cycle_order}))
+    return false;
+  settings.cycle_photos = order == Settings::cycle_order;
   return read_integer(root, "slide_seconds", 2, 86'400, settings.slide_seconds) && read_portrait_settings(root, settings) &&
          read_flag(root, "slideshow_progress_ring_enabled", settings.slideshow_progress_ring_enabled) &&
          read_transition(root, settings) && read_connection_timeout(root, settings.connection_timeout_seconds) &&
@@ -670,6 +676,7 @@ bool parse_all(const cJSON *root, Settings &settings) {
          read_field(root, "prepared_slide_token", settings.prepared_slide_token, true) &&
          read_field(root, "web_password", settings.web_password, true) &&
          read_home_assistant_key(root, settings) &&
+         read_flag(root, "diagnostics_enabled", settings.diagnostics_enabled) &&
          read_field(root, "frame_name", settings.frame_name, true) &&
          read_integer(root, "reset_epoch", 0, std::numeric_limits<uint32_t>::max(), settings.reset_epoch) &&
          read_playback(root, settings) && read_saved_photo_preset(root, settings.photo_source) &&
@@ -756,7 +763,21 @@ bool write(const char *json, bool clear_legacy) {
   return ok;
 }
 
-bool write_document(const cJSON *document, bool clear_legacy = false) {
+bool write_document(cJSON *document, bool clear_legacy = false) {
+  // Every settings write passes through here under storage_mutex. Invalidate
+  // even on a failed write so the next poll checks the stored document.
+  cached_update_preferences.reset();
+  // Older records near the storage limit must still fit after an unrelated
+  // edit. These preferences read back with the same defaults when absent.
+  const auto omit_default = [&](const char *key, std::string_view fallback) {
+    const auto *value = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(document, key));
+    if (value && value == fallback) {
+      while (cJSON_GetObjectItemCaseSensitive(document, key))
+        cJSON_DeleteItemFromObjectCaseSensitive(document, key);
+    }
+  };
+  omit_default("photo_order", Settings::random_order);
+  omit_default("single_portrait_framing", single_portrait_framing_name(SinglePortraitFraming::FollowPhotos));
   const std::unique_ptr<char, decltype(&cJSON_free)> serialized(cJSON_PrintUnformatted(document), cJSON_free);
   if (!serialized || !write(serialized.get(), clear_legacy))
     return false;
@@ -874,7 +895,7 @@ bool changes_photo_source(std::string_view key) {
 bool changes_photo_selection(std::string_view key) {
   constexpr std::string_view options[]{
       "memories_window", "memories_fallback", "date_filter_enabled", "date_filter_mode", "date_from", "date_to",
-      "relative_amount", "relative_unit", "photo_orientation", "portrait_pairing", "portrait_pairs_only",
+      "relative_amount", "relative_unit", "photo_order", "photo_orientation", "portrait_pairing", "portrait_pairs_only",
       "portrait_pairing_range"};
   return changes_photo_source(key) || std::ranges::find(options, key) != std::end(options);
 }
@@ -921,6 +942,7 @@ Settings::UpdateResult store_settings(Settings &settings, bool clear_legacy = fa
       !cJSON_AddStringToObject(updated.get(), "immich_key", settings.immich_key.c_str()) ||
       !cJSON_AddStringToObject(updated.get(), "prepared_slide_token", settings.prepared_slide_token.c_str()) ||
       !cJSON_AddStringToObject(updated.get(), "web_password", settings.web_password.c_str()) ||
+      (settings.diagnostics_enabled && !cJSON_AddTrueToObject(updated.get(), "diagnostics_enabled")) ||
       (settings.home_assistant_key_set &&
        !cJSON_AddStringToObject(updated.get(), "home_assistant_key", settings.home_assistant_key.c_str())) ||
       !put_epoch(updated.get(), settings.reset_epoch) || !settings.add_playback_fields(updated.get()) ||
@@ -930,7 +952,12 @@ Settings::UpdateResult store_settings(Settings &settings, bool clear_legacy = fa
     cJSON_DeleteItemFromObjectCaseSensitive(updated.get(), "brightness_night");
   if (!parse_all(updated.get(), settings))
     return Result::Invalid;
-  return write_document(updated.get(), clear_legacy) ? Result::Saved : Result::Failed;
+  if (!write_document(updated.get(), clear_legacy))
+    return Result::Failed;
+  // The complete document was validated above and is now committed. Other
+  // write paths leave the cache empty until the next validated read.
+  cached_update_preferences = settings.stock_update_preferences;
+  return Result::Saved;
 }
 
 }  // namespace
@@ -1009,6 +1036,7 @@ std::optional<Settings> Settings::convert_esphome_migration(const std::string &s
   Settings imported;
   if (!parse_all(document.get(), imported) || !imported.has_immich())
     return std::nullopt;
+  imported.diagnostics_enabled = false;
   imported.pair_framing = PairFraming::Fill;
   // Legacy presets carry their filters alongside the selected label.
   // Preserve the saved criteria rather than resetting them to preset defaults.
@@ -1029,14 +1057,30 @@ std::optional<Settings> Settings::convert_esphome_migration(const std::string &s
 bool Settings::read() {
   Settings candidate;
   const std::lock_guard lock(storage_mutex);
-  if (!load(candidate))
+  if (!load(candidate)) {
+    cached_update_preferences.reset();
     return false;
+  }
+  // Share the boot or pre-install read with both schedulers. A failed
+  // validation must never leave an older automatic-update choice in use.
+  cached_update_preferences = candidate.stock_update_preferences;
   *this = std::move(candidate);
   return true;
 }
 
 uint32_t Settings::storage_revision() {
   return revision.load(std::memory_order_acquire);
+}
+
+std::optional<StockUpdatePreferences> Settings::scheduled_update_preferences() {
+  const std::lock_guard lock(storage_mutex);
+  if (!cached_update_preferences) {
+    Settings settings;
+    if (!load(settings))
+      return {};
+    cached_update_preferences = std::move(settings.stock_update_preferences);
+  }
+  return cached_update_preferences;
 }
 
 bool Settings::wireguard_disable_requested() {
@@ -1065,6 +1109,9 @@ Settings::UsbSaveResult Settings::save_usb(const char *json, std::optional<uint3
   if (!cJSON_IsObject(document.get()))
     return Result::Rejected;
   const auto provided = [&](const char *field) { return cJSON_HasObjectItem(document.get(), field); };
+  // Diagnostic access is an opt-in on this frame, separate from installer and playback settings.
+  if (provided("diagnostics_enabled"))
+    return Result::Rejected;
   const bool new_key = provided("home_assistant_key");
   const bool new_wifi = provided("ssid") || provided("password");
   if ((request.any() && !read_stock) || (request.wifi && new_wifi) || (request.pairing && new_key) ||
@@ -1120,6 +1167,8 @@ Settings::UsbSaveResult Settings::save_usb(const char *json, std::optional<uint3
     return Result::Rejected;
   if (configured && !provided("web_password") && !saved.web_password.empty() &&
       !cJSON_AddStringToObject(document.get(), "web_password", saved.web_password.c_str()))
+    return Result::Rejected;
+  if (configured && saved.diagnostics_enabled && !cJSON_AddTrueToObject(document.get(), "diagnostics_enabled"))
     return Result::Rejected;
   if (!new_key && saved.home_assistant_key_set &&
       !cJSON_AddStringToObject(document.get(), "home_assistant_key", saved.home_assistant_key.c_str()))
@@ -1346,6 +1395,7 @@ bool Settings::add_playback_fields(cJSON *object, PhotoFilterUpdate filter_updat
          cJSON_AddStringToObject(object, "portrait_pair_framing", pair_framing_name(pair_framing)) &&
          cJSON_AddStringToObject(object, "portrait_pair_divider", pair_divider_name(pair_divider)) &&
          cJSON_AddStringToObject(object, "display_mode", display_mode_name(display_mode)) &&
+         cJSON_AddStringToObject(object, "photo_order", photo_order_name()) &&
          cJSON_AddStringToObject(object, "photo_orientation", photo_orientation_name(photo_orientation)) &&
          cJSON_AddStringToObject(object, "screen_rotation", screen_rotation_name(screen_rotation)) &&
          cJSON_AddBoolToObject(object, "developer_features_enabled", developer_features_enabled) &&
@@ -1386,7 +1436,7 @@ bool Settings::add_stock_update_preferences(cJSON *object) const {
 
 bool Settings::save_playback(const char *json, bool *restart_required) {
   const auto update = parse(json);
-  if (!cJSON_HasObjectItem(update.get(), "immich_url"))
+  if (!cJSON_HasObjectItem(update.get(), "immich_url") || cJSON_HasObjectItem(update.get(), "diagnostics_enabled"))
     return false;
   std::optional<uint32_t> expected_epoch;
   if (cJSON_HasObjectItem(update.get(), "reset_epoch")) {
@@ -1544,8 +1594,15 @@ Settings::UpdateResult Settings::update_playback(const cJSON *update, std::optio
   if (!read_wireguard_fields(update, settings.wireguard))
     return UpdateResult::Invalid;
   changed |= settings.wireguard != previous_wireguard;
-  if (!changed && !change_preset && previous_labels == settings.photo_filters.labels)
-    return UpdateResult::Unchanged;
+  const bool previous_diagnostics = settings.diagnostics_enabled;
+  if (!read_flag(update, "diagnostics_enabled", settings.diagnostics_enabled))
+    return UpdateResult::Invalid;
+  if (!changed && !change_preset && previous_labels == settings.photo_filters.labels) {
+    if (previous_diagnostics == settings.diagnostics_enabled)
+      return UpdateResult::Unchanged;
+    // Diagnostics alone never needs a restart, even before Immich is configured.
+    restart = false;
+  }
   if (filters_changed) {
     const auto &criteria = settings.photo_filters.criteria;
     const bool any_enabled = std::ranges::any_of(filter_flags, [&](const auto &flag) {

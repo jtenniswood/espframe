@@ -2,11 +2,12 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
+import { pack } from './pack_admin_fixture.mjs'
 
 const read = path => readFile(new URL(path, import.meta.url), 'utf8')
 const [html, app, style, nativeStyle] = await Promise.all([
   read('../main/web/native_settings.html'),
-  read('../main/web/shared_settings.js'),
+  pack('web/shared_settings.js'),
   read('../../../docs/public/webserver/style.css'),
   read('../main/web/native_settings.css'),
 ])
@@ -40,6 +41,7 @@ const testScript = `
       'Saved slideshow transition was lost')
     check(field('brightness_day').value === '74', 'Daytime brightness was replaced')
     check(field('photo_orientation').value === 'Portrait Only', 'Saved photo orientation was lost')
+    check(field('photo_order').value === 'Random', 'Saved photo order was lost')
     check(field('frame_name').value === 'Old frame' && document.title.includes('Old frame'), 'Saved frame name was lost')
     check(!field('brightness_night') && !field('albums_enabled'), 'Unsupported settings were shown')
     check(field('api_key').type === 'password' && !field('api_key').value, 'The key was shown')
@@ -83,6 +85,7 @@ const testScript = `
     edit('portrait_pairing_range', 'Within 1 Day')
     edit('portrait_pair_framing', 'Fill')
     edit('photo_orientation', 'Landscape Only')
+    edit('photo_order', 'Cycle through all photos')
     edit('transition', 'Fade to Black')
     edit('transition_speed', 'Slow')
     field('portrait_pairs_only').checked = true
@@ -173,6 +176,7 @@ const snapshot = {
     single_portrait_framing: 'Follow photo framing',
     portrait_pair_framing: 'Follow photo framing',
     photo_orientation: 'Portrait Only',
+    photo_order: 'Random',
     transition: 'Cross Fade', transition_speed: 'Fast',
     frame_name: 'Old frame',
     prepared_slide_url: 'https://prepare.test', prepared_slide_token_configured: true,
@@ -240,6 +244,7 @@ const server = createServer(async (request, response) => {
   const json = (status, value) => response.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(value))
   if (request.url in assets) {
     const [type, body] = assets[request.url]
+    if (request.url === '/espframe/app.js') response.setHeader('Content-Encoding', 'gzip')
     response.writeHead(200, {
       'Content-Type': type,
       'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'; form-action 'none'",
@@ -326,6 +331,7 @@ try {
         api_key: 'replacement+value&1', interval: '30 seconds', brightness_day: 60,
         frame_name: 'Salon été',
         photo_orientation: 'Landscape Only',
+        photo_order: 'Cycle through all photos',
         transition: 'Fade to Black', transition_speed: 'Slow',
         portrait_pairing: false, portrait_pairs_only: true, portrait_pairing_range: 'Within 1 Day',
         single_portrait_framing: 'Fit', portrait_pair_framing: 'Fill',

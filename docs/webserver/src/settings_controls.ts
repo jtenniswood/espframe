@@ -82,6 +82,47 @@
     });
   }
 
+  function makeDiagnosticsCard() {
+    const body = el("div", "fw-body");
+    const badge = makeBadge(S.diagnostics_enabled);
+    const tools = diagnosticTools(el, button, () => {
+      switchTab("logs");
+      els.logOutput.tabIndex = -1;
+      els.logOutput.focus();
+      window.scrollTo(0, 0);
+    });
+    const options = {
+      label: "Enable Diagnostics",
+      value: S.diagnostics_enabled,
+      disabled: false,
+      badge,
+      async onChange(enabled: boolean) {
+        options.disabled = true;
+        toggle.setAttribute("aria-disabled", "true");
+        tools.setEnabled(false);
+        try {
+          await saveSettingValues({ diagnostics_enabled: enabled });
+          tools.setEnabled(enabled);
+        } catch (_) {
+          options.value = !enabled;
+          toggle.classList.toggle("on", !enabled);
+          toggle.setAttribute("aria-checked", String(!enabled));
+          setBadgeActive(badge, !enabled);
+          tools.setEnabled(!enabled);
+          showBanner("Could not save Diagnostics. Try again.", "error");
+        } finally {
+          options.disabled = false;
+          toggle.removeAttribute("aria-disabled");
+        }
+      }
+    };
+    const { field, toggle } = toggleSettingRow(options);
+    field.style.marginBottom = "0";
+    tools.setEnabled(options.value);
+    body.append(field, tools.element);
+    return makeCollapsibleCard("Diagnostics", body, true, badge);
+  }
+
   function renderSettings() {
     wizardActive = false;
     app.replaceChildren();
@@ -118,6 +159,10 @@
       { section: "System", element: makeResetCard() },
       { section: "System", element: makeDeveloperCard() }
     ];
+    nativeAdminOnly: if (nativeAdmin && nativeSettings.has("diagnostics_enabled")) {
+      const system = settingsCardEntries.findIndex(entry => entry.section === "System");
+      settingsCardEntries.splice(system, 0, { section: "System", element: makeDiagnosticsCard() });
+    }
     appendSettingsSections(wrap, settingsCardEntries);
     app.appendChild(wrap);
     connectFieldLabels(app);

@@ -12,6 +12,7 @@ import {
   isValidIpv4Netmask, isValidWireguardPort, isValidWireguardEndpoint, normalizeWireguardAllowedIps,
   normalizeWireguardDnsServers
 } from "./compat";
+import { diagnosticTools } from "./native_diagnostics";
 
   __ESPFRAME_WEB_CONTRACTS__
 
