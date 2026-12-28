@@ -91,7 +91,7 @@ test('replay stalls every eighth preview and counts mid-response disconnects', {
   assert.match(profile.sourceSha256, /^[a-f0-9]{64}$/)
   assert.notEqual(profile.sourceSha256, profile.sha256)
   const preview = (id: string, signal = AbortSignal.timeout(5000)) =>
-    fetch(`${origin}/api/assets/${id}-1111-4222-8333-123456789abc/thumbnail?size=preview`, {
+    fetch(`${origin}/api/assets/${id}-1111-4222-8333-123456789abc/thumbnail?size=preview&edited=true`, {
       headers: { 'x-api-key': 'espframe-synthetic-preview' }, signal,
     })
   const normal = await preview('00000007')

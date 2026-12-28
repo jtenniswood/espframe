@@ -45,7 +45,7 @@ idf_component_register(
                   esp_driver_uart esp_event esp_http_client esp_http_server esp_netif esp_wifi mbedtls nvs_flash
                   app_update bootloader_support esp_app_format libjpeg-turbo-esp32 libwebp-esp32 home_assistant lwip
                   esphome__libsodium
-    EMBED_TXTFILES web/native_settings.html web/native_settings.css web/shared_settings.js
+    EMBED_TXTFILES web/native_settings.html web/native_settings.css
                    web/admin_preview.html
                    web/recovery.html web/recovery.css web/recovery.js
                    "${repo_root}/docs/public/webserver/style.css"
@@ -135,6 +135,21 @@ target_compile_definitions(${COMPONENT_LIB} PRIVATE NATIVE_BOARD="${SWIPE_BOARD}
                                                    SWIPE_TRIAL_BENCHMARK_FIXTURES=$<BOOL:${SWIPE_TRIAL_BENCHMARK_FIXTURES}>)
 
 idf_build_get_property(python PYTHON)
+
+# Serve the browser scripts straight from flash without compressing on the P4.
+function(embed_admin_script output)
+    set(packer "${CMAKE_CURRENT_LIST_DIR}/../tools/pack_admin_script.py")
+    set(asset "${CMAKE_CURRENT_BINARY_DIR}/${output}")
+    add_custom_command(OUTPUT "${asset}"
+        COMMAND "${python}" "${packer}" "${asset}" ${ARGN}
+        WORKING_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}"
+        DEPENDS "${packer}" ${ARGN} VERBATIM)
+    target_add_binary_data(${COMPONENT_LIB} "${asset}" BINARY)
+endfunction()
+embed_admin_script(admin_cards.js.gz ${admin_cards})
+embed_admin_script(admin_app.js.gz web/admin/app.js)
+embed_admin_script(shared_settings.js.gz web/shared_settings.js)
+
 add_custom_command(
     OUTPUT "${panel_init}"
     COMMAND "${python}" "${panel_generator}" "${panel_profile}" "${panel_init}" ${original_arg}

@@ -1401,6 +1401,14 @@
     );
     photoBody.appendChild(fDisplayMode);
 
+    nativeAdminOnly: if (nativeSettings.has("single_portrait_framing")) {
+      var fSinglePortrait = field("Single portrait framing");
+      fSinglePortrait.appendChild(singlePortraitFramingSelect(S.single_portrait_framing, function (v) {
+        saveSetting("single_portrait_framing", v);
+      }));
+      photoBody.appendChild(fSinglePortrait);
+    }
+
     var fTransition = field("Transition");
     fTransition.appendChild(
       selectFromOptions(productSettingOptions("transition"), S.transition, function (v) {
@@ -1432,12 +1440,16 @@
     var displayBody = el("div");
     var metadataDateDetails = el("div");
     var fMetadataDateTakenFormat = null;
+    var fMetadataLocationFormat = null;
 
     function refreshMetadataDetails() {
       metadataDateDetails.style.display = S.photo_metadata_date_enabled ? "" : "none";
       if (fMetadataDateTakenFormat) {
         fMetadataDateTakenFormat.style.display =
           S.photo_metadata_date_enabled && S.photo_metadata_date_format === "Date Taken" ? "" : "none";
+      }
+      if (fMetadataLocationFormat) {
+        fMetadataLocationFormat.style.display = S.photo_metadata_location_enabled ? "" : "none";
       }
       displayBadge.className = "on-badge" + (displayIsActive() ? " active" : "");
     }
@@ -1490,6 +1502,15 @@
       onChange: function () { saveSetting("show_clock", S.show_clock); }
     }).field);
     displayBody.appendChild(fMetadataLocation);
+    nativeAdminOnly: if (nativeSettings.has("photo_metadata_location_format")) {
+      fMetadataLocationFormat = field("Location Format");
+      fMetadataLocationFormat.appendChild(
+        selectFromOptions(["City, Country", "City", "Country"], S.photo_metadata_location_format, function (v) {
+          saveSetting("photo_metadata_location_format", v);
+        })
+      );
+      displayBody.appendChild(fMetadataLocationFormat);
+    }
     displayBody.appendChild(fMetadataDate);
     displayBody.appendChild(metadataDateDetails);
     nativeAdminOnly: if (nativeSettings.has("text_shadow_level")) {

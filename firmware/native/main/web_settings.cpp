@@ -55,8 +55,8 @@ extern const char admin_app_start[] asm("_binary_admin_app_js_gz_start");
 extern const char admin_app_end[] asm("_binary_admin_app_js_gz_end");
 extern const char shared_page_start[] asm("_binary_native_settings_html_start");
 extern const char shared_page_end[] asm("_binary_native_settings_html_end");
-extern const char shared_app_start[] asm("_binary_shared_settings_js_start");
-extern const char shared_app_end[] asm("_binary_shared_settings_js_end");
+extern const char shared_app_start[] asm("_binary_shared_settings_js_gz_start");
+extern const char shared_app_end[] asm("_binary_shared_settings_js_gz_end");
 extern const char shared_style_start[] asm("_binary_style_css_start");
 extern const char shared_style_end[] asm("_binary_style_css_end");
 extern const char native_style_start[] asm("_binary_native_settings_css_start");
@@ -279,7 +279,7 @@ esp_err_t redirect_to_admin(httpd_req_t *request) {
   httpd_resp_set_hdr(request, "Location", "/admin");
   return httpd_resp_send(request, nullptr, 0);
 }
-esp_err_t shared_app(httpd_req_t *request) { return serve(request, "text/javascript", shared_app_start, shared_app_end); }
+esp_err_t shared_app(httpd_req_t *request) { return serve_admin_script(request, shared_app_start, shared_app_end); }
 esp_err_t shared_style(httpd_req_t *request) {
   if (hotspot_socket(request))
     return recovery_asset(request, "text/css", shared_style_start, shared_style_end);
@@ -435,13 +435,8 @@ esp_err_t current(httpd_req_t *request) {
       !cJSON_AddBoolToObject(document.get(), "firmware_update", can_update_firmware()) ||
       !cJSON_AddStringToObject(document.get(), "board_revision", NATIVE_BOARD))
     return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "Unable to load settings.");
-  auto *zones = cJSON_AddObjectToObject(document.get(), "clock_timezones");
-  if (!zones)
+  if (!add_clock_timezones(document.get()))
     return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "Unable to load timezones.");
-  for (const auto &zone : clock_zones()) {
-    if (!cJSON_AddStringToObject(zones, zone.option, zone.label))
-      return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "Unable to load timezones.");
-  }
   std::unique_ptr<char, decltype(&cJSON_free)> body(cJSON_PrintUnformatted(document.get()), cJSON_free);
   if (!body)
     return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "Unable to load settings.");
