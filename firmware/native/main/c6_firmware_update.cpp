@@ -39,6 +39,9 @@ constexpr int64_t second = 1'000'000;
 constexpr int64_t daily = 86'400 * second;
 constexpr int64_t retry_after = 900 * second;
 constexpr size_t maximum_image = 2 * 1024 * 1024;
+// HTTPS and ESP-Hosted calls both run here. Keep stack headroom for interrupts
+// while the card and Wi-Fi share the SDMMC controller.
+constexpr size_t worker_stack_bytes = 10 * 1024;
 constexpr size_t legacy_chunk = 1500;
 constexpr HostedVersion host_version{
     ESP_HOSTED_VERSION_MAJOR_1, ESP_HOSTED_VERSION_MINOR_1, ESP_HOSTED_VERSION_PATCH_1};
@@ -279,7 +282,7 @@ void start_c6_firmware_updates(NativeNetwork &network) {
   if (is_firmware_test_build())
     return;
   const std::lock_guard lock(status_mutex);
-  if (!worker && xTaskCreate(run, "wifi-firmware", 6144, &network, 2, &worker) != pdPASS)
+  if (!worker && xTaskCreate(run, "wifi-firmware", worker_stack_bytes, &network, 2, &worker) != pdPASS)
     ESP_LOGE(tag, "Could not start Wi-Fi update worker");
 }
 

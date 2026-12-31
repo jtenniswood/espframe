@@ -3847,6 +3847,7 @@
     return makeCollapsibleCard("Factory Reset", body, true);
   }
   function makeDeveloperCard() {
+    var _a;
     if (!developerPanelEnabledByUrl()) return null;
     var devBadge = makeBadge(S2.developer_features_enabled);
     var devBody = el("div");
@@ -3865,6 +3866,9 @@
         renderSettings();
       }
     }).field);
+    if (nativeAdmin && S2.developer_features_enabled) {
+      (_a = window["espframeOfflineControls"]) == null ? void 0 : _a.call(window, devBody);
+    }
     return makeCollapsibleCard("Developer", devBody, true, devBadge);
   }
   function makeSettingInfoBanner(text) {

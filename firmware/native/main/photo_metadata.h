@@ -17,7 +17,7 @@ struct PhotoMetadata {
   std::array<char, 65> city{};
   std::array<char, 65> country{};
   bool location_known{};
-  std::optional<std::string> album_names;
+  std::optional<std::string> album_names{};
 };
 
 struct PhotoMetadataSettings {

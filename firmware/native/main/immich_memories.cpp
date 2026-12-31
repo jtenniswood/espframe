@@ -83,41 +83,48 @@ bool visit_array(std::string_view input, Consume consume) {
   return input.empty();
 }
 
-// Consume the object in place instead of scanning it once to find its end
-// and then scanning the same fields again. The assets may precede the type.
-bool visit_memory(std::string_view &group, std::vector<ImmichPhoto> &photos, size_t limit, PhotoOrientation orientation) {
+std::optional<std::string_view> memory_assets(std::string_view &group) {
   if (!take(group, '{'))
-    return false;
+    return std::nullopt;
   std::string_view assets;
   bool on_this_day = false;
   if (!take(group, '}')) {
     do {
       const auto key = value(group);
       if (!key.starts_with('"') || !take(group, ':'))
-        return false;
+        return std::nullopt;
       const auto field = value(group);
       if (field.empty())
-        return false;
+        return std::nullopt;
       if (key == "\"assets\"")
         assets = field;
       else if (key == "\"type\"")
         on_this_day = field == "\"on_this_day\"";
     } while (take(group, ','));
     if (!take(group, '}'))
-      return false;
+      return std::nullopt;
   }
   if (!on_this_day)
+    return std::string_view{};
+  return assets.empty() ? std::nullopt : std::optional{assets};
+}
+
+
+// Parse online groups in place while offline sync can resume at the next asset.
+bool visit_memory(std::string_view &group, std::vector<ImmichPhoto> &photos, size_t limit, PhotoOrientation orientation) {
+  const auto assets = memory_assets(group);
+  if (!assets)
+    return false;
+  if (assets->empty())
     return true;
-  return visit_array(assets, [&](std::string_view &remaining) {
+  return visit_array(*assets, [&](std::string_view &remaining) {
     const auto asset = value(remaining);
     if (asset.empty())
       return false;
-    constexpr size_t max_asset_bytes = 16 * 1024;
-    if (photos.size() < limit && asset.size() <= max_asset_bytes) {
-      const auto photo = parse_photo_asset(asset);
+    if (photos.size() < limit) {
+      const auto photo = parse_memory_asset(asset);
       if (photo && photo->may_match_orientation(orientation) &&
           std::none_of(photos.begin(), photos.end(), [&](const ImmichPhoto &other) { return other.id == photo->id; })) {
-        // A date with no matching photos needs no result storage.
         if (photos.empty())
           photos.reserve(std::min(limit, photo_search_batch));
         photos.push_back(*photo);
@@ -128,6 +135,55 @@ bool visit_memory(std::string_view &group, std::vector<ImmichPhoto> &photos, siz
 }
 
 }  // namespace
+
+ImmichMemoryReader::ImmichMemoryReader(std::string_view json) : valid_(this->open_(this->groups_, json)) {}
+
+bool ImmichMemoryReader::open_(Array &array, std::string_view input) {
+  if (!take(input, '['))
+    return false;
+  const bool empty = take(input, ']');
+  skip_space(input);
+  array = {input, empty};
+  return !empty || input.empty();
+}
+
+std::string_view ImmichMemoryReader::next_(Array &array) {
+  const auto entry = value(array.input);
+  if (entry.empty()) {
+    this->valid_ = false;
+    return {};
+  }
+  if (take(array.input, ']')) {
+    skip_space(array.input);
+    array.done = true;
+    this->valid_ = array.input.empty();
+  } else {
+    this->valid_ = take(array.input, ',');
+  }
+  return this->valid_ ? entry : std::string_view{};
+}
+
+std::optional<std::string_view> ImmichMemoryReader::next() {
+  while (this->valid_) {
+    if (!this->assets_.done) {
+      const auto asset = this->next_(this->assets_);
+      if (!asset.empty())
+        return asset;
+      break;
+    }
+    if (this->groups_.done)
+      break;
+    auto group = this->next_(this->groups_);
+    const auto assets = memory_assets(group);
+    this->valid_ = assets && group.empty() && (assets->empty() || this->open_(this->assets_, *assets));
+  }
+  return {};
+}
+
+std::optional<ImmichPhoto> parse_memory_asset(std::string_view asset) {
+  constexpr size_t max_asset_bytes = 16 * 1024;
+  return asset.size() <= max_asset_bytes ? parse_photo_asset(asset) : std::nullopt;
+}
 
 std::optional<std::vector<ImmichPhoto>> parse_memories(std::string_view json, size_t limit, PhotoOrientation orientation) {
   std::vector<ImmichPhoto> photos;

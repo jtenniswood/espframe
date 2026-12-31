@@ -1,4 +1,4 @@
-"""Build the physical-display catalogues using EspControl's key=value format."""
+"""Build translation catalogues using EspControl's key=value format."""
 from __future__ import annotations
 
 import json
@@ -10,6 +10,7 @@ from product_config import load_product
 
 STRINGS_DIR = ROOT / "product/translations"
 HEADER_PATH = ROOT / "components/espframe/i18n_generated.h"
+OFFLINE_ADMIN_PREFIX = "offline_admin_"
 PLACEHOLDER_RE = re.compile(r"\{[a-z][a-z0-9_]*\}")
 
 
@@ -71,6 +72,8 @@ def load_catalogues(directory: Path = STRINGS_DIR) -> dict[str, dict[str, str]]:
     # two English keys share a source (May is both a full and short month).
     seen: dict[str, tuple[str, ...]] = {}
     for key in english:
+        if key.startswith(OFFLINE_ADMIN_PREFIX):
+            continue
         values = tuple(strings[key] for strings in languages.values())
         for value in values:
             if value in seen and seen[value] != values:
@@ -91,10 +94,14 @@ def generated_translation_files() -> dict[Path, str]:
         "inline constexpr const char *LANGUAGES[] = {" + ", ".join(map(cpp, languages)) + "};",
         f"inline constexpr size_t LANGUAGE_COUNT = {len(languages)};",
         "struct Entry { const char *key; const char *values[LANGUAGE_COUNT]; };",
-        "inline constexpr Entry STRINGS[] = {",
     ]
-    for key in languages["en"]:
-        values = ", ".join(cpp(strings[key]) for strings in languages.values())
-        lines.append(f"  {{{cpp(key)}, {{{values}}}}},")
-    lines.extend(["};", "}  // namespace espframe_i18n_catalogue", ""])
+    for table, admin in (("STRINGS", False), ("OFFLINE_ADMIN_STRINGS", True)):
+        lines.append(f"inline constexpr Entry {table}[] = {{")
+        for key in languages["en"]:
+            if key.startswith(OFFLINE_ADMIN_PREFIX) != admin:
+                continue
+            values = ", ".join(cpp(strings[key]) for strings in languages.values())
+            lines.append(f"  {{{cpp(key.removeprefix(OFFLINE_ADMIN_PREFIX))}, {{{values}}}}},")
+        lines.append("};")
+    lines.extend(["}  // namespace espframe_i18n_catalogue", ""])
     return {HEADER_PATH: "\n".join(lines)}

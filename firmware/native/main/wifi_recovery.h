@@ -19,6 +19,16 @@ constexpr SetupPage setup_page(bool setup_hotspot, bool immich_configured, uint3
   return setup_hotspot && !ipv4 ? SetupPage::Wifi : SetupPage::None;
 }
 
+enum class SetupDisplay : uint8_t { Hidden, Exclusive, WhilePreparing };
+
+constexpr SetupDisplay setup_display(SetupPage page, bool cached_candidates, bool photo_ready) {
+  if (page == SetupPage::None)
+    return SetupDisplay::Hidden;
+  if (page != SetupPage::Wifi || !cached_candidates)
+    return SetupDisplay::Exclusive;
+  return photo_ready ? SetupDisplay::Hidden : SetupDisplay::WhilePreparing;
+}
+
 struct RecoveryNetwork {
   std::array<char, 16> ssid{};
 };

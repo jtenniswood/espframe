@@ -9,7 +9,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from asset_generation.translations import load_catalogues, load_strings
+from asset_generation.translations import OFFLINE_ADMIN_PREFIX, load_catalogues, load_strings
 
 
 class TranslationCatalogueTests(unittest.TestCase):
@@ -49,6 +49,8 @@ class TranslationCatalogueTests(unittest.TestCase):
             self.catalogues("one=One\ntwo=Two\n", "one=Gleich\ntwo=Gleich\n")
         # Shared full/short month names are fine if every translation agrees.
         self.catalogues("one=May\ntwo=May\n", "one=Mai\ntwo=Mai\n")
+        # Web controls use keys and do not participate in display text lookup.
+        self.catalogues("one=One\noffline_admin_two=Two\n", "one=Gleich\noffline_admin_two=Gleich\n")
 
     def test_every_firmware_key_is_in_catalogue(self):
         english = load_catalogues()["en"]
@@ -78,7 +80,8 @@ class TranslationCatalogueTests(unittest.TestCase):
             self.assertIn("${hebrew_ui_glyphs}", block, font_id)
         for code, strings in load_catalogues().items():
             for key, value in strings.items():
-                self.assertFalse(set(value) - glyphs, f"{code}:{key} missing font glyphs")
+                if not key.startswith(OFFLINE_ADMIN_PREFIX):
+                    self.assertFalse(set(value) - glyphs, f"{code}:{key} missing font glyphs")
 
     def test_month_names_start_with_capitals(self):
         for code, strings in load_catalogues().items():

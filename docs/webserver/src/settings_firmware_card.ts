@@ -766,5 +766,8 @@
         renderSettings();
       }
     }).field);
+    if (nativeAdmin && S.developer_features_enabled) {
+      window["espframeOfflineControls"]?.(devBody);
+    }
     return makeCollapsibleCard("Developer", devBody, true, devBadge);
   }

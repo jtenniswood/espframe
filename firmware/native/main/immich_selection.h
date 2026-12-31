@@ -25,6 +25,7 @@ struct ImmichPhoto {
   std::array<char, 25> file_created_at{};
   bool portrait{};
   bool orientation_known{};
+  uint64_t preview_revision{};
 
   bool may_match_orientation(PhotoOrientation orientation) const {
     return !orientation_known || matches_photo_orientation(orientation, portrait);
@@ -100,7 +101,25 @@ PhotoSearchRequest make_photo_search(size_t count, const PhotoSource &source, Im
                                      std::optional<std::chrono::sys_days> local_day = {}, uint32_t page = 1,
                                      bool with_location = false, CaptureDateRange dates = {}, int pairing_days = 0,
                                      bool cycle = false, std::string_view cursor = {});
+std::vector<ImmichFilterBranch> offline_legacy_branches(const PhotoFilters &filters);
+PhotoSearchRequest make_offline_source_search(size_t count, const PhotoSource &source, const PhotoFilters &filters,
+                                               ImmichSearchApi api, uint32_t page, const std::string &cursor,
+                                               CaptureDateRange dates = {}, const ImmichFilterBranch *legacy_branch = nullptr);
+struct OfflinePhotoMatch {
+  bool returned{};
+  bool eligible{};
+  std::optional<std::chrono::sys_days> capture_day;
+};
+
+std::string offline_membership_body(std::span<const AssetId> ids, ImmichSearchApi api, bool with_exif);
+std::optional<std::array<OfflinePhotoMatch, photo_search_batch>> parse_offline_membership(
+    std::string_view json, std::span<const AssetId> ids, ImmichSearchApi api);
+std::string offline_source_statistics_body(const PhotoSource &source, const PhotoFilters &filters,
+                                           ImmichSearchApi api, CaptureDateRange dates);
+uint32_t parse_search_statistics(std::string_view json);
 std::optional<std::string> parse_shared_album_ids(std::string_view json);
+void apply_shared_album_ids(PhotoFilters &filters, std::string ids);
+std::string offline_source_selector(const PhotoSource &source, const PhotoFilters &filters);
 PhotoFilterStatus photo_filter_status(const PhotoFilters &filters, ImmichSearchApi api);
 ImmichFilterBranch next_photo_filter_branch(const PhotoFilters &filters, ImmichSearchApi api,
                                            uint8_t &next_group, int &next_album);
@@ -113,7 +132,8 @@ PhotoSearchRequest make_filtered_photo_search(size_t count, const PhotoFilters &
                                               int pairing_days, bool cycle = false, std::string_view cursor = {});
 PhotoSearchResult parse_photo_search(std::string_view json, size_t limit, bool paged, bool favorites_only,
                                      CaptureDateRange dates = {}, bool exclude_favorites = false,
-                                     PhotoOrientation orientation = PhotoOrientation::Any);
+                                     PhotoOrientation orientation = PhotoOrientation::Any,
+                                     ImmichSearchApi pagination_api = ImmichSearchApi::Unknown);
 std::optional<ImmichPhoto> parse_photo_asset(std::string_view json);
 bool read_album_catalog(std::string_view json, esphome::espframe::ImmichAlbumCatalog &catalog);
 std::optional<std::string> parse_photo_album_names(std::string_view json, const std::string &album_ids);

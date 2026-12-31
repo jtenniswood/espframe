@@ -122,6 +122,18 @@ uint32_t next_metadata_page(const cJSON *field) {
              ? static_cast<uint32_t>(field->valueint) : 0;
 }
 
+std::optional<std::chrono::sys_days> read_capture_day(const cJSON *record, const cJSON *exif) {
+  if (const auto day = read_day(get_text(record, "localDateTime")))
+    return day;
+  return read_day(get_text(exif, "dateTimeOriginal"));
+}
+
+bool is_timeline_photo(const cJSON *record) {
+  const auto *visibility = get_text(record, "visibility");
+  return (!visibility || std::string_view(visibility) == "timeline") &&
+         !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(record, "isTrashed"));
+}
+
 std::optional<ImmichPhoto> read_asset(const cJSON *record) {
   const char *id = get_text(record, "id");
   if (!id || !is_immich_id(id))
@@ -137,9 +149,7 @@ std::optional<ImmichPhoto> read_asset(const cJSON *record) {
   }
   const auto *exif = cJSON_GetObjectItemCaseSensitive(record, "exifInfo");
   photo.metadata.location_known = cJSON_IsObject(exif);
-  photo.metadata.capture_day = read_day(get_text(record, "localDateTime"));
-  if (!photo.metadata.capture_day)
-    photo.metadata.capture_day = read_day(get_text(exif, "dateTimeOriginal"));
+  photo.metadata.capture_day = read_capture_day(record, exif);
   read_place(exif, "city", photo.metadata.city);
   read_place(exif, "country", photo.metadata.country);
   int width = get_integer(record, "width", 0);
@@ -158,6 +168,14 @@ std::optional<ImmichPhoto> read_asset(const cJSON *record) {
   if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(record, "isEdited")))
     photo.orientation_known = false;
   photo.portrait = width > 0 && height > width;
+  // The server timestamp is a cache revision, not a photo's capture time.
+  // Fold it to a fixed-size on-card field. Zero means the server supplied
+  // no revision, so a sync must be able to refresh that preview explicitly.
+  if (const auto *updated = get_text(record, "updatedAt"); updated && *updated) {
+    photo.preview_revision = 14695981039346656037ull;
+    for (const unsigned char part : std::string_view{updated})
+      photo.preview_revision = (photo.preview_revision ^ part) * 1099511628211ull;
+  }
   return photo;
 }
 
@@ -287,6 +305,219 @@ PhotoSearchRequest make_photo_search(size_t count, const PhotoSource &source, Im
   return request;
 }
 
+namespace {
+ImmichFilterBranch offline_inclusion(const ImmichFilterConfig &criteria) {
+  ImmichFilterBranch branch;
+  branch.album_ids = criteria.albums_enabled ? valid_uuid_csv(criteria.album_ids) : std::string{};
+  branch.person_ids = criteria.people_enabled ? valid_uuid_csv(criteria.person_ids) : std::string{};
+  branch.tag_ids = criteria.tags_enabled ? valid_uuid_csv(criteria.tag_ids) : std::string{};
+  return branch;
+}
+}  // namespace
+
+std::vector<ImmichFilterBranch> offline_legacy_branches(const PhotoFilters &filters) {
+  if (photo_filter_status(filters, ImmichSearchApi::Legacy) != PhotoFilterStatus::Ready)
+    return {};
+  const auto &criteria = filters.criteria;
+  const auto branch = offline_inclusion(criteria);
+  const auto groups = !branch.album_ids.empty() + !branch.person_ids.empty() + !branch.tag_ids.empty();
+  const bool joined = groups > 1 && criteria.inclusion_matching == "Match any enabled group";
+  // Every ID in a flat album, person or tag predicate is required.
+  // Expand "any" one ID at a time, retaining other configured predicates.
+  const auto choices = [](const std::string &ids, const std::string &matching) {
+    if (ids.empty() || immich_matching_is_all(matching))
+      return std::vector{ids};
+    return split_valid_uuid_csv(ids);
+  };
+  const auto albums = choices(branch.album_ids, criteria.album_matching);
+  const auto people = choices(branch.person_ids, criteria.person_matching);
+  const auto tags = choices(branch.tag_ids, criteria.tag_matching);
+
+  std::vector<ImmichFilterBranch> branches;
+  if (joined) {
+    const auto add = [&](const std::vector<std::string> &ids, std::string ImmichFilterBranch::*field) {
+      for (const auto &id : ids) {
+        if (!id.empty())
+          branches.emplace_back().*field = id;
+      }
+    };
+    add(albums, &ImmichFilterBranch::album_ids);
+    add(people, &ImmichFilterBranch::person_ids);
+    add(tags, &ImmichFilterBranch::tag_ids);
+  } else {
+    for (const auto &album : albums) {
+      for (const auto &person : people) {
+        for (const auto &tag : tags)
+          branches.push_back({.group = {}, .album_ids = album, .person_ids = person, .tag_ids = tag});
+      }
+    }
+  }
+  return branches;
+}
+
+PhotoSearchRequest make_offline_source_search(size_t count, const PhotoSource &source, const PhotoFilters &filters,
+                                               ImmichSearchApi api, uint32_t page, const std::string &cursor,
+                                               CaptureDateRange dates, const ImmichFilterBranch *legacy_branch) {
+  if (api == ImmichSearchApi::Unknown || count == 0 || count > 1000)
+    return {};
+
+  ImmichFilterConfig criteria;
+  ImmichFilterBranch branch;
+  switch (source.mode) {
+    case PhotoSourceMode::Library:
+      break;
+    case PhotoSourceMode::Album:
+      if (!is_immich_id(source.album_id))
+        return {};
+      criteria.albums_enabled = true;
+      branch.album_ids = source.album_id;
+      break;
+    case PhotoSourceMode::Favorites:
+      criteria.favorites_enabled = true;
+      criteria.favorite_mode = "Favorites only";
+      break;
+    case PhotoSourceMode::Custom:
+      if (photo_filter_status(filters, api) != PhotoFilterStatus::Ready)
+        return {};
+      criteria = filters.criteria;
+      branch = api == ImmichSearchApi::Legacy && legacy_branch ? *legacy_branch : offline_inclusion(criteria);
+      break;
+    case PhotoSourceMode::Memories:
+      return {};
+  }
+
+  if (dates.from)
+    criteria.taken_after = iso_day(*dates.from - std::chrono::days{1}) + "T00:00:00.000Z";
+  if (dates.through)
+    criteria.taken_before = iso_day(*dates.through + std::chrono::days{1}) + "T23:59:59.999Z";
+
+  const auto generation = filter_generation(api);
+  const auto body = [&](const ImmichFilterBranch &active) {
+    return build_immich_filter_search_body(criteria, active, generation, count, false, true, page, cursor, true);
+  };
+  const auto groups = !branch.album_ids.empty() + !branch.person_ids.empty() + !branch.tag_ids.empty();
+  const bool joined = groups > 1 && criteria.inclusion_matching == "Match any enabled group";
+  if (api == ImmichSearchApi::Legacy &&
+      (joined || (!immich_matching_is_all(criteria.album_matching) && count_valid_uuids_up_to(branch.album_ids, 2) > 1) ||
+       (!immich_matching_is_all(criteria.person_matching) && count_valid_uuids_up_to(branch.person_ids, 2) > 1) ||
+       (!immich_matching_is_all(criteria.tag_matching) && count_valid_uuids_up_to(branch.tag_ids, 2) > 1)))
+    return {};
+
+  if (!joined)
+    return {"/search/metadata", body(branch), true, dates};
+
+  // Preserve the full union in one cursor walk. Live playback samples one
+  // inclusion branch per random request, which cannot enumerate the source.
+  const auto root = parse_json(body({}));
+  auto *predicate = cJSON_GetObjectItemCaseSensitive(root.get(), "filter");
+  if (!cJSON_IsObject(predicate))
+    return {};
+  auto *choices = cJSON_AddArrayToObject(predicate, "or");
+  if (!choices)
+    return {};
+  const auto add_choice = [&](const char *name, const ImmichFilterBranch &group) {
+    const auto variant = parse_json(body(group));
+    auto *variant_filter = cJSON_GetObjectItemCaseSensitive(variant.get(), "filter");
+    Json choice{cJSON_CreateObject(), cJSON_Delete};
+    Json value{cJSON_DetachItemFromObjectCaseSensitive(variant_filter, name), cJSON_Delete};
+    if (!choice || !value || !cJSON_AddItemToObject(choice.get(), name, value.get()))
+      return false;
+    value.release();
+    if (!cJSON_AddItemToArray(choices, choice.get()))
+      return false;
+    choice.release();
+    return true;
+  };
+  ImmichFilterBranch album_group, person_group, tag_group;
+  album_group.album_ids = branch.album_ids;
+  person_group.person_ids = branch.person_ids;
+  tag_group.tag_ids = branch.tag_ids;
+  if ((!branch.album_ids.empty() && !add_choice("albumIds", album_group)) ||
+      (!branch.person_ids.empty() && !add_choice("personIds", person_group)) ||
+      (!branch.tag_ids.empty() && !add_choice("tagIds", tag_group)))
+    return {};
+  const std::unique_ptr<char, decltype(&cJSON_free)> result{cJSON_PrintUnformatted(root.get()), cJSON_free};
+  return result ? PhotoSearchRequest{"/search/metadata", result.get(), true, dates} : PhotoSearchRequest{};
+}
+
+std::string offline_membership_body(std::span<const AssetId> ids, ImmichSearchApi api, bool with_exif) {
+  if (ids.empty() || ids.size() > photo_search_batch || api == ImmichSearchApi::Unknown ||
+      (api == ImmichSearchApi::Legacy && ids.size() != 1))
+    return {};
+
+  std::string body = "{\"size\":" + std::to_string(ids.size() + 1);
+  if (with_exif)
+    body += R"(,"withExif":true)";
+  if (api == ImmichSearchApi::Legacy) {
+    body += R"(,"page":1,"type":"IMAGE","visibility":"timeline","id":")";
+    body += ids.front().data();
+    body += R"("})";
+    return body;
+  }
+
+  body += R"(,"filter":{"type":{"eq":"IMAGE"},"visibility":{"eq":"timeline"},"or":[)";
+  for (size_t i = 0; i < ids.size(); ++i) {
+    if (i)
+      body += ',';
+    body += R"({"id":{"eq":")";
+    body += ids[i].data();
+    body += R"("}})";
+  }
+  body += "]}}";
+  return body;
+}
+
+std::optional<std::array<OfflinePhotoMatch, photo_search_batch>> parse_offline_membership(
+    std::string_view json, std::span<const AssetId> ids, ImmichSearchApi api) {
+  if (ids.empty() || ids.size() > photo_search_batch || api == ImmichSearchApi::Unknown)
+    return {};
+  const auto response = parse_json(json);
+  const auto *assets = cJSON_GetObjectItemCaseSensitive(response.get(), "assets");
+  const auto *items = cJSON_GetObjectItemCaseSensitive(assets, "items");
+  const char *continuation = api == ImmichSearchApi::Structured ? "nextCursor" : "nextPage";
+  // Only a complete answer to this exact query is evidence that an ID is absent.
+  if (!cJSON_IsArray(items) || !cJSON_IsNull(cJSON_GetObjectItemCaseSensitive(assets, continuation)) ||
+      static_cast<size_t>(cJSON_GetArraySize(items)) > ids.size())
+    return {};
+
+  std::array<OfflinePhotoMatch, photo_search_batch> matches{};
+  const cJSON *item;
+  cJSON_ArrayForEach(item, items) {
+    const char *id = get_text(item, "id");
+    if (!id || !is_immich_id(id))
+      return {};
+    const auto index = std::ranges::find_if(ids, [id](const AssetId &requested) {
+      return std::string_view(requested.data()) == id;
+    });
+    if (index == ids.end())
+      return {};
+    auto &match = matches[index - ids.begin()];
+    if (match.returned)
+      return {};
+    match = {true, is_timeline_photo(item), read_capture_day(item, cJSON_GetObjectItemCaseSensitive(item, "exifInfo"))};
+  }
+  return matches;
+}
+
+std::string offline_source_statistics_body(const PhotoSource &source, const PhotoFilters &filters,
+                                           ImmichSearchApi api, CaptureDateRange dates) {
+  const auto search = make_offline_source_search(1, source, filters, api, 1, {}, dates);
+  const auto request = parse_json(search.body);
+  if (!request)
+    return {};
+  cJSON_DeleteItemFromObjectCaseSensitive(request.get(), "page");
+  cJSON_DeleteItemFromObjectCaseSensitive(request.get(), "size");
+  cJSON_DeleteItemFromObjectCaseSensitive(request.get(), "withExif");
+  const std::unique_ptr<char, decltype(&cJSON_free)> body{cJSON_PrintUnformatted(request.get()), cJSON_free};
+  return body ? std::string{body.get()} : std::string{};
+}
+
+uint32_t parse_search_statistics(std::string_view json) {
+  const auto document = parse_json(json);
+  const auto total = get_integer(document.get(), "total", 0);
+  return total > 0 ? static_cast<uint32_t>(total) : 0;
+}
+
 std::optional<std::string> parse_shared_album_ids(std::string_view json) {
   const auto albums = parse_json(json);
   if (!cJSON_IsArray(albums.get()))
@@ -300,6 +531,29 @@ std::optional<std::string> parse_shared_album_ids(std::string_view json) {
       append_csv_value(ids, id);
   }
   return ids;
+}
+
+void apply_shared_album_ids(PhotoFilters &filters, std::string ids) {
+  filters.criteria.albums_enabled = true;
+  filters.criteria.album_ids = std::move(ids);
+  filters.criteria.album_matching = "Any selected album";
+}
+
+std::string offline_source_selector(const PhotoSource &source, const PhotoFilters &filters) {
+  if (source.mode == PhotoSourceMode::Memories)
+    return "memories:" + std::to_string(source.memory_window) + ":" + std::to_string(source.memory_fallback);
+  if (source.mode == PhotoSourceMode::Custom && filters.criteria.shared_albums_only) {
+    // Scope the snapshot to the saved selection, even when Immich is offline.
+    // This ID marks the shared predicate in the on-card scope and is never queried.
+    auto saved = filters;
+    apply_shared_album_ids(saved, "00000000-0000-0000-0000-000000000000");
+    auto request = make_offline_source_search(16, source, saved, ImmichSearchApi::Structured, 1, {});
+    return request.path.empty() ? std::string{} : "shared:" + request.body;
+  }
+  auto request = make_offline_source_search(16, source, filters, ImmichSearchApi::Structured, 1, {});
+  if (request.path.empty())
+    return {};
+  return source.mode == PhotoSourceMode::Album ? source.album_id : std::move(request.body);
 }
 
 PhotoFilterStatus photo_filter_status(const PhotoFilters &filters, ImmichSearchApi api) {
@@ -352,17 +606,20 @@ PhotoSearchRequest make_filtered_photo_search(size_t count, const PhotoFilters &
 }
 
 PhotoSearchResult parse_photo_search(std::string_view json, size_t limit, bool paged, bool favorites_only,
-                                     CaptureDateRange dates, bool exclude_favorites, PhotoOrientation orientation) {
+                                     CaptureDateRange dates, bool exclude_favorites, PhotoOrientation orientation,
+                                     ImmichSearchApi pagination_api) {
   PhotoSearchResult result;
   auto &photos = result.photos;
+  size_t items_seen = 0;
   const auto consider = [&](const cJSON *record) {
+    ++items_seen;
     if (photos.size() == limit)
       return;
     if (favorites_only && !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(record, "isFavorite")))
       return;
     if (exclude_favorites && !cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(record, "isFavorite")))
       return;
-    if (const auto *visibility = get_text(record, "visibility"); visibility && std::string_view(visibility) != "timeline")
+    if (!is_timeline_photo(record))
       return;
     const auto photo = read_asset(record);
     if (photo && photo->may_match_orientation(orientation) && dates.includes(photo->metadata.capture_day) &&
@@ -392,10 +649,16 @@ PhotoSearchResult parse_photo_search(std::string_view json, size_t limit, bool p
       if (key == "nextPage" && !found_page) {
         found_page = true;
         result.next_page = next_metadata_page(value.get());
+        if (pagination_api == ImmichSearchApi::Legacy && !cJSON_IsNull(value.get()) && !result.next_page)
+          return false;
       } else if (key == "nextCursor" && !found_cursor) {
         found_cursor = true;
-        if (cJSON_IsString(value.get()))
-          result.next_cursor = cJSON_GetStringValue(value.get());
+        const auto *cursor = cJSON_GetStringValue(value.get());
+        if (pagination_api == ImmichSearchApi::Structured && !cJSON_IsNull(value.get()) &&
+            (!cursor || !*cursor || strnlen(cursor, 1025) > 1024))
+          return false;
+        if (cursor && pagination_api != ImmichSearchApi::Legacy)
+          result.next_cursor = cursor;
       }
       return true;
     };
@@ -406,7 +669,11 @@ PhotoSearchResult parse_photo_search(std::string_view json, size_t limit, bool p
     };
     if (!visit_fields(json, field) || !found_items)
       return {};
-  } else if (!visit_items(json, consider)) {
+    // Offline sync must distinguish a complete page from a partial replacement.
+    if (pagination_api != ImmichSearchApi::Unknown &&
+        (items_seen > limit || (pagination_api == ImmichSearchApi::Structured ? !found_cursor : !found_page)))
+      return {};
+  } else if (pagination_api != ImmichSearchApi::Unknown || !visit_items(json, consider)) {
     return {};
   }
   if (json.find_first_not_of(" \t\r\n") != json.npos)
