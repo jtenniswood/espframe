@@ -24,6 +24,8 @@ jobs:
             labels: [self-hosted, Linux, X64, espframe, runner]
           - check_name: Report ESPFrame Runner Disk Usage (espframe-runner02-a)
             labels: [self-hosted, Linux, X64, espframe, runner, espframe-runner02-a]
+          - check_name: Report ESPFrame Runner Disk Usage (espframe-runner02-b)
+            labels: [self-hosted, Linux, X64, espframe, runner, espframe-runner02-b]
     runs-on: ${{ matrix.labels }}
     timeout-minutes: 10
     steps:

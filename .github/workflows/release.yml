@@ -173,9 +173,15 @@ jobs:
             docker volume rm "$native_volume" >/dev/null 2>&1 || true
           }
           trap cleanup_native_build EXIT
+          # Pin the ESP-IDF v6.1.1 Linux amd64 manifest. The index includes
+          # attestations that failed to resolve on a runner01 cold pull.
+          native_image="espressif/idf@sha256:e5b767c64fdfdf427aa14cc7aaa15d24caf2f22c78241c5a3ed18150cfa7f05c"
+          if ! docker image inspect "$native_image" >/dev/null 2>&1; then
+            docker pull "$native_image"
+          fi
           docker volume create "$native_volume" >/dev/null
-          native_container=$(docker create -e IDF_PY_BUILD_JOBS=4 \
-            --mount "type=volume,source=$native_volume,target=/workspace" -w /workspace espressif/idf:v6.1.1 \
+          native_container=$(docker create --pull never -e IDF_PY_BUILD_JOBS=4 \
+            --mount "type=volume,source=$native_volume,target=/workspace" -w /workspace "$native_image" \
             idf.py -C firmware/native -B /workspace/native-build -D "SWIPE_BOARD=$board" \
             -D NATIVE_LEGACY_MIGRATION=ON -D "NATIVE_STABLE_VERSION=$NATIVE_VERSION" build)
           git archive "$GITHUB_SHA" | docker cp - "$native_container:/workspace"

@@ -2752,10 +2752,11 @@ def test_trusted_workflows_target_the_dedicated_runner() -> None:
     report = workflow_job_block(cleanup_workflow, "report", "runner-cleanup.yml", errors)
     assert workflow_job_runs_on(report) == "${{ matrix.labels }}"
     assert f"check_name: Report ESPFrame Runner Disk Usage\n            labels: {labels}" in report
-    assert (
-        "check_name: Report ESPFrame Runner Disk Usage (espframe-runner02-a)\n"
-        "            labels: [self-hosted, Linux, X64, espframe, runner, espframe-runner02-a]"
-    ) in report
+    for runner in ("espframe-runner02-a", "espframe-runner02-b"):
+        assert (
+            f"check_name: Report ESPFrame Runner Disk Usage ({runner})\n"
+            f"            labels: [self-hosted, Linux, X64, espframe, runner, {runner}]"
+        ) in report
     assert errors == []
     for workflow in (ROOT / ".github" / "workflows").glob("*.yml"):
         assert not any(
@@ -2787,7 +2788,10 @@ def test_firmware_matrix_parallelism_and_process_limits() -> None:
     assert (
         "max-parallel: ${{ (github.ref_type == 'tag' || (!inputs.publish && inputs.parallel_candidate)) && 4 || 1 }}"
     ) in release
-    assert "-e IDF_PY_BUILD_JOBS=4" in release
+    assert "docker create --pull never -e IDF_PY_BUILD_JOBS=4" in release
+    assert 'native_image="espressif/idf@sha256:' in release
+    assert 'if ! docker image inspect "$native_image"' in release
+    assert 'docker pull "$native_image"' in release
     assert "-e ESPHOME_DEFAULT_COMPILE_PROCESS_LIMIT=4" in release
     assert "-e ESPHOME_DEFAULT_COMPILE_PROCESS_LIMIT=4" in compile_workflow
 
