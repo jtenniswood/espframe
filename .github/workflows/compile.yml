@@ -112,6 +112,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Restore files omitted by previous sparse checkouts
+        run: git restore --source=HEAD --worktree --ignore-skip-worktree-bits -- .
+
       - name: Ensure pinned ESPHome image is available
         run: |
           set -euo pipefail

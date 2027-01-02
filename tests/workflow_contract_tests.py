@@ -2777,6 +2777,13 @@ def test_runner_workflows_do_not_prune_the_shared_daemon() -> None:
     assert "schedule:" not in disk_report
     assert "docker system df" in disk_report
 
+    assert "sparse-checkout: |\n            scripts/runner_pip_cache.py" in disk_report
+    canary = (workflows / "runner-readiness-canary.yml").read_text()
+    assert (
+        "sparse-checkout: |\n            scripts/check_runner_readiness.py\n"
+        "            tests/runner_readiness_tests.py"
+    ) in canary
+
 
 def test_firmware_matrix_parallelism_and_process_limits() -> None:
     workflows = ROOT / ".github" / "workflows"
@@ -2834,6 +2841,7 @@ def test_firmware_workflows_copy_sources_into_isolated_docker() -> None:
     for workflow_name in ("compile.yml", "release.yml"):
         workflow_text = (ROOT / ".github" / "workflows" / workflow_name).read_text()
         assert 'if docker image inspect "$image"' in workflow_text
+        assert "git restore --source=HEAD --worktree --ignore-skip-worktree-bits -- ." in workflow_text
         assert 'docker pull "$image"' in workflow_text
         assert 'docker rm -f "${build_container}"' in workflow_text
         assert 'docker cp --archive "${PWD}/." "${staging_container}:${ESPHOME_CONFIG_MOUNT}"' in workflow_text

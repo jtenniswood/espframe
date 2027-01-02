@@ -22,6 +22,10 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          sparse-checkout: |
+            scripts/check_runner_readiness.py
+            tests/runner_readiness_tests.py
+          sparse-checkout-cone-mode: false
       - name: Test readiness checker locally
         run: python3 tests/runner_readiness_tests.py
       - name: Verify current RUNNER contract
