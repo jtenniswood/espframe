@@ -40,6 +40,8 @@ class ReadinessTests(unittest.TestCase):
         self.commands.append(args)
         if args[0] == "git":
             return str(self.work) if args[-1] == "--show-toplevel" else "a" * 40
+        if args == ["findmnt", "--mountpoint", str(self.work.parent.resolve())]:
+            return "mounted"
         if args[0] == "findmnt":
             return '{"filesystems":[{"fstype":"ext4","source":"/dev/loop7[work]","size":21000000000,"maj:min":"7:7"}]}'
         if args[0] == "docker":
@@ -70,11 +72,42 @@ class ReadinessTests(unittest.TestCase):
             ("github-runner-espframe-1", "espframe,runner,github-runner-espframe-1"),
             ("github-runner-espframe-2", "espframe,runner"),
             ("github-runner-espframe-3", "espframe,runner"),
-            ("espframe-runner02-a", "espframe,runner,runner02,espframe-runner02-a"),
         ]:
             with self.subTest(runner=runner):
                 self.env.update(ACTUAL_RUNNER_NAME=runner, RUNNER_LABELS=labels)
                 self.check()
+
+    def check_runner02(self, **overrides):
+        self.env.update(
+            ACTUAL_RUNNER_NAME="espframe-runner02-a",
+            RUNNER_LABELS="espframe,runner,runner02,espframe-runner02-a",
+            ACTIONS_RUNNER_HOOK_JOB_STARTED="/opt/runner-hooks/trusted-job.sh",
+            DOCKER_HOST="unix:///runner-docker/docker.sock",
+        )
+        for key in list(self.env):
+            if key.startswith("RUNNER_CLEANUP_") or key == "ACTIONS_RUNNER_HOOK_JOB_COMPLETED":
+                del self.env[key]
+        self.env.update(overrides)
+        paths = {
+            "/opt/runner-hooks/trusted-job.sh": self.hook,
+            "/runner-work": self.work.parent.resolve(),
+        }
+
+        def runner02_path(path):
+            return paths.get(path, Path(path))
+
+        with patch.object(readiness, "Path", side_effect=runner02_path):
+            self.check()
+
+    def test_runner02_checks_its_trusted_hook_volume_and_docker_endpoint(self):
+        self.check_runner02()
+        self.assertIn(["findmnt", "--mountpoint", str(self.work.parent.resolve())], self.commands)
+        self.assertIn(["docker", "--host", "unix:///runner-docker/docker.sock", "version",
+                       "--format", "{{.Server.Version}}"], self.commands)
+        with self.assertRaisesRegex(RuntimeError, "trusted-job hook"):
+            self.check_runner02(ACTIONS_RUNNER_HOOK_JOB_STARTED="/unexpected/hook")
+        with self.assertRaisesRegex(RuntimeError, "Docker endpoint"):
+            self.check_runner02(DOCKER_HOST="unix:///var/run/docker.sock")
 
     def test_runner_labels_must_match_the_actual_runner(self):
         self.env["RUNNER_LABELS"] = "espframe,runner,github-runner-espframe-2"
