@@ -97,7 +97,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     runs-on: [self-hosted, Linux, X64, espframe, runner]
     needs: [validate, firmware-metadata]
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       ESPHOME_DOCKER_IMAGE: ${{ needs.firmware-metadata.outputs.esphome_docker_image }}
       ESPHOME_VERSION: ${{ needs.firmware-metadata.outputs.esphome_version }}

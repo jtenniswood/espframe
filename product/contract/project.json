@@ -2029,7 +2029,7 @@
     "product/contract/settings.json"
   ],
   "github_sparse_checkout_cone_mode": false,
-  "firmware_compile_timeout_minutes": 30,
+  "firmware_compile_timeout_minutes": 60,
   "firmware_release_timeout_minutes": 60,
   "esphome_docker_image": "ghcr.io/esphome/esphome",
   "esphome_config_mount": "/config",

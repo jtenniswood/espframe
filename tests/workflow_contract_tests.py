@@ -2790,6 +2790,10 @@ def test_firmware_matrix_parallelism_and_process_limits() -> None:
     release = (workflows / "release.yml").read_text()
     compile_workflow = (workflows / "compile.yml").read_text()
     assert "max-parallel: 4" in compile_workflow
+    errors: list[str] = []
+    compile_job = workflow_job_block(compile_workflow, "compile", "compile.yml", errors)
+    assert "    timeout-minutes: 60" in compile_job.splitlines()
+    assert errors == []
     assert "parallel_candidate:\n" in release
     assert "type: boolean\n        default: false" in release.split("parallel_candidate:\n", 1)[1].split("bridge_version:", 1)[0]
     assert (
