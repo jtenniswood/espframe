@@ -1811,14 +1811,14 @@ def check_device_workflow_contract(product: dict, errors: list[str]) -> None:
                 errors,
             )
     if release_esphome_cache_key_prefix:
-        for target, metadata_job in (
-            ("compile.compile", "firmware-metadata"),
-            ("release.build-firmware", "release-metadata"),
+        for target, metadata_job, scope in (
+            ("compile.compile", "firmware-metadata", "validation-"),
+            ("release.build-firmware", "release-metadata", ""),
         ):
             cache_step_fragments = [
                 (
                     "restore-keys: |\n"
-                    f"            ${{{{ needs.{metadata_job}.outputs.release_esphome_cache_key_prefix }}}}-"
+                    f"            ${{{{ needs.{metadata_job}.outputs.release_esphome_cache_key_prefix }}}}-{scope}"
                     f"${{{{ needs.{metadata_job}.outputs.esphome_version }}}}-${{{{ matrix.slug }}}}--"
                 ),
             ]
@@ -1831,9 +1831,9 @@ def check_device_workflow_contract(product: dict, errors: list[str]) -> None:
             )
     if release_esphome_cache_hash_files:
         hash_files = "', '".join(release_esphome_cache_hash_files)
-        for target, metadata_job in (
-            ("compile.compile", "firmware-metadata"),
-            ("release.build-firmware", "release-metadata"),
+        for target, metadata_job, scope in (
+            ("compile.compile", "firmware-metadata", "validation-"),
+            ("release.build-firmware", "release-metadata", ""),
         ):
             check_workflow_named_step_uses(
                 target,
@@ -1845,7 +1845,7 @@ def check_device_workflow_contract(product: dict, errors: list[str]) -> None:
             cache_inputs = {
                 "path": f"${{{{ needs.{metadata_job}.outputs.release_esphome_cache_dir }}}}",
                 "key": (
-                    f"${{{{ needs.{metadata_job}.outputs.release_esphome_cache_key_prefix }}}}-"
+                    f"${{{{ needs.{metadata_job}.outputs.release_esphome_cache_key_prefix }}}}-{scope}"
                     f"${{{{ needs.{metadata_job}.outputs.esphome_version }}}}-"
                     f"${{{{ matrix.slug }}}}--${{{{ hashFiles('{hash_files}') }}}}"
                 ),

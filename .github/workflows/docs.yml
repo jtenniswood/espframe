@@ -38,7 +38,7 @@ jobs:
        github.event.workflow_run.event == 'workflow_dispatch' &&
        (startsWith(github.event.workflow_run.display_title, 'Publish firmware ') ||
         startsWith(github.event.workflow_run.display_title, 'Publish native preview ')))
-    runs-on: espframe
+    runs-on: [self-hosted, Linux, X64, espframe, runner]
     timeout-minutes: 20
     defaults:
       run:
@@ -79,7 +79,7 @@ jobs:
        github.event.workflow_run.event == 'workflow_dispatch' &&
        (startsWith(github.event.workflow_run.display_title, 'Publish firmware ') ||
         startsWith(github.event.workflow_run.display_title, 'Publish native preview ')))
-    runs-on: espframe
+    runs-on: [self-hosted, Linux, X64, espframe, runner]
     timeout-minutes: 20
     outputs:
       release_tag: ${{ steps.release-meta.outputs.release_tag }}
@@ -117,7 +117,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          STABLE_SOURCE_DIR=$(mktemp -d)
+          STAGING_DIR=$(mktemp -d)
+          trap 'rm -rf "$STAGING_DIR"' EXIT
+          STABLE_SOURCE_DIR="$STAGING_DIR/latest"
+          mkdir "$STABLE_SOURCE_DIR"
           gh release download "$RELEASE_TAG" \
             --pattern "*.factory.bin" \
             --pattern "*.ota.bin" \
@@ -163,7 +166,7 @@ jobs:
               continue
             fi
             PUBLIC_MANIFEST_DIR=$(dirname "$PUBLIC_MANIFEST")
-            INDEX_ENTRIES=$(mktemp)
+            INDEX_ENTRIES=$(mktemp "$STAGING_DIR/index.XXXXXX")
             : > "$INDEX_ENTRIES"
             VALID_COUNT=0
 
@@ -172,7 +175,7 @@ jobs:
               if [[ ! "$CANDIDATE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
                 continue
               fi
-              RELEASE_DIR=$(mktemp -d)
+              RELEASE_DIR=$(mktemp -d "$STAGING_DIR/release.XXXXXX")
               MANIFEST_NAME="${SLUG}.manifest.json"
 
               if ! download_release_asset "$CANDIDATE_TAG" "$MANIFEST_NAME" "$RELEASE_DIR"; then
@@ -292,7 +295,7 @@ jobs:
   deploy-docs:
     name: Deploy Docs
     needs: [build-docs, download-firmware]
-    runs-on: espframe
+    runs-on: [self-hosted, Linux, X64, espframe, runner]
     timeout-minutes: 20
     environment:
       name: github-pages
