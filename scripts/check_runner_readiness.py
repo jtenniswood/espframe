@@ -14,6 +14,14 @@ import subprocess
 import tempfile
 
 
+RUNNER_EXTRA_LABELS = {
+    "github-runner-espframe-1": set(),
+    "github-runner-espframe-2": set(),
+    "github-runner-espframe-3": set(),
+    "espframe-runner02-a": {"runner02", "espframe-runner02-a"},
+}
+
+
 def require(condition, message):
     if not condition:
         raise RuntimeError(message)
@@ -45,14 +53,16 @@ def filesystem(path):
     return fs["maj:min"]
 
 
-def verify(repository, runner):
+def verify(repository):
     env = os.environ
     require(env.get("GITHUB_REPOSITORY") == repository, "Wrong repository")
-    require(env.get("ACTUAL_RUNNER_NAME") == runner, "Wrong runner instance")
+    runner = env.get("ACTUAL_RUNNER_NAME")
+    require(runner in RUNNER_EXTRA_LABELS, "Unknown runner instance")
     require(env.get("ACTUAL_RUNNER_OS") == platform.system() == "Linux", "Expected Linux")
     require(env.get("ACTUAL_RUNNER_ARCH") == "X64" and platform.machine() == "x86_64", "Expected X64")
-    require(set(env.get("RUNNER_LABELS", "").split(",")) ==
-            {repository.split("/")[1], "runner", runner}, "Unexpected runner labels")
+    labels = set(env.get("RUNNER_LABELS", "").split(","))
+    expected_labels = {repository.split("/")[1], "runner"} | RUNNER_EXTRA_LABELS[runner]
+    require(labels in (expected_labels, expected_labels | {runner}), "Unexpected runner labels")
     require("ACCESS_TOKEN" not in env, "Registration bootstrap token must be absent from jobs")
     for key, value in [("RUNNER_CLEANUP_WORKSPACE", "true"), ("RUNNER_CLEANUP_TMP", "true"),
                        ("RUNNER_CLEANUP_DOCKER", "false")]:
@@ -77,17 +87,16 @@ def verify(repository, runner):
     require(is_socket("/var/run/docker.sock"), "Host Docker socket is unavailable")
     require(bool(command(["docker", "--host", "unix:///var/run/docker.sock", "version",
                           "--format", "{{.Server.Version}}"])), "Docker server is unavailable")
-    print("PASS: exact runner, checkout, bounded work/temp, cleanup configuration, bootstrap absence and Docker connectivity")
+    print("PASS: known runner, checkout, bounded work/temp, cleanup configuration, bootstrap absence and Docker connectivity")
     print("Not an isolation, Docker-storage-cap or post-job-cleanup proof; host socket is host-root-equivalent.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repository", required=True)
-    parser.add_argument("--runner", required=True)
     args = parser.parse_args()
     try:
-        verify(args.repository, args.runner)
+        verify(args.repository)
     except (RuntimeError, KeyError, ValueError, OSError, subprocess.TimeoutExpired):
         # Deliberately avoid arbitrary exception text or environment values.
         raise SystemExit("FAIL: runner readiness contract not satisfied; inspect the nonsecret checks") from None

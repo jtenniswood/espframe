@@ -26,10 +26,10 @@ class ReadinessTests(unittest.TestCase):
         self.hook.write_text("#!/bin/sh\nexit 0\n")
         self.hook.chmod(0o755)
         self.env = {
-            "GITHUB_REPOSITORY": "owner/project", "GITHUB_WORKSPACE": str(self.work),
+            "GITHUB_REPOSITORY": "jtenniswood/espframe", "GITHUB_WORKSPACE": str(self.work),
             "GITHUB_SHA": "a" * 40, "RUNNER_TEMP": str(self.temp),
-            "ACTUAL_RUNNER_NAME": "github-runner-project", "ACTUAL_RUNNER_OS": "Linux",
-            "ACTUAL_RUNNER_ARCH": "X64", "RUNNER_LABELS": "project,runner,github-runner-project",
+            "ACTUAL_RUNNER_NAME": "github-runner-espframe-1", "ACTUAL_RUNNER_OS": "Linux",
+            "ACTUAL_RUNNER_ARCH": "X64", "RUNNER_LABELS": "espframe,runner",
             "RUNNER_CLEANUP_WORKSPACE": "true", "RUNNER_CLEANUP_TMP": "true",
             "RUNNER_CLEANUP_DOCKER": "false", "ACTIONS_RUNNER_HOOK_JOB_COMPLETED": str(self.hook),
             "DOCKER_HOST": "unix:///var/run/docker.sock",
@@ -52,7 +52,7 @@ class ReadinessTests(unittest.TestCase):
              patch.object(readiness, "is_socket", return_value=True), \
              patch.object(readiness.platform, "system", return_value="Linux"), \
              patch.object(readiness.platform, "machine", return_value="x86_64"):
-            readiness.verify("owner/project", "github-runner-project")
+            readiness.verify("jtenniswood/espframe")
 
     def test_current_contract_passes_and_only_own_probes_removed(self):
         unrelated = self.temp / "unrelated"
@@ -64,6 +64,22 @@ class ReadinessTests(unittest.TestCase):
         self.assertEqual(len(docker), 1)
         self.assertIn("version", docker[0])
         self.assertNotIn("run", docker[0])
+
+    def test_known_runner_identities_pass(self):
+        for runner, labels in [
+            ("github-runner-espframe-1", "espframe,runner,github-runner-espframe-1"),
+            ("github-runner-espframe-2", "espframe,runner"),
+            ("github-runner-espframe-3", "espframe,runner"),
+            ("espframe-runner02-a", "espframe,runner,runner02,espframe-runner02-a"),
+        ]:
+            with self.subTest(runner=runner):
+                self.env.update(ACTUAL_RUNNER_NAME=runner, RUNNER_LABELS=labels)
+                self.check()
+
+    def test_runner_labels_must_match_the_actual_runner(self):
+        self.env["RUNNER_LABELS"] = "espframe,runner,github-runner-espframe-2"
+        with self.assertRaisesRegex(RuntimeError, "Unexpected runner labels"):
+            self.check()
 
     def test_wrong_repository_or_runner_refused(self):
         for key in ["GITHUB_REPOSITORY", "ACTUAL_RUNNER_NAME", "ACTUAL_RUNNER_OS", "ACTUAL_RUNNER_ARCH"]:
@@ -101,7 +117,7 @@ class ReadinessTests(unittest.TestCase):
                 def altered(args):
                     import json
                     result = real_command(args)
-                    if args[0] == "findmnt" and ("maj:min" not in change or args[-1] == str(self.temp)):
+                    if args[0] == "findmnt" and ("maj:min" not in change or Path(args[-1]) == self.temp.resolve()):
                         data = json.loads(result)
                         data["filesystems"][0].update(change)
                         return json.dumps(data)
@@ -120,7 +136,7 @@ class ReadinessTests(unittest.TestCase):
                  patch.object(readiness, "command", side_effect=self.command), \
                  patch.object(readiness.platform, "system", return_value="Linux"), \
                  patch.object(readiness.platform, "machine", return_value="x86_64"):
-                with self.assertRaises(RuntimeError): readiness.verify("owner/project", "github-runner-project")
+                with self.assertRaises(RuntimeError): readiness.verify("jtenniswood/espframe")
 
 
 if __name__ == "__main__":

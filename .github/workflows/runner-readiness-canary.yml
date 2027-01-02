@@ -14,12 +14,8 @@ concurrency:
 jobs:
   readiness:
     if: github.repository == 'jtenniswood/espframe'
-    name: Readiness (${{ matrix.runner }})
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [github-runner-espframe-1]
-    # The repository has one runner; check its identity in the readiness step.
+    # Preserve the existing check name while checking whichever runner is assigned.
+    name: Readiness (github-runner-espframe-1)
     runs-on: [self-hosted, Linux, X64, espframe, runner]
     timeout-minutes: 5
     steps:
@@ -34,5 +30,4 @@ jobs:
           ACTUAL_RUNNER_NAME: ${{ runner.name }}
           ACTUAL_RUNNER_OS: ${{ runner.os }}
           ACTUAL_RUNNER_ARCH: ${{ runner.arch }}
-          EXPECTED_RUNNER: ${{ matrix.runner }}
-        run: python3 scripts/check_runner_readiness.py --repository jtenniswood/espframe --runner "$EXPECTED_RUNNER"
+        run: python3 scripts/check_runner_readiness.py --repository jtenniswood/espframe
