@@ -12,10 +12,33 @@ concurrency:
 
 jobs:
   report:
-    name: Report ESPFrame Runner Disk Usage
-    runs-on: espframe
+    name: ${{ matrix.check_name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The consolidated runner01 instances have no unique labels. This
+          # fallback can land anywhere in the fleet. Schedule host-side workspace
+          # cleanup for every runner01 instance and cache cleanup per cache owner.
+          - check_name: Report ESPFrame Runner Disk Usage
+            labels: [self-hosted, Linux, X64, espframe, runner]
+          - check_name: Report ESPFrame Runner Disk Usage (espframe-runner02-a)
+            labels: [self-hosted, Linux, X64, espframe, runner, espframe-runner02-a]
+          - check_name: Report ESPFrame Runner Disk Usage (espframe-runner02-b)
+            labels: [self-hosted, Linux, X64, espframe, runner, espframe-runner02-b]
+    runs-on: ${{ matrix.labels }}
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/runner_pip_cache.py
+          sparse-checkout-cone-mode: false
+
+      - name: Prune expired EspFrame pip cache files
+        run: python3 scripts/runner_pip_cache.py prune
+
       # The daemon is shared with other jobs and repositories. Do not prune here.
       - name: Report workspace and shared Docker usage
         run: |

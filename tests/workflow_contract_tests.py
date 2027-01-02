@@ -3,8 +3,13 @@
 
 from __future__ import annotations
 
-import sys
+import fcntl
+import os
 from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -2721,22 +2726,43 @@ def test_trusted_workflows_target_the_dedicated_runner() -> None:
     cleanup_workflow = (ROOT / ".github" / "workflows" / "runner-cleanup.yml").read_text()
 
     errors: list[str] = []
+    labels = "[self-hosted, Linux, X64, espframe, runner]"
     validate = workflow_job_block(compile_workflow, "validate", "compile.yml", errors)
     assert workflow_job_runs_on(validate) == "ubuntu-latest"
     assert workflow_job_condition(validate) == ""
     for job_id in ("firmware-metadata", "compile"):
         job = workflow_job_block(compile_workflow, job_id, "compile.yml", errors)
-        assert workflow_job_runs_on(job) == "espframe"
+        assert workflow_job_runs_on(job) == labels
         assert workflow_job_condition(job) == (
             "github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'"
         )
     assert errors == []
     assert "github.workflow }}-${{ github.event_name }}" in compile_workflow
-    assert "runs-on: ubuntu-latest" not in docs_workflow
-    assert "runs-on: ubuntu-latest" not in release_workflow
-    assert docs_workflow.count("runs-on: espframe") == 3
-    assert release_workflow.count("runs-on: espframe") == 5
-    assert cleanup_workflow.count("runs-on: espframe") == 1
+    for workflow, label, jobs in (
+        (docs_workflow, "docs.yml", ("build-docs", "download-firmware", "deploy-docs")),
+        (
+            release_workflow,
+            "release.yml",
+            ("release-metadata", "release-notes", "build-firmware", "assemble-candidate", "publish"),
+        ),
+    ):
+        for job_id in jobs:
+            assert workflow_job_runs_on(workflow_job_block(workflow, job_id, label, errors)) == labels
+
+    report = workflow_job_block(cleanup_workflow, "report", "runner-cleanup.yml", errors)
+    assert workflow_job_runs_on(report) == "${{ matrix.labels }}"
+    assert f"check_name: Report ESPFrame Runner Disk Usage\n            labels: {labels}" in report
+    for runner in ("espframe-runner02-a", "espframe-runner02-b"):
+        assert (
+            f"check_name: Report ESPFrame Runner Disk Usage ({runner})\n"
+            f"            labels: [self-hosted, Linux, X64, espframe, runner, {runner}]"
+        ) in report
+    assert errors == []
+    for workflow in (ROOT / ".github" / "workflows").glob("*.yml"):
+        assert not any(
+            line.strip() in ("runs-on: espframe", "runs-on: self-hosted")
+            for line in workflow.read_text().splitlines()
+        )
     assert '"tzdata==2026.3"' in compile_workflow
 
 
@@ -2751,25 +2777,75 @@ def test_runner_workflows_do_not_prune_the_shared_daemon() -> None:
     assert "schedule:" not in disk_report
     assert "docker system df" in disk_report
 
+    assert "sparse-checkout: |\n            scripts/runner_pip_cache.py" in disk_report
+    canary = (workflows / "runner-readiness-canary.yml").read_text()
+    assert (
+        "sparse-checkout: |\n            scripts/check_runner_readiness.py\n"
+        "            tests/runner_readiness_tests.py"
+    ) in canary
 
-def test_release_two_way_parallelism_requires_an_unpublished_branch_opt_in() -> None:
+
+def test_firmware_matrix_parallelism_and_process_limits() -> None:
     workflows = ROOT / ".github" / "workflows"
     release = (workflows / "release.yml").read_text()
     compile_workflow = (workflows / "compile.yml").read_text()
-    assert "max-parallel: 1" in compile_workflow
+    assert "max-parallel: 4" in compile_workflow
+    errors: list[str] = []
+    compile_job = workflow_job_block(compile_workflow, "compile", "compile.yml", errors)
+    assert "    timeout-minutes: 60" in compile_job.splitlines()
+    assert errors == []
     assert "parallel_candidate:\n" in release
     assert "type: boolean\n        default: false" in release.split("parallel_candidate:\n", 1)[1].split("bridge_version:", 1)[0]
-    gate = "github.ref_type == 'branch' && !inputs.publish && inputs.parallel_candidate"
-    assert f"max-parallel: ${{{{ {gate} && 2 || 1 }}}}" in release
-    assert f"CANDIDATE_BUILD_JOBS: ${{{{ {gate} && '4' || '' }}}}" in release
-    assert '-e "IDF_PY_BUILD_JOBS=$CANDIDATE_BUILD_JOBS"' in release
-    assert '-e "ESPHOME_DEFAULT_COMPILE_PROCESS_LIMIT=$CANDIDATE_BUILD_JOBS"' in release
+    assert (
+        "max-parallel: ${{ (github.ref_type == 'tag' || (!inputs.publish && inputs.parallel_candidate)) && 4 || 1 }}"
+    ) in release
+    assert "docker create --pull never -e IDF_PY_BUILD_JOBS=4" in release
+    assert 'native_image="espressif/idf@sha256:' in release
+    assert 'if ! docker image inspect "$native_image"' in release
+    assert 'docker pull "$native_image"' in release
+    assert "-e ESPHOME_DEFAULT_COMPILE_PROCESS_LIMIT=4" in release
+    assert "-e ESPHOME_DEFAULT_COMPILE_PROCESS_LIMIT=4" in compile_workflow
+
+
+def test_runner_cache_pruning_is_scoped_locked_and_repeatable() -> None:
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        cache = root / "espframe"
+        cache.mkdir()
+        stale = cache / "stale"
+        fresh = cache / "fresh"
+        other_repo = root / "other-repo"
+        other_repo.mkdir()
+        unrelated = other_repo / "stale"
+        for path in (stale, fresh, unrelated):
+            path.touch()
+        old = time.time() - 35 * 24 * 60 * 60
+        for path in (stale, unrelated):
+            os.utime(path, (old, old))
+        (cache / "linked-directory").symlink_to(other_repo)
+        command = [sys.executable, str(ROOT / "scripts" / "runner_pip_cache.py"), "prune"]
+        environment = dict(os.environ, PIP_CACHE_DIR=temporary)
+
+        lock = os.open(cache, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_SH)
+            result = subprocess.run(command, env=environment, check=True, capture_output=True, text=True)
+            assert "cache is busy" in result.stdout
+            assert stale.exists()
+        finally:
+            os.close(lock)
+
+        for _ in range(2):
+            subprocess.run(command, env=environment, check=True, capture_output=True)
+        assert not stale.exists()
+        assert fresh.exists() and unrelated.exists() and (cache / "linked-directory").is_symlink()
 
 
 def test_firmware_workflows_copy_sources_into_isolated_docker() -> None:
     for workflow_name in ("compile.yml", "release.yml"):
         workflow_text = (ROOT / ".github" / "workflows" / workflow_name).read_text()
         assert 'if docker image inspect "$image"' in workflow_text
+        assert "git restore --source=HEAD --worktree --ignore-skip-worktree-bits -- ." in workflow_text
         assert 'docker pull "$image"' in workflow_text
         assert 'docker rm -f "${build_container}"' in workflow_text
         assert 'docker cp --archive "${PWD}/." "${staging_container}:${ESPHOME_CONFIG_MOUNT}"' in workflow_text

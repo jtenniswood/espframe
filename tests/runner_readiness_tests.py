@@ -89,10 +89,10 @@ class ReadinessTests(unittest.TestCase):
                 self.env.update(GITHUB_WORKSPACE=str(self.work), RUNNER_TEMP=str(self.temp))
                 self.check()
 
-    def check_runner02(self, **overrides):
+    def check_runner02(self, runner="espframe-runner02-a", **overrides):
         self.env.update(
-            ACTUAL_RUNNER_NAME="espframe-runner02-a",
-            RUNNER_LABELS="espframe,runner,runner02,espframe-runner02-a",
+            ACTUAL_RUNNER_NAME=runner,
+            RUNNER_LABELS=f"espframe,runner,runner02,{runner}",
             ACTIONS_RUNNER_HOOK_JOB_STARTED="/opt/runner-hooks/trusted-job.sh",
             DOCKER_HOST="unix:///runner-docker/docker.sock",
         )
@@ -104,6 +104,7 @@ class ReadinessTests(unittest.TestCase):
 
     def test_runner02_checks_its_trusted_hook_volume_and_docker_endpoint(self):
         self.check_runner02()
+        self.check_runner02("espframe-runner02-b")
         self.assertIn(["findmnt", "--mountpoint", str(self.directory)], self.commands)
         self.assertIn(["docker", "--host", "unix:///runner-docker/docker.sock", "version",
                        "--format", "{{.Server.Version}}"], self.commands)

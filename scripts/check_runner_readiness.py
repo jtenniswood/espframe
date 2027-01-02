@@ -12,12 +12,12 @@ import subprocess
 import tempfile
 
 
-RUNNER02 = "espframe-runner02-a"
 RUNNER_EXTRA_LABELS = {
     "github-runner-espframe-1": set(),
     "github-runner-espframe-2": set(),
     "github-runner-espframe-3": set(),
-    RUNNER02: {"runner02", RUNNER02},
+    "espframe-runner02-a": {"runner02", "espframe-runner02-a"},
+    "espframe-runner02-b": {"runner02", "espframe-runner02-b"},
 }
 
 
@@ -81,7 +81,7 @@ def verify(repository):
             "Checkout root mismatch")
     require(command(["git", "-C", str(work), "rev-parse", "HEAD"]) == env["GITHUB_SHA"],
             "Checkout revision mismatch")
-    if runner == RUNNER02:
+    if "runner02" in expected_labels:
         verify_runner02(work, temp)
         docker_socket = "/runner-docker/docker.sock"
     else:

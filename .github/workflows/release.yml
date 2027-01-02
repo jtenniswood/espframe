@@ -9,7 +9,7 @@ on:
         type: boolean
         default: false
       parallel_candidate:
-        description: Rehearse two simultaneous board builds on an unpublished branch
+        description: Use up to four concurrent board builds on an unpublished branch
         type: boolean
         default: false
       bridge_version:
@@ -33,7 +33,7 @@ env:
 jobs:
   release-metadata:
     name: Read Product Release Metadata
-    runs-on: espframe
+    runs-on: [self-hosted, Linux, X64, espframe, runner]
     timeout-minutes: 5
     outputs:
       release_matrix: ${{ steps.product.outputs.release_matrix }}
@@ -63,7 +63,7 @@ jobs:
   release-notes:
     name: Update Release Notes
     if: inputs.publish && github.ref_type == 'tag'
-    runs-on: espframe
+    runs-on: [self-hosted, Linux, X64, espframe, runner]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -107,7 +107,7 @@ jobs:
   build-firmware:
     name: Build espframe
     needs: release-metadata
-    runs-on: espframe
+    runs-on: [self-hosted, Linux, X64, espframe, runner]
     timeout-minutes: 60
     env:
       ESPHOME_DOCKER_IMAGE: ${{ needs.release-metadata.outputs.esphome_docker_image }}
@@ -116,10 +116,9 @@ jobs:
       ESPHOME_DOCKER_REMOVE_FLAG: ${{ needs.release-metadata.outputs.esphome_docker_remove_flag }}
       RELEASE_ESPHOME_CACHE_DIR: ${{ needs.release-metadata.outputs.release_esphome_cache_dir }}
       RELEASE_ESPHOME_CACHE_KEY_PREFIX: ${{ needs.release-metadata.outputs.release_esphome_cache_key_prefix }}
-      CANDIDATE_BUILD_JOBS: ${{ github.ref_type == 'branch' && !inputs.publish && inputs.parallel_candidate && '4' || '' }}
     strategy:
       fail-fast: false
-      max-parallel: ${{ github.ref_type == 'branch' && !inputs.publish && inputs.parallel_candidate && 2 || 1 }}
+      max-parallel: ${{ (github.ref_type == 'tag' || (!inputs.publish && inputs.parallel_candidate)) && 4 || 1 }}
       matrix: ${{ fromJson(needs.release-metadata.outputs.release_matrix) }}
     steps:
       - uses: actions/checkout@v7
@@ -139,6 +138,8 @@ jobs:
             docker pull "$image"
           fi
 
+      # The archive path is relative to this runner's checkout. The Docker
+      # workspace volume is unique per run, attempt, and board.
       - name: Cache ESPHome build
         uses: actions/cache@v6
         with:
@@ -172,13 +173,15 @@ jobs:
             docker volume rm "$native_volume" >/dev/null 2>&1 || true
           }
           trap cleanup_native_build EXIT
-          native_build_env=()
-          if [ -n "$CANDIDATE_BUILD_JOBS" ]; then
-            native_build_env=(-e "IDF_PY_BUILD_JOBS=$CANDIDATE_BUILD_JOBS")
+          # Pin the ESP-IDF v6.1.1 Linux amd64 manifest. The index includes
+          # attestations that failed to resolve on a runner01 cold pull.
+          native_image="espressif/idf@sha256:e5b767c64fdfdf427aa14cc7aaa15d24caf2f22c78241c5a3ed18150cfa7f05c"
+          if ! docker image inspect "$native_image" >/dev/null 2>&1; then
+            docker pull "$native_image"
           fi
           docker volume create "$native_volume" >/dev/null
-          native_container=$(docker create "${native_build_env[@]}" \
-            --mount "type=volume,source=$native_volume,target=/workspace" -w /workspace espressif/idf:v6.1.1 \
+          native_container=$(docker create --pull never -e IDF_PY_BUILD_JOBS=4 \
+            --mount "type=volume,source=$native_volume,target=/workspace" -w /workspace "$native_image" \
             idf.py -C firmware/native -B /workspace/native-build -D "SWIPE_BOARD=$board" \
             -D NATIVE_LEGACY_MIGRATION=ON -D "NATIVE_STABLE_VERSION=$NATIVE_VERSION" build)
           git archive "$GITHUB_SHA" | docker cp - "$native_container:/workspace"
@@ -217,10 +220,6 @@ jobs:
           workspace_volume="espframe-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${{ matrix.slug }}"
           staging_container=""
           build_container=""
-          esphome_build_env=()
-          if [ -n "$CANDIDATE_BUILD_JOBS" ]; then
-            esphome_build_env=(-e "ESPHOME_DEFAULT_COMPILE_PROCESS_LIMIT=$CANDIDATE_BUILD_JOBS")
-          fi
 
           cleanup_workspace() {
             if [ -n "${build_container}" ]; then
@@ -258,7 +257,7 @@ jobs:
                 -s native_migration_md5 "$MIGRATION_MD5" -s native_migration_elf "$MIGRATION_ELF"
                 -s native_migration_target_version "$MIGRATION_TARGET_VERSION")
             fi
-            build_container=$(docker create "${esphome_build_env[@]}" \
+            build_container=$(docker create -e ESPHOME_DEFAULT_COMPILE_PROCESS_LIMIT=4 \
               --user "$(id -u):$(id -g)" \
               -e HOME="${ESPHOME_CONFIG_MOUNT}" \
               -e PLATFORMIO_SETTING_ENABLE_TELEMETRY=false \
@@ -362,7 +361,7 @@ jobs:
   assemble-candidate:
     name: Assemble verified firmware candidate
     needs: [build-firmware, release-metadata]
-    runs-on: espframe
+    runs-on: [self-hosted, Linux, X64, espframe, runner]
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -386,7 +385,7 @@ jobs:
           set -euo pipefail
           tzdata_venv="${RUNNER_TEMP}/espframe-release-tzdata"
           python3 -m venv "$tzdata_venv"
-          "$tzdata_venv/bin/python" -m pip install --disable-pip-version-check "tzdata==2026.3"
+          python3 scripts/runner_pip_cache.py install "$tzdata_venv/bin/python" "tzdata==2026.3"
           tzdata_site=$("$tzdata_venv/bin/python" -c 'import site; print(site.getsitepackages()[0])')
           export PYTHONPATH="$tzdata_site${PYTHONPATH:+:$PYTHONPATH}"
           export PYTHONTZPATH="$tzdata_site/tzdata/zoneinfo"
@@ -451,7 +450,7 @@ jobs:
     name: Publish to Release
     if: inputs.publish && github.ref_type == 'tag'
     needs: [assemble-candidate, release-metadata, release-notes]
-    runs-on: espframe
+    runs-on: [self-hosted, Linux, X64, espframe, runner]
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
