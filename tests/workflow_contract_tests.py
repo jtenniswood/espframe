@@ -2720,8 +2720,17 @@ def test_trusted_workflows_target_the_dedicated_runner() -> None:
     release_workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text()
     cleanup_workflow = (ROOT / ".github" / "workflows" / "runner-cleanup.yml").read_text()
 
-    assert "runs-on: ubuntu-latest" in compile_workflow
-    assert compile_workflow.count("runs-on: espframe") == 2
+    errors: list[str] = []
+    validate = workflow_job_block(compile_workflow, "validate", "compile.yml", errors)
+    assert workflow_job_runs_on(validate) == "ubuntu-latest"
+    assert workflow_job_condition(validate) == ""
+    for job_id in ("firmware-metadata", "compile"):
+        job = workflow_job_block(compile_workflow, job_id, "compile.yml", errors)
+        assert workflow_job_runs_on(job) == "espframe"
+        assert workflow_job_condition(job) == (
+            "github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'"
+        )
+    assert errors == []
     assert "github.workflow }}-${{ github.event_name }}" in compile_workflow
     assert "runs-on: ubuntu-latest" not in docs_workflow
     assert "runs-on: ubuntu-latest" not in release_workflow
