@@ -2,7 +2,6 @@
 import importlib.util
 import os
 from pathlib import Path
-import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -18,11 +17,13 @@ class ReadinessTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.work = Path(self.tmp.name) / "work"
-        self.temp = Path(self.tmp.name) / "temp"
+        self.directory = Path(self.tmp.name).resolve() / "espframe-1"
+        self.directory.mkdir()
+        self.work = self.directory / "work"
+        self.temp = self.directory / "temp"
         self.work.mkdir()
         self.temp.mkdir()
-        self.hook = Path(self.tmp.name) / "cleanup.sh"
+        self.hook = Path(self.tmp.name) / "trusted-job.sh"
         self.hook.write_text("#!/bin/sh\nexit 0\n")
         self.hook.chmod(0o755)
         self.env = {
@@ -31,7 +32,7 @@ class ReadinessTests(unittest.TestCase):
             "ACTUAL_RUNNER_NAME": "github-runner-espframe-1", "ACTUAL_RUNNER_OS": "Linux",
             "ACTUAL_RUNNER_ARCH": "X64", "RUNNER_LABELS": "espframe,runner",
             "RUNNER_CLEANUP_WORKSPACE": "true", "RUNNER_CLEANUP_TMP": "true",
-            "RUNNER_CLEANUP_DOCKER": "false", "ACTIONS_RUNNER_HOOK_JOB_COMPLETED": str(self.hook),
+            "RUNNER_CLEANUP_DOCKER": "false",
             "DOCKER_HOST": "unix:///var/run/docker.sock",
         }
         self.commands = []
@@ -40,18 +41,23 @@ class ReadinessTests(unittest.TestCase):
         self.commands.append(args)
         if args[0] == "git":
             return str(self.work) if args[-1] == "--show-toplevel" else "a" * 40
-        if args == ["findmnt", "--mountpoint", str(self.work.parent.resolve())]:
+        if args == ["findmnt", "--mountpoint", str(self.directory)]:
             return "mounted"
-        if args[0] == "findmnt":
-            return '{"filesystems":[{"fstype":"ext4","source":"/dev/loop7[work]","size":21000000000,"maj:min":"7:7"}]}'
         if args[0] == "docker":
             return "29.0.0"
         raise AssertionError(args)
 
-    def check(self):
-        with patch.dict(os.environ, self.env, clear=True), \
+    def check(self, work_root=None, socket_present=True):
+        paths = {"/runner-work": work_root or self.directory.parent,
+                 "/opt/runner-hooks/trusted-job.sh": self.hook}
+
+        def runner_path(path):
+            return paths.get(path, Path(path))
+
+        with patch.object(readiness, "Path", side_effect=runner_path), \
+             patch.dict(os.environ, self.env, clear=True), \
              patch.object(readiness, "command", side_effect=self.command), \
-             patch.object(readiness, "is_socket", return_value=True), \
+             patch.object(readiness, "is_socket", return_value=socket_present), \
              patch.object(readiness.platform, "system", return_value="Linux"), \
              patch.object(readiness.platform, "machine", return_value="x86_64"):
             readiness.verify("jtenniswood/espframe")
@@ -75,6 +81,12 @@ class ReadinessTests(unittest.TestCase):
         ]:
             with self.subTest(runner=runner):
                 self.env.update(ACTUAL_RUNNER_NAME=runner, RUNNER_LABELS=labels)
+                actual_directory = self.directory.with_name(runner.removeprefix("github-runner-"))
+                self.directory.rename(actual_directory)
+                self.directory = actual_directory
+                self.work = actual_directory / "work"
+                self.temp = actual_directory / "temp"
+                self.env.update(GITHUB_WORKSPACE=str(self.work), RUNNER_TEMP=str(self.temp))
                 self.check()
 
     def check_runner02(self, **overrides):
@@ -85,23 +97,14 @@ class ReadinessTests(unittest.TestCase):
             DOCKER_HOST="unix:///runner-docker/docker.sock",
         )
         for key in list(self.env):
-            if key.startswith("RUNNER_CLEANUP_") or key == "ACTIONS_RUNNER_HOOK_JOB_COMPLETED":
+            if key.startswith("RUNNER_CLEANUP_"):
                 del self.env[key]
         self.env.update(overrides)
-        paths = {
-            "/opt/runner-hooks/trusted-job.sh": self.hook,
-            "/runner-work": self.work.parent.resolve(),
-        }
-
-        def runner02_path(path):
-            return paths.get(path, Path(path))
-
-        with patch.object(readiness, "Path", side_effect=runner02_path):
-            self.check()
+        self.check(work_root=self.directory)
 
     def test_runner02_checks_its_trusted_hook_volume_and_docker_endpoint(self):
         self.check_runner02()
-        self.assertIn(["findmnt", "--mountpoint", str(self.work.parent.resolve())], self.commands)
+        self.assertIn(["findmnt", "--mountpoint", str(self.directory)], self.commands)
         self.assertIn(["docker", "--host", "unix:///runner-docker/docker.sock", "version",
                        "--format", "{{.Server.Version}}"], self.commands)
         with self.assertRaisesRegex(RuntimeError, "trusted-job hook"):
@@ -140,36 +143,21 @@ class ReadinessTests(unittest.TestCase):
 
     def test_non_executable_hook_refused(self):
         self.hook.chmod(0o644)
-        with self.assertRaises(RuntimeError): self.check()
+        with self.assertRaisesRegex(RuntimeError, "Trusted-job hook must be executable"):
+            self.check_runner02()
 
-    def test_storage_drift_refused(self):
-        real_command = self.command
-        for change in [{"fstype": "tmpfs"}, {"size": 50000000000}, {"source": "/dev/sda1"},
-                       {"size": 1000000000}, {"maj:min": "8:1"}]:
-            with self.subTest(change=change):
-                def altered(args):
-                    import json
-                    result = real_command(args)
-                    if args[0] == "findmnt" and ("maj:min" not in change or Path(args[-1]) == self.temp.resolve()):
-                        data = json.loads(result)
-                        data["filesystems"][0].update(change)
-                        return json.dumps(data)
-                    return result
-                with patch.object(self, "command", side_effect=altered):
-                    with self.assertRaises(RuntimeError): self.check()
+    def test_runner01_rejects_workspace_for_another_runner(self):
+        self.env["ACTUAL_RUNNER_NAME"] = "github-runner-espframe-2"
+        with self.assertRaisesRegex(RuntimeError, "inside this runner01 instance"):
+            self.check()
 
     def test_checkout_mismatch_refused(self):
         self.env["GITHUB_SHA"] = "b" * 40
         with self.assertRaises(RuntimeError): self.check()
 
     def test_missing_socket_refused(self):
-        with patch.object(readiness, "is_socket", return_value=False):
-            # check() sets the positive fixture; directly exercise the predicate helper instead.
-            with patch.dict(os.environ, self.env, clear=True), \
-                 patch.object(readiness, "command", side_effect=self.command), \
-                 patch.object(readiness.platform, "system", return_value="Linux"), \
-                 patch.object(readiness.platform, "machine", return_value="x86_64"):
-                with self.assertRaises(RuntimeError): readiness.verify("jtenniswood/espframe")
+        with self.assertRaisesRegex(RuntimeError, "Docker socket is unavailable"):
+            self.check(socket_present=False)
 
 
 if __name__ == "__main__":

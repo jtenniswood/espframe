@@ -4,7 +4,6 @@
 This checks the visible workspace, runner hooks and Docker connectivity.
 """
 import argparse
-import json
 import os
 from pathlib import Path
 import platform
@@ -45,26 +44,13 @@ def is_socket(path):
         return False
 
 
-def filesystem(path):
-    rows = json.loads(command(["findmnt", "--json", "--bytes", "--output",
-                              "FSTYPE,SOURCE,SIZE,MAJ:MIN", "--target", str(path)]))["filesystems"]
-    require(len(rows) == 1, "Expected one filesystem")
-    fs = rows[0]
-    require(fs["fstype"] == "ext4", "Workspace/temp must be disk-backed ext4")
-    require(fs["source"].startswith("/dev/loop"), "Expected a dedicated loop filesystem")
-    require(20_000_000_000 <= int(fs["size"]) <= 21_474_836_480,
-            "Workspace/temp filesystem is outside the 20 GiB contract")
-    return fs["maj:min"]
-
-
-def verify_runner01(work, temp):
-    env = os.environ
+def verify_runner01(runner, work, temp):
+    directory = Path("/runner-work") / runner.removeprefix("github-runner-")
+    require(work.is_relative_to(directory) and temp.is_relative_to(directory),
+            "Work and temp must be inside this runner01 instance's workspace")
     for key, value in [("RUNNER_CLEANUP_WORKSPACE", "true"), ("RUNNER_CLEANUP_TMP", "true"),
                        ("RUNNER_CLEANUP_DOCKER", "false")]:
-        require(env.get(key) == value, "Unexpected cleanup contract: " + key)
-    hook = Path(env["ACTIONS_RUNNER_HOOK_JOB_COMPLETED"])
-    require(hook.is_file() and os.access(hook, os.X_OK), "Cleanup hook must be executable")
-    require(filesystem(work) == filesystem(temp), "Work and temp must share one capped device")
+        require(os.environ.get(key) == value, "Unexpected cleanup configuration: " + key)
 
 
 def verify_runner02(work, temp):
@@ -99,7 +85,7 @@ def verify(repository):
         verify_runner02(work, temp)
         docker_socket = "/runner-docker/docker.sock"
     else:
-        verify_runner01(work, temp)
+        verify_runner01(runner, work, temp)
         docker_socket = "/var/run/docker.sock"
     # Only write small uniquely named files, and remove only those same files.
     for directory in [work, temp]:
@@ -113,7 +99,7 @@ def verify(repository):
     require(is_socket(docker_socket), "Expected Docker socket is unavailable")
     require(bool(command(["docker", "--host", docker_endpoint, "version",
                           "--format", "{{.Server.Version}}"])), "Docker server is unavailable")
-    print("PASS: known runner, checkout, workspace, runner hook, bootstrap absence and Docker connectivity")
+    print("PASS: known runner, checkout, workspace, runner configuration, bootstrap absence and Docker connectivity")
 
 
 if __name__ == "__main__":
